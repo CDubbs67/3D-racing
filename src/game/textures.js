@@ -337,6 +337,83 @@ export function createHazardTexture(colorA = '#f5b82e', colorB = '#14161c') {
   return tex;
 }
 
+/**
+ * Full wrap-around UV livery texture for the curved lofted Police Interceptor body.
+ * UV layout: u = 0 (nose) -> 1 (tail); v = 0 (bottom) -> 0.25 (right flank) -> 0.5 (top) -> 0.75 (left flank) -> 1.0 (bottom).
+ */
+export function createPoliceBodyLiveryTexture() {
+  const w = 1024;
+  const h = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  // Glossy black base (front nose, rear fenders, trunk, underbody)
+  ctx.fillStyle = '#0c1018';
+  ctx.fillRect(0, 0, w, h);
+
+  // Crisp white middle doors section wrapping both curved flanks (u from 0.30 to 0.68)
+  const doorX = Math.round(w * 0.30);
+  const doorW = Math.round(w * 0.38);
+  // Right flank band (v ~ 0.12..0.38 -> canvas y = (1-v)*h -> y ~ 0.62..0.88)
+  // Left flank band  (v ~ 0.62..0.88 -> canvas y = (1-v)*h -> y ~ 0.12..0.38)
+  const bands = [
+    { y: Math.round(h * 0.11), bh: Math.round(h * 0.27), flipX: false },
+    { y: Math.round(h * 0.62), bh: Math.round(h * 0.27), flipX: true }
+  ];
+
+  for (const b of bands) {
+    ctx.fillStyle = '#eef2f9';
+    ctx.fillRect(doorX, b.y, doorW, b.bh);
+
+    // Sleek navy & gold police cruiser side stripe running along the curved flank
+    const stripeY = b.flipX ? b.y + b.bh * 0.68 : b.y + b.bh * 0.24;
+    ctx.fillStyle = '#182b4d';
+    ctx.fillRect(w * 0.12, stripeY, w * 0.76, 18);
+    ctx.fillStyle = '#e0b13a';
+    ctx.fillRect(w * 0.12, stripeY - 5, w * 0.76, 5);
+    ctx.fillRect(w * 0.12, stripeY + 18, w * 0.76, 4);
+
+    // Draw "POLICE" lettering upright on both sides of the curved door
+    ctx.save();
+    const cx = doorX + doorW * 0.5;
+    const cy = b.flipX ? b.y + b.bh * 0.42 : b.y + b.bh * 0.58;
+    ctx.translate(cx, cy);
+    if (!b.flipX) {
+      ctx.scale(-1, -1); // Orient upright & readable left-to-right on left flank
+    }
+    ctx.fillStyle = '#101b30';
+    ctx.font = '900 58px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('POLICE', 16, 0);
+
+    // Gold highway patrol shield badge beside lettering
+    ctx.fillStyle = '#e0b13a';
+    ctx.beginPath();
+    ctx.arc(-118, 0, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#101b30';
+    ctx.font = '900 17px Arial, sans-serif';
+    ctx.fillText('911', -118, 1);
+
+    ctx.fillStyle = '#4b5a73';
+    ctx.font = '800 16px "Segoe UI", sans-serif';
+    ctx.fillText('HIGHWAY INTERCEPTOR', 8, 38);
+    ctx.restore();
+  }
+
+  // Subtle metallic front hood "INTERCEPTOR" crest near nose on top centerline (v ~ 0.5 -> y ~ 0.5)
+  ctx.fillStyle = '#d8e0ec';
+  ctx.fillRect(w * 0.08, h * 0.495, w * 0.04, h * 0.01);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
 export function createPoliceDoorTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -418,7 +495,6 @@ export function createConcreteTexture() {
     ctx.fillStyle = `rgb(${v},${v},${v + 2})`;
     ctx.fillRect(rand() * size, rand() * size, 2, 2);
   }
-  // Vertical expansion joints
   ctx.fillStyle = 'rgba(25, 27, 32, 0.5)';
   ctx.fillRect(0, 0, 4, size);
   ctx.fillRect(128, 0, 3, size);
@@ -427,6 +503,450 @@ export function createConcreteTexture() {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(36, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Urban city concrete ground / paved city blocks & side streets texture (replaces open grass plains!)
+ */
+export function createUrbanGroundTexture() {
+  const size = 512;
+  const rand = mulberry32(7331);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Dark urban asphalt & paved concrete plaza base
+  ctx.fillStyle = '#252932';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle concrete/asphalt aggregate texture
+  for (let i = 0; i < 24000; i++) {
+    const v = 30 + Math.floor(rand() * 28);
+    ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 6})`;
+    ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2, 2);
+  }
+
+  // City block grid sidewalks & cross-street markings
+  ctx.fillStyle = '#3a3f4a';
+  ctx.fillRect(0, 0, size, 34);
+  ctx.fillRect(0, size / 2, size, 34);
+  ctx.fillRect(0, 0, 34, size);
+  ctx.fillRect(size / 2, 0, 34, size);
+
+  // Concrete sidewalk expansion joint lines
+  ctx.strokeStyle = 'rgba(15, 18, 24, 0.55)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < size; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 34);
+    ctx.moveTo(i, size / 2);
+    ctx.lineTo(i, size / 2 + 34);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(18, 22);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Urban concrete sidewalk & curb strip immediately outside the highway barriers
+ */
+export function createSidewalkTexture() {
+  const size = 256;
+  const rand = mulberry32(4119);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#5c606a';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 9000; i++) {
+    const v = 76 + Math.floor(rand() * 34);
+    ctx.fillStyle = `rgb(${v}, ${v}, ${v + 4})`;
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  // Crisp sidewalk paving slabs
+  ctx.strokeStyle = 'rgba(24, 27, 34, 0.55)';
+  ctx.lineWidth = 3;
+  for (let y = 0; y < size; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 0);
+  ctx.lineTo(size / 2, size);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 46);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Photorealistic roadside terrain texture (gravel highway verge, weathered dirt, dry dusk grass patches)
+ */
+export function createTerrainPBRMaps() {
+  const size = 512;
+  const rand = mulberry32(55123);
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cctx = colorCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d');
+
+  cctx.fillStyle = '#2d3328';
+  cctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  // Organic soil, dry golden grass & lush dark green grass patches
+  for (let i = 0; i < 140; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 18 + rand() * 72;
+    const pick = rand();
+    const color = pick < 0.35
+      ? 'rgba(66, 62, 48, 0.34)'   // dry gravel/dirt
+      : pick < 0.72
+        ? 'rgba(34, 52, 32, 0.36)' // dusk grass
+        : 'rgba(84, 72, 46, 0.25)'; // sun-baked dry grass
+    const grad = cctx.createRadialGradient(x, y, 2, x, y, r);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    cctx.fillStyle = grad;
+    cctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Fine pebble & grass blade noise
+  for (let i = 0; i < 32000; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    const g = 34 + Math.floor(rand() * 38);
+    const r = g - 4 + Math.floor(rand() * 14);
+    const b = g - 12 + Math.floor(rand() * 8);
+    cctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    cctx.fillRect(x, y, 2, 2);
+
+    const bv = 70 + Math.floor(rand() * 115);
+    bctx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+    bctx.fillRect(x, y, 2, 2);
+  }
+
+  const wrap = (canvas, isColor) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(22, 28);
+    tex.anisotropy = 8;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  return {
+    map: wrap(colorCanvas, true),
+    bumpMap: wrap(bumpCanvas, false)
+  };
+}
+
+/**
+ * Gravel highway shoulder texture (crushed stone & weeds along the Jersey barriers)
+ */
+export function createGravelShoulderTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(9021);
+
+  ctx.fillStyle = '#484a4e';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 14000; i++) {
+    const v = 50 + Math.floor(rand() * 58);
+    ctx.fillStyle = `rgb(${v + 4}, ${v + 2}, ${v})`;
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 42);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Realistic Tree Bark texture for palms & roadside oaks/pines
+ */
+export function createBarkTexture(isPalm = false) {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(isPalm ? 441 : 882);
+
+  ctx.fillStyle = isPalm ? '#5a4a3c' : '#3d2e22';
+  ctx.fillRect(0, 0, w, h);
+
+  if (isPalm) {
+    // Horizontal ringed palm trunk scars
+    for (let y = 0; y < h; y += 10) {
+      ctx.fillStyle = 'rgba(26, 20, 15, 0.55)';
+      ctx.fillRect(0, y, w, 3);
+      ctx.fillStyle = 'rgba(135, 114, 92, 0.25)';
+      ctx.fillRect(0, y + 3, w, 3);
+    }
+  } else {
+    // Vertical rough oak/pine bark fissures
+    for (let i = 0; i < 65; i++) {
+      const x = rand() * w;
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(20, 14, 10, 0.5)' : 'rgba(92, 74, 56, 0.28)';
+      ctx.fillRect(x, 0, 2 + rand() * 4, h);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, isPalm ? 4 : 2);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Alpha-cutout realistic clustered leaf foliage card texture for lifelike trees & bushes!
+ */
+export function createFoliageTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(6161);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Draw dozens of overlapping realistic organic leaf blades in dusk greens & warm backlit tips
+  for (let i = 0; i < 170; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.sqrt(rand()) * 92;
+    const cx = size / 2 + Math.cos(angle) * dist;
+    const cy = size / 2 + Math.sin(angle) * dist;
+    const rot = rand() * Math.PI * 2;
+    const lw = 10 + rand() * 14;
+    const lh = 20 + rand() * 24;
+
+    const shade = rand();
+    ctx.fillStyle = shade < 0.35
+      ? '#162d1c'
+      : shade < 0.72
+        ? '#244528'
+        : shade < 0.90
+          ? '#355c31'
+          : '#576b36'; // warm golden-hour rim leaf
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, lw * 0.5, lh * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Multiple distinct architectural facade textures (Glass Curtain-Wall Tower, Brick/Precast Apartment, Commercial Plaza)
+ */
+export function createBuildingFacadeTextures() {
+  const makeGlassTower = (seed, tintR, tintG, tintB) => {
+    const w = 256;
+    const h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const rand = mulberry32(seed);
+
+    // Metallic curtain wall mullion frame
+    ctx.fillStyle = '#1b222e';
+    ctx.fillRect(0, 0, w, h);
+
+    const cols = 8;
+    const rows = 20;
+    const padX = 5;
+    const padY = 6;
+    const winW = (w - padX * (cols + 1)) / cols;
+    const winH = (h - padY * (rows + 1)) / rows;
+
+    for (let r = 0; r < rows; r++) {
+      // Horizontal floor spandrel band
+      ctx.fillStyle = '#252f3f';
+      ctx.fillRect(0, r * (winH + padY), w, padY);
+      const floorBusy = rand() > 0.32;
+      for (let c = 0; c < cols; c++) {
+        const lit = floorBusy && rand() > 0.45;
+        if (lit) {
+          const warm = rand() > 0.25;
+          ctx.fillStyle = warm
+            ? `rgba(255, ${204 + Math.floor(rand() * 38)}, 142, ${0.55 + rand() * 0.4})`
+            : `rgba(186, 224, 255, ${0.45 + rand() * 0.35})`;
+        } else {
+          // Dusk sky reflection gradient inside glass pane
+          const reflect = 0.7 + (1 - r / rows) * 0.5;
+          ctx.fillStyle = `rgb(${Math.floor(tintR * reflect)}, ${Math.floor(tintG * reflect)}, ${Math.floor(tintB * reflect)})`;
+        }
+        ctx.fillRect(padX + c * (winW + padX), padY + r * (winH + padY), winW, winH);
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  const makeBrickMidrise = (seed, wallColor) => {
+    const w = 256;
+    const h = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    const rand = mulberry32(seed);
+
+    ctx.fillStyle = wallColor;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle stone/brick masonry variation
+    for (let i = 0; i < 4000; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect(rand() * w, rand() * h, 6, 3);
+    }
+
+    const cols = 5;
+    const rows = 14;
+    const padX = 14;
+    const padY = 12;
+    const winW = (w - padX * (cols + 1)) / cols;
+    const winH = (h - padY * (rows + 1)) / rows;
+
+    for (let r = 0; r < rows; r++) {
+      // Concrete floor cornice line every 2 floors
+      if (r % 2 === 0) {
+        ctx.fillStyle = 'rgba(205, 200, 192, 0.25)';
+        ctx.fillRect(0, r * (winH + padY) - 2, w, 4);
+      }
+      for (let c = 0; c < cols; c++) {
+        const x = padX + c * (winW + padX);
+        const y = padY + r * (winH + padY);
+        // Window recess shadow
+        ctx.fillStyle = '#12151c';
+        ctx.fillRect(x - 2, y - 2, winW + 4, winH + 4);
+        const lit = rand() > 0.52;
+        ctx.fillStyle = lit
+          ? `rgba(255, ${198 + Math.floor(rand() * 35)}, 125, ${0.55 + rand() * 0.35})`
+          : '#222b3a';
+        ctx.fillRect(x, y, winW, winH);
+        // Window sill
+        ctx.fillStyle = '#8b8780';
+        ctx.fillRect(x - 3, y + winH, winW + 6, 3);
+      }
+    }
+
+    // Lit ground-floor retail storefront
+    ctx.fillStyle = '#1d222c';
+    ctx.fillRect(0, h - 42, w, 42);
+    for (let s = 0; s < 3; s++) {
+      ctx.fillStyle = 'rgba(255, 224, 165, 0.72)';
+      ctx.fillRect(14 + s * 82, h - 34, 64, 28);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  return [
+    makeGlassTower(101, 46, 68, 96),
+    makeGlassTower(202, 72, 64, 82),
+    makeBrickMidrise(303, '#5c463c'),
+    makeBrickMidrise(404, '#565961')
+  ];
+}
+
+/**
+ * Realistic highway billboard advertisement / metro alert texture
+ */
+export function createBillboardTexture(variant = 0) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  const styles = [
+    { bg1: '#0e1b33', bg2: '#1f3d6e', accent: '#ffb703', l1: 'PACIFIC MOTORS', l2: 'TURBO GT • ZERO TO 60 IN 2.8s' },
+    { bg1: '#2b121a', bg2: '#5c1d2e', accent: '#ff4d6d', l1: 'METRO FM 98.7', l2: 'LIVE TRAFFIC & PURSUIT ALERTS' },
+    { bg1: '#102622', bg2: '#1d4d42', accent: '#52e5a8', l1: 'APEX ENERGY', l2: 'STAY SHARP ON THE INTERSTATE' }
+  ];
+  const st = styles[variant % styles.length];
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, st.bg1);
+  grad.addColorStop(1, st.bg2);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle diagonal gloss reflection
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(260, 0);
+  ctx.lineTo(140, 256);
+  ctx.lineTo(0, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = st.accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 488, 232);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 46px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(st.l1, 256, 102);
+
+  ctx.fillStyle = st.accent;
+  ctx.font = '800 24px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(st.l2, 256, 166);
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

@@ -5,7 +5,6 @@ const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const hud = document.getElementById('hud');
 const sirenVignette = document.getElementById('siren-vignette');
-const rearviewFrame = document.getElementById('rearview-frame');
 const calloutContainer = document.getElementById('callout-container');
 
 // HUD elements
@@ -20,8 +19,6 @@ const hudCopMarker = document.getElementById('hud-cop-marker');
 const hudCopDistance = document.getElementById('hud-cop-distance');
 const hudChaseStatus = document.getElementById('hud-chase-status');
 const hudBest = document.getElementById('hud-best');
-const cameraLabel = document.getElementById('camera-label');
-const btnCamera = document.getElementById('btn-camera');
 const btnSound = document.getElementById('btn-sound');
 
 // Game Over elements
@@ -40,26 +37,13 @@ function showCallout(text, type = 'nearmiss') {
   setTimeout(() => el.remove(), 1100);
 }
 
-function updateRearviewVisibility(mode, state) {
-  if (mode === 'cockpit' && state === 'playing') {
-    rearviewFrame.classList.remove('hidden');
-  } else {
-    rearviewFrame.classList.add('hidden');
-  }
-}
-
 const game = new HighwayGame(canvas, {
   onStateChange(state) {
     if (state === 'playing') {
       startScreen.classList.add('hidden');
       gameoverScreen.classList.add('hidden');
       hud.classList.remove('hidden');
-      updateRearviewVisibility(game.cameraMode, state);
     }
-  },
-  onCameraChange(mode) {
-    cameraLabel.textContent = mode === 'cockpit' ? 'IN-CAR' : 'CHASE';
-    updateRearviewVisibility(mode, game.state);
   },
   onHudUpdate(data) {
     hudScore.textContent = data.score.toLocaleString();
@@ -96,7 +80,6 @@ const game = new HighwayGame(canvas, {
     showCallout(text, type);
   },
   onGameOver(summary) {
-    updateRearviewVisibility(game.cameraMode, 'gameover');
     goReason.textContent = summary.reason;
     goScore.textContent = summary.score.toLocaleString();
     goDistance.textContent = `${summary.distanceKm} km`;
@@ -113,20 +96,11 @@ const game = new HighwayGame(canvas, {
 
 // UI Buttons
 document.getElementById('btn-start').addEventListener('click', () => {
-  game.startGame('chase');
-});
-
-document.getElementById('btn-start-cockpit').addEventListener('click', () => {
-  game.startGame('cockpit');
+  game.startGame();
 });
 
 document.getElementById('btn-restart').addEventListener('click', () => {
   game.startGame();
-});
-
-btnCamera.addEventListener('click', () => {
-  game.toggleCameraMode();
-  btnCamera.blur();
 });
 
 btnSound.addEventListener('click', () => {
@@ -156,9 +130,7 @@ window.addEventListener('keydown', (e) => {
     game.setInput(keyMap[e.code], true);
   }
 
-  if (e.code === 'KeyC' && !e.repeat) {
-    game.toggleCameraMode();
-  } else if (e.code === 'KeyM' && !e.repeat) {
+  if (e.code === 'KeyM' && !e.repeat) {
     const on = game.toggleSound();
     btnSound.textContent = on ? '🔊' : '🔇';
   } else if ((e.code === 'Enter' || e.code === 'Space') && game.state === 'title') {

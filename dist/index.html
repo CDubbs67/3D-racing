@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Highway Pursuit 3D — Outrun the Cops</title>
-  <script type="module" crossorigin src="/assets/index-B8Db50y6.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-BMll7aeV.css">
+  <script type="module" crossorigin src="/assets/index-RxkdxnW9.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-Ci3yhr-0.css">
 </head>
 <body>
   <div id="game-container">
@@ -13,11 +13,6 @@
 
     <!-- Siren Screen-Edge Flash Overlay -->
     <div id="siren-vignette" aria-hidden="true"></div>
-
-    <!-- Cockpit Rearview Mirror Frame (shown in Cockpit Cam) -->
-    <div id="rearview-frame" class="hidden" aria-hidden="true">
-      <div class="rearview-label">REARVIEW</div>
-    </div>
 
     <!-- Live Gameplay HUD -->
     <div id="hud" class="hidden">
@@ -60,9 +55,6 @@
 
         <!-- Quick Controls -->
         <div class="hud-controls">
-          <button id="btn-camera" class="hud-btn" title="Switch Camera (C)">
-            📷 <span id="camera-label">CHASE</span>
-          </button>
           <button id="btn-sound" class="hud-btn" title="Toggle Sound (M)">
             🔊
           </button>
@@ -78,7 +70,7 @@
           <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
           <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
           <span><kbd>SPACE</kbd> Nitro</span>
-          <span><kbd>C</kbd> Camera</span>
+          <span><kbd>M</kbd> Audio</span>
         </div>
 
         <div class="hud-panel speed-panel">
@@ -132,13 +124,12 @@
 
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
-          <button id="btn-start-cockpit" class="secondary-btn">PLAY IN-CAR VIEW</button>
         </div>
 
         <div class="key-guide">
           <span><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd> Steer</span>
+          <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
           <span><kbd>SPACE</kbd> Nitro Boost</span>
-          <span><kbd>C</kbd> Chase / In-Car View</span>
           <span><kbd>M</kbd> Audio</span>
         </div>
       </div>

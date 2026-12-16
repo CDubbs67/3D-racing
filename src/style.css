@@ -49,38 +49,6 @@ body,
   transition: opacity 0.15s ease;
 }
 
-/* Cockpit Rearview Mirror Frame (aligned with WebGL scissor mirror & 3D roof stem) */
-#rearview-frame {
-  position: fixed;
-  top: 90px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(308px, 39vw);
-  height: min(98px, 13vh);
-  border: 5px solid #12151d;
-  border-radius: 16px 16px 20px 20px;
-  box-shadow:
-    0 12px 30px rgba(0, 0, 0, 0.78),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-    inset 0 8px 18px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-  z-index: 8;
-}
-
-.rearview-label {
-  position: absolute;
-  bottom: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  color: rgba(255, 255, 255, 0.65);
-  background: rgba(12, 16, 28, 0.8);
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
 /* HUD Layout */
 #hud {
   position: fixed;

@@ -1,12 +1,23 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
-import { createObstacle, createPlayerCar, createPoliceCar, createStreetLamp } from './models.js';
 import {
-  createBuildingTexture,
+  createHighwayBillboard,
+  createHighwayOverpass,
+  createObstacle,
+  createPlayerCar,
+  createPoliceCar,
+  createRealisticBuilding,
+  createRealisticPalmTree,
+  createStreetLamp
+} from './models.js';
+import {
+  createBuildingFacadeTextures,
   createConcreteTexture,
   createRealisticSkyTexture,
   createRoadPBRMaps,
-  createSignTexture
+  createSidewalkTexture,
+  createSignTexture,
+  createUrbanGroundTexture
 } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
@@ -31,7 +42,6 @@ export class HighwayGame {
 
     this.sound = new SoundEngine();
     this.state = 'title'; // 'title' | 'playing' | 'busting' | 'gameover'
-    this.cameraMode = 'chase'; // 'chase' | 'cockpit'
 
     // Input state
     this.keys = {
@@ -115,7 +125,7 @@ export class HighwayGame {
   _initScene() {
     this.scene = new THREE.Scene();
 
-    // Realistic Golden-Hour / Dusk Equirectangular Sky + PMREM Environment Reflections!
+    // Realistic Golden-Hour / Dusk Equirectangular Sky + PMREM Environment Reflections
     const skyTex = createRealisticSkyTexture();
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     pmrem.compileEquirectangularShader();
@@ -124,29 +134,25 @@ export class HighwayGame {
     this.scene.environmentIntensity = 1.35;
     pmrem.dispose();
 
-    // Large sky dome rotated so the setting sun sits directly down the -Z highway horizon
     const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(280, 32, 24),
+      new THREE.SphereGeometry(290, 32, 24),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
     );
     skyDome.rotation.y = Math.PI / 2;
     this.scene.add(skyDome);
 
-    // Atmospheric dusk haze matched to horizon scattering color
-    this.scene.fog = new THREE.FogExp2(0x3a3242, 0.0068);
+    // Atmospheric urban dusk haze
+    this.scene.fog = new THREE.FogExp2(0x3a3242, 0.0062);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 360);
-    this.camera.position.set(0, 4.6, 13.4);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 380);
+    this.camera.position.set(0, 4.55, 13.0);
 
-    // Secondary camera for real-time Cockpit Rearview Mirror
-    this.rearCamera = new THREE.PerspectiveCamera(56, 3.0, 0.2, 170);
-
-    // Physically balanced dusk lighting: cool sky fill + warm low golden sunset key + bounce
-    const hemiLight = new THREE.HemisphereLight(0x9ab8e8, 0x3b2c2a, 1.05);
+    // Physically balanced dusk city lighting
+    const hemiLight = new THREE.HemisphereLight(0x9ab8e8, 0x3b2c2a, 1.08);
     this.scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xffb574, 2.35);
-    sunLight.position.set(-14, 18, -85);
+    sunLight.position.set(-14, 20, -85);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 10;
@@ -158,24 +164,39 @@ export class HighwayGame {
     sunLight.shadow.bias = -0.0006;
     this.scene.add(sunLight);
 
-    // Subtle cool twilight skylight from behind so rear details & chrome catch highlights
     const rimLight = new THREE.DirectionalLight(0x7ca2d6, 0.72);
     rimLight.position.set(16, 14, 34);
     this.scene.add(rimLight);
   }
 
   _initWorld() {
-    // --- Roadside Terrain Ground ---
-    const terrainMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2024,
-      roughness: 0.96,
-      metalness: 0.02
+    // --- Dense Urban Paved City Blocks Ground (NO open grass/dirt plains!) ---
+    this.urbanGroundTex = createUrbanGroundTexture();
+    const urbanGroundMat = new THREE.MeshStandardMaterial({
+      map: this.urbanGroundTex,
+      roughness: 0.88,
+      metalness: 0.08
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 440), terrainMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(460, 460), urbanGroundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -0.04, -125);
+    ground.position.set(0, -0.05, -125);
     ground.receiveShadow = true;
     this.scene.add(ground);
+
+    // --- Concrete Urban Sidewalks immediately outside the highway barriers ---
+    this.sidewalkTex = createSidewalkTexture();
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      map: this.sidewalkTex,
+      roughness: 0.84,
+      metalness: 0.06
+    });
+    for (const side of [-1, 1]) {
+      const sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 360), sidewalkMat);
+      sidewalk.rotation.x = -Math.PI / 2;
+      sidewalk.position.set(side * 10.6, 0.04, -125);
+      sidewalk.receiveShadow = true;
+      this.scene.add(sidewalk);
+    }
 
     // --- Hyper-Realistic PBR 4-Lane Weathered Asphalt Highway ---
     this.roadMaps = createRoadPBRMaps();
@@ -224,93 +245,115 @@ export class HighwayGame {
       this.scene.add(barrier);
     }
 
-    // --- Repeating Roadside Scenery (Gooseneck Streetlamps, High-Rises, Realistic Trees, Reflectors, Signs) ---
-    const buildingTex = createBuildingTexture();
-    const buildingMat = new THREE.MeshStandardMaterial({
-      map: buildingTex,
-      roughness: 0.34,
-      metalness: 0.55
-    });
-    const rooftopMat = new THREE.MeshStandardMaterial({ color: 0x262d3a, roughness: 0.8 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x453528, roughness: 0.94 });
-    const foliageMat1 = new THREE.MeshStandardMaterial({ color: 0x1e3829, roughness: 0.88 });
-    const foliageMat2 = new THREE.MeshStandardMaterial({ color: 0x284733, roughness: 0.85 });
+    const facadeTexs = createBuildingFacadeTextures();
     const reflectorMat = new THREE.MeshBasicMaterial({ color: 0xffc83d });
-    const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+    const planterMat = new THREE.MeshStandardMaterial({ color: 0x4b4f58, roughness: 0.88 });
 
+    // --- Massive Continuous Downtown Horizon Skyline Wall (100% City Horizon, NO plains!) ---
+    for (let i = 0; i < 28; i++) {
+      const sx = -210 + i * 15.5 + (Math.random() - 0.5) * 4;
+      // Leave the narrow highway corridor visually opening into a grand downtown skyscraper canyon
+      const isCenterCorridor = Math.abs(sx) < 12;
+      const sz = isCenterCorridor ? -258 - Math.random() * 14 : -224 - Math.random() * 34;
+      const texIdx = Math.floor(Math.random() * facadeTexs.length);
+      const isGlass = texIdx < 2;
+      const w = 13 + Math.random() * 9;
+      const h = 36 + Math.random() * 54;
+      const d = 14 + Math.random() * 10;
+
+      const skylineTower = createRealisticBuilding(facadeTexs[texIdx], isGlass, w, h, d);
+      skylineTower.position.set(sx, -0.05, sz);
+      this.scene.add(skylineTower);
+    }
+
+    // --- Dense 3-Layer Metropolitan City Corridor on BOTH Sides of the Expressway ---
     const signTexts = [
       ['CAUTION', 'LOW STOPLIGHTS AHEAD', '#b36b00'],
-      ['INTERSTATE 99', 'HIGHWAY PATROL ENFORCED', '#0c5231'],
-      ['EXIT 42', 'DOWNTOWN METRO 2 MI', '#0c5231']
+      ['DOWNTOWN EXPWY', 'HIGHWAY PATROL ENFORCED', '#0c5231'],
+      ['EXIT 42', 'FINANCIAL DISTRICT', '#0c5231']
     ];
 
-    for (let z = 30; z >= -230; z -= 20) {
+    let billboardIdx = 0;
+    for (let z = 30; z >= -230; z -= 18) {
       for (const side of [-1, 1]) {
-        // Gooseneck streetlamp with asphalt light pool
+        // Gooseneck highway streetlamp casting warm pools onto the asphalt
         const lamp = createStreetLamp(side);
         lamp.position.set(side * 8.45, 0, z);
         this.scene.add(lamp);
         this.scenery.push(lamp);
 
-        // Reflective yellow Jersey barrier delimiter tabs
+        // Reflective yellow Jersey barrier tabs
         const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.14), reflectorMat);
         reflector.position.set(side * 7.56, 0.82, z);
         this.scene.add(reflector);
         this.scenery.push(reflector);
 
-        // Detailed skyscrapers & multi-tiered roadside trees
-        const isBuilding = Math.random() > 0.32;
-        if (isBuilding) {
-          const bGroup = new THREE.Group();
-          const w = 7 + Math.random() * 9;
-          const h = 14 + Math.random() * 34;
-          const d = 7 + Math.random() * 9;
+        // Occasional urban palm tree in a concrete sidewalk planter box
+        if (Math.abs(z) % 36 === 18) {
+          const planterGroup = new THREE.Group();
+          const planter = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 1.8), planterMat);
+          planter.position.y = 0.28;
+          planterGroup.add(planter);
+          const palm = createRealisticPalmTree(9.5 + Math.random() * 3.0);
+          palm.position.y = 0.45;
+          planterGroup.add(palm);
+          planterGroup.position.set(side * 10.9, 0, z + 5);
+          this.scene.add(planterGroup);
+          this.scenery.push(planterGroup);
+        }
 
-          const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), buildingMat);
-          tower.position.y = h / 2;
-          bGroup.add(tower);
+        // LAYER 1 (Front Streetwall — wall-to-wall buildings directly along the avenue!)
+        const t1 = Math.floor(Math.random() * facadeTexs.length);
+        const g1 = t1 < 2;
+        const w1 = 10.5 + Math.random() * 4.5;
+        const h1 = g1 ? 18 + Math.random() * 24 : 12 + Math.random() * 14;
+        const d1 = 13.5 + Math.random() * 3.5; // packed tightly along Z (spacing = 18 -> narrow city cross-alleys!)
+        const bldg1 = createRealisticBuilding(facadeTexs[t1], g1, w1, h1, d1);
+        bldg1.position.set(side * (13.4 + w1 * 0.5), -0.04, z);
+        this.scene.add(bldg1);
+        this.scenery.push(bldg1);
 
-          // Rooftop mechanical penthouse
-          const penthouse = new THREE.Mesh(new THREE.BoxGeometry(w * 0.52, 2.2, d * 0.52), rooftopMat);
-          penthouse.position.y = h + 1.1;
-          bGroup.add(penthouse);
+        // LAYER 2 (Second City Block — towering skyscrapers directly behind Row 1!)
+        const t2 = Math.floor(Math.random() * facadeTexs.length);
+        const g2 = t2 < 2;
+        const w2 = 12 + Math.random() * 7;
+        const h2 = 28 + Math.random() * 34;
+        const d2 = 14 + Math.random() * 4;
+        const bldg2 = createRealisticBuilding(facadeTexs[t2], g2, w2, h2, d2);
+        bldg2.position.set(side * (29 + w2 * 0.5 + Math.random() * 4), -0.05, z + (Math.random() - 0.5) * 4);
+        this.scene.add(bldg2);
+        this.scenery.push(bldg2);
 
-          // Tall towers get a red aviation warning spire
-          if (h > 32) {
-            const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 6, 6), rooftopMat);
-            spire.position.y = h + 5.0;
-            bGroup.add(spire);
-            const tip = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), beaconMat);
-            tip.position.y = h + 8.0;
-            bGroup.add(tip);
-          }
-
-          bGroup.position.set(side * (18 + w / 2 + Math.random() * 14), -0.05, z + (Math.random() - 0.5) * 6);
-          this.scene.add(bGroup);
-          this.scenery.push(bGroup);
-        } else {
-          const tree = new THREE.Group();
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 4.2, 8), trunkMat);
-          trunk.position.y = 2.1;
-          tree.add(trunk);
-
-          const c1 = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 1), foliageMat1);
-          c1.scale.set(1.1, 0.9, 1.1);
-          c1.position.set(0, 4.4, 0);
-          tree.add(c1);
-
-          const c2 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), foliageMat2);
-          c2.position.set(0.6, 5.6, -0.3);
-          tree.add(c2);
-
-          tree.position.set(side * (11.5 + Math.random() * 5), 0, z);
-          this.scene.add(tree);
-          this.scenery.push(tree);
+        // LAYER 3 (Deep Skyline Towers — eliminates any hint of empty plains in periphery!)
+        if (Math.abs(z) % 36 === 0) {
+          const t3 = Math.floor(Math.random() * 2); // reflective glass supertalls
+          const w3 = 16 + Math.random() * 10;
+          const h3 = 44 + Math.random() * 42;
+          const d3 = 20 + Math.random() * 8;
+          const bldg3 = createRealisticBuilding(facadeTexs[t3], true, w3, h3, d3);
+          bldg3.position.set(side * (50 + w3 * 0.5 + Math.random() * 8), -0.05, z);
+          this.scene.add(bldg3);
+          this.scenery.push(bldg3);
         }
       }
 
-      // High overhead highway sign gantries
-      if (Math.abs(z) % 80 === 20) {
+      // Illuminated Highway Billboards overlooking the urban expressway
+      if (Math.abs(z) % 54 === 12) {
+        const bSide = billboardIdx % 2 === 0 ? 1 : -1;
+        const billboard = createHighwayBillboard(billboardIdx, bSide);
+        billboard.position.set(bSide * 12.2, 0, z);
+        this.scene.add(billboard);
+        this.scenery.push(billboard);
+        billboardIdx++;
+      }
+
+      // Towering Concrete & Steel Urban Highway Overpass Bridges
+      if (z === -60 || z === -186) {
+        const overpass = createHighwayOverpass(concreteMat);
+        overpass.position.set(0, 0, z);
+        this.scene.add(overpass);
+        this.scenery.push(overpass);
+      } else if (Math.abs(z) % 72 === 12) {
         const [l1, l2, bg] = signTexts[Math.floor(Math.random() * signTexts.length)];
         const gantry = this._createOverheadHighwaySign(l1, l2, bg);
         gantry.position.set(0, 0, z);
@@ -354,12 +397,10 @@ export class HighwayGame {
     this.playerCar.position.set(this.playerX, 0, 0);
     this.scene.add(this.playerCar);
 
-    // Lead Police Interceptor (dynamic red/blue point lights!)
     this.copLead = createPoliceCar(true);
     this.copLead.position.set(this.playerX - 1.3, 0, 6.2);
     this.scene.add(this.copLead);
 
-    // Wingman Police Cruiser
     this.copWing = createPoliceCar(false);
     this.copWing.position.set(this.playerX + 2.4, 0, 8.6);
     this.scene.add(this.copWing);
@@ -371,21 +412,6 @@ export class HighwayGame {
     }
   }
 
-  setCameraMode(mode) {
-    this.cameraMode = mode === 'cockpit' ? 'cockpit' : 'chase';
-    const isCockpit = this.cameraMode === 'cockpit';
-    // Switch cleanly between solid exterior greenhouse and full enclosed interior cabin WITH ROOF!
-    this.playerCar.userData.cockpitGroup.visible = isCockpit;
-    this.playerCar.userData.exteriorCabinGroup.visible = !isCockpit;
-    if (this.callbacks.onCameraChange) {
-      this.callbacks.onCameraChange(this.cameraMode);
-    }
-  }
-
-  toggleCameraMode() {
-    this.setCameraMode(this.cameraMode === 'chase' ? 'cockpit' : 'chase');
-  }
-
   toggleSound() {
     this.sound.init();
     const next = !this.sound.enabled;
@@ -393,11 +419,8 @@ export class HighwayGame {
     return next;
   }
 
-  startGame(preferredCamera = null) {
+  startGame() {
     this.sound.init();
-    if (preferredCamera) {
-      this.setCameraMode(preferredCamera);
-    }
 
     for (const obs of this.obstacles) {
       this.scene.remove(obs);
@@ -530,12 +553,6 @@ export class HighwayGame {
     this.nitroActive = false;
     this.playerSpinVel = (Math.random() > 0.5 ? 1 : -1) * 4.2;
 
-    // Pop out to exterior crash cam so player sees the dramatic police box-in!
-    if (this.cameraMode === 'cockpit') {
-      this.playerCar.userData.cockpitGroup.visible = false;
-      this.playerCar.userData.exteriorCabinGroup.visible = true;
-    }
-
     this.sound.playCrashAndBusted();
     this._spawnSparks(this.playerX, 0.8, -1.2, 48);
 
@@ -658,20 +675,11 @@ export class HighwayGame {
     const targetPitch = this.nitroActive ? 0.028 : this.keys.down ? -0.032 : 0;
     this.playerPitch += (targetPitch - this.playerPitch) * Math.min(1, dt * 7);
 
-    // Subtle suspension road vibration
     const suspBounce = Math.sin(this.sirenClock * 36) * 0.008 * (this.speed / 45);
     this.playerCar.position.set(this.playerX, suspBounce, 0);
     this.playerCar.rotation.set(this.playerPitch, this.playerYaw, this.playerRoll);
 
-    // Steering wheel & live 3D Cockpit instrument needles!
-    this.playerCar.userData.steeringWheel.rotation.z = -steerRatio * 1.05;
-    const mph = Math.round(this.speed * 2.24);
-    const speedNorm = THREE.MathUtils.clamp(mph / 180, 0, 1);
-    const rpmNorm = THREE.MathUtils.clamp(((mph % 42) / 42) * 0.65 + speedNorm * 0.45 + (this.nitroActive ? 0.25 : 0), 0.1, 1);
-    this.playerCar.userData.speedNeedle.rotation.z = 1.9 - speedNorm * 3.8;
-    this.playerCar.userData.rpmNeedle.rotation.z = 1.9 - rpmNorm * 3.8;
-
-    // Emit subtle rear tire smoke when swerving hard or braking
+    // Emit rear tire smoke on sharp swerves or heavy braking
     this.smokeTimer -= dt;
     if ((Math.abs(steerRatio) > 0.72 || this.keys.down) && this.smokeTimer <= 0) {
       this._spawnTireSmoke(this.playerX - 0.85, 1.45);
@@ -682,10 +690,10 @@ export class HighwayGame {
     this._spinWheels(this.playerCar, this.speed, dt);
     this._scrollWorld(this.speed, dt);
 
-    // Scoring & distance
     const distDelta = this.speed * dt;
     this.distance += distDelta;
     this.score += distDelta * 2.2 * this.combo * (this.nitroActive ? 1.5 : 1);
+    const mph = Math.round(this.speed * 2.24);
     if (mph > this.topSpeedMph) this.topSpeedMph = mph;
 
     if (this.comboTimer > 0) {
@@ -928,15 +936,6 @@ export class HighwayGame {
         ? 1
         : 0.25;
 
-    // Wash the interior cabin roof & dashboard subtly with flashing red/blue police strobes!
-    const cabinLight = this.playerCar.userData.cabinSirenLight;
-    if (this.cameraMode === 'cockpit' && this.state === 'playing') {
-      cabinLight.color.setHex(flash ? 0xff2244 : 0x2288ff);
-      cabinLight.intensity = 0.6 + copCloseness * 2.2;
-    } else {
-      cabinLight.intensity = 0;
-    }
-
     if (this.callbacks.onSirenFlash) {
       this.callbacks.onSirenFlash(flash, copCloseness);
     }
@@ -948,10 +947,13 @@ export class HighwayGame {
     this.roadMaps.bumpMap.offset.y += deltaOffset;
     this.roadMaps.roughnessMap.offset.y += deltaOffset;
 
+    this.urbanGroundTex.offset.y += speed * dt * 0.048;
+    this.sidewalkTex.offset.y += speed * dt * 0.128;
+
     for (const item of this.scenery) {
       item.position.z += speed * dt;
-      if (item.position.z > 32) {
-        item.position.z -= 260;
+      if (item.position.z > 34) {
+        item.position.z -= 270;
       }
     }
   }
@@ -997,9 +999,7 @@ export class HighwayGame {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const sy = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetFov = this.cameraMode === 'cockpit'
-      ? (this.nitroActive ? 76 : 68)
-      : (this.nitroActive ? 72 : 62);
+    const targetFov = this.nitroActive ? 72 : 62;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
@@ -1012,33 +1012,13 @@ export class HighwayGame {
       return;
     }
 
-    if (this.cameraMode === 'cockpit') {
-      // Realistic driver's-eye camera seated inside the enclosed cabin so roof headliner,
-      // sun visors, A-pillars, steering wheel, glowing gauges, wipers & hood all frame the highway!
-      const roadVib = Math.sin(this.sirenClock * 42) * 0.005 * (this.speed / 45);
-      this.camera.position.set(
-        this.playerX - 0.36 + sx * 0.3,
-        1.14 + roadVib + sy * 0.3,
-        0.18
-      );
-      this.camera.lookAt(
-        this.playerX - 0.30 + this.playerVX * 0.06,
-        1.08 + this.playerPitch * 3.5,
-        -28
-      );
-
-      // Live Rearview Mirror camera looking directly behind at pursuing police cruisers
-      this.rearCamera.position.set(this.playerX, 1.34, 0.55);
-      this.rearCamera.lookAt(this.playerX, 1.0, 24);
-    } else {
-      const targetCamX = this.playerX * 0.68;
-      this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6.5);
-      this.camera.position.y += (4.55 - this.camera.position.y) * Math.min(1, dt * 5);
-      this.camera.position.z += ((this.nitroActive ? 13.8 : 13.0) - this.camera.position.z) * Math.min(1, dt * 5);
-      this.camera.position.x += sx;
-      this.camera.position.y += sy;
-      this.camera.lookAt(this.playerX * 0.52, 1.02, -14);
-    }
+    const targetCamX = this.playerX * 0.68;
+    this.camera.position.x += (targetCamX - this.camera.position.x) * Math.min(1, dt * 6.5);
+    this.camera.position.y += (4.55 - this.camera.position.y) * Math.min(1, dt * 5);
+    this.camera.position.z += ((this.nitroActive ? 13.8 : 13.0) - this.camera.position.z) * Math.min(1, dt * 5);
+    this.camera.position.x += sx;
+    this.camera.position.y += sy;
+    this.camera.lookAt(this.playerX * 0.52, 1.02, -14);
   }
 
   _emitHudUpdate(mph, copCloseness) {
@@ -1056,33 +1036,7 @@ export class HighwayGame {
   }
 
   _render() {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-
-    this.renderer.setScissorTest(false);
-    this.renderer.setViewport(0, 0, w, h);
     this.renderer.render(this.scene, this.camera);
-
-    // Real-time Rearview Mirror PIP aligned cleanly under the interior roof header
-    if (this.cameraMode === 'cockpit' && this.state === 'playing') {
-      const mirrorW = Math.min(300, Math.floor(w * 0.38));
-      const mirrorH = Math.min(90, Math.floor(h * 0.12));
-      const mirrorX = Math.floor((w - mirrorW) / 2);
-      const mirrorY = h - 94 - mirrorH;
-
-      if (mirrorY > 0 && mirrorW > 40 && mirrorH > 20) {
-        this.rearCamera.aspect = mirrorW / mirrorH;
-        this.rearCamera.updateProjectionMatrix();
-
-        this.playerCar.visible = false;
-        this.renderer.setScissorTest(true);
-        this.renderer.setScissor(mirrorX, mirrorY, mirrorW, mirrorH);
-        this.renderer.setViewport(mirrorX, mirrorY, mirrorW, mirrorH);
-        this.renderer.render(this.scene, this.rearCamera);
-        this.renderer.setScissorTest(false);
-        this.playerCar.visible = true;
-      }
-    }
   }
 
   _onResize() {
