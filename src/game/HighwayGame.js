@@ -57,7 +57,12 @@ export class HighwayGame {
     this.speed = 35;
     this.distance = 0;
     this.score = 0;
-    this.bestScore = Number(localStorage.getItem('highway_pursuit_best') || 0);
+    this.bestScore = 0;
+    try {
+      this.bestScore = Number(localStorage.getItem('highway_pursuit_best') || 0);
+    } catch {
+      this.bestScore = 0;
+    }
     this.combo = 1;
     this.comboTimer = 0;
     this.nearMissCount = 0;
@@ -884,7 +889,11 @@ export class HighwayGame {
       const isNewBest = finalScore > this.bestScore;
       if (isNewBest) {
         this.bestScore = finalScore;
-        localStorage.setItem('highway_pursuit_best', String(this.bestScore));
+        try {
+          localStorage.setItem('highway_pursuit_best', String(this.bestScore));
+        } catch {
+          // Ignore storage restrictions in embedded iframes
+        }
       }
 
       if (this.callbacks.onGameOver) {
