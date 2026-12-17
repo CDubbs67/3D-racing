@@ -284,8 +284,10 @@ function createCurvedCanopyGeometries({
 /**
  * Curved performance tire & alloy wheel (uses LatheGeometry for rounded bulging tire sidewalls!)
  */
-function createRealisticWheel(radius = 0.36, width = 0.29, isLeft = true) {
+function createRealisticWheel(radius = 0.36, width = 0.29, isLeft = true, rimMatOverride = null, caliperMatOverride = null) {
   const s = getSharedAssets();
+  const rimMat = rimMatOverride || s.rimMat;
+  const caliperMat = caliperMatOverride || s.caliperMat;
   const wheel = new THREE.Group();
 
   // Rounded curved tire tread & bulging sidewall profile revolved via LatheGeometry
@@ -309,7 +311,7 @@ function createRealisticWheel(radius = 0.36, width = 0.29, isLeft = true) {
   wheel.add(tire);
 
   // Outer metallic concave alloy rim lip
-  const rimOuter = new THREE.Mesh(new THREE.TorusGeometry(rRim, 0.022, 10, 24), s.rimMat);
+  const rimOuter = new THREE.Mesh(new THREE.TorusGeometry(rRim, 0.022, 10, 24), rimMat);
   rimOuter.rotation.y = Math.PI / 2;
   rimOuter.position.x = isLeft ? -hw * 0.78 : hw * 0.78;
   wheel.add(rimOuter);
@@ -325,8 +327,8 @@ function createRealisticWheel(radius = 0.36, width = 0.29, isLeft = true) {
   rotor.position.x = isLeft ? -0.02 : 0.02;
   wheel.add(rotor);
 
-  // Curved red performance brake caliper
-  const caliper = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.42, 0.045, 8, 12, Math.PI * 0.42), s.caliperMat);
+  // Curved performance brake caliper
+  const caliper = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.42, 0.045, 8, 12, Math.PI * 0.42), caliperMat);
   caliper.rotation.y = Math.PI / 2;
   caliper.rotation.x = 0.5;
   caliper.position.x = isLeft ? -0.04 : 0.04;
@@ -336,7 +338,7 @@ function createRealisticWheel(radius = 0.36, width = 0.29, isLeft = true) {
   const faceX = isLeft ? -hw * 0.72 : hw * 0.72;
   for (let i = 0; i < 5; i++) {
     const angle = (i / 5) * Math.PI * 2;
-    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, rRim * 1.88, 8), s.rimMat);
+    const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, rRim * 1.88, 8), rimMat);
     spoke.position.x = faceX;
     spoke.rotation.x = angle;
     wheel.add(spoke);
@@ -389,42 +391,54 @@ function createWheelArchLip(radius, tube, mat) {
 }
 
 /**
- * Hyper-Realistic CURVED Player Supercar Coupe (Parametric sculpted body + curved canopy + enclosed interior roof!)
+ * Hyper-Realistic Player Getaway Car (customizable paint, rims, body silhouette, spoiler & nitro flames!)
  */
-export function createPlayerCar() {
+export function createPlayerCar(carSpec = null) {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
+  const paintHex = carSpec ? carSpec.paintHex : 0xc20f28;
+  const rimHex = carSpec ? carSpec.rimHex : 0xdce4f0;
+  const caliperHex = carSpec ? carSpec.caliperHex : 0xd91c2b;
+  const flameHex = carSpec ? carSpec.flameHex : 0x00d9ff;
+  const spoilerStyle = carSpec ? carSpec.spoilerStyle : 'gt';
+  const bodyStyle = carSpec ? carSpec.bodyStyle : 'coupe';
+
+  const isLightPaint = paintHex === 0xedf2fa;
   const paintMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc20f28,
-    roughness: 0.14,
-    metalness: 0.80,
+    color: paintHex,
+    roughness: isLightPaint ? 0.16 : 0.13,
+    metalness: isLightPaint ? 0.35 : 0.84,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
     reflectivity: 1.0
   });
+  const customRimMat = new THREE.MeshStandardMaterial({ color: rimHex, roughness: 0.16, metalness: 0.92 });
+  const customCaliperMat = new THREE.MeshStandardMaterial({ color: caliperHex, roughness: 0.28, metalness: 0.42 });
 
   root.add(createContactShadow(2.85, 5.25, 0.88));
 
-  // --- 1. PARAMETRIC CURVED SUPERCAR BODY (ZERO BLOCKY BOXES!) ---
+  // --- 1. PARAMETRIC SCULPTED SPORTS CAR BODY ---
+  const extraWidth = bodyStyle === 'muscle' ? 0.05 : bodyStyle === 'hyper' ? 0.04 : 0;
+  const roofDrop = bodyStyle === 'hyper' ? -0.06 : bodyStyle === 'muscle' ? 0.04 : 0;
+
   const bodyGeo = createLoftedCarBodyGeometry({
-    length: 4.56,
-    uSegs: 52,
-    vSegs: 40,
+    length: bodyStyle === 'hyper' ? 4.66 : 4.56,
+    uSegs: 48,
+    vSegs: 36,
     profileFn(u) {
       const noseTaper = smoothstep(0.0, 0.11, u);
       const tailTaper = 1.0 - 0.08 * smoothstep(0.88, 1.0, u);
-      const frontHaunch = 0.055 * gaussian(u, 0.21, 0.08);
-      const rearHaunch = 0.085 * gaussian(u, 0.79, 0.10);
+      const frontHaunch = (0.055 + extraWidth * 0.5) * gaussian(u, 0.21, 0.08);
+      const rearHaunch = (0.085 + extraWidth) * gaussian(u, 0.79, 0.10);
       const waistPinch = -0.035 * gaussian(u, 0.50, 0.12);
-      const halfW = (0.85 + 0.14 * noseTaper + frontHaunch + rearHaunch + waistPinch) * tailTaper;
+      const halfW = (0.85 + extraWidth * 0.5 + 0.14 * noseTaper + frontHaunch + rearHaunch + waistPinch) * tailTaper;
 
       const bottomY = 0.22 + 0.05 * smoothstep(0.84, 1.0, u);
-
-      const hoodRise = 0.38 * smoothstep(0.0, 0.24, u);
+      const hoodRise = (bodyStyle === 'hyper' ? 0.32 : 0.38) * smoothstep(0.0, 0.24, u);
       const frontFenderArch = 0.035 * gaussian(u, 0.21, 0.08);
       const rearDeck = 0.075 * smoothstep(0.56, 0.86, u) - 0.04 * smoothstep(0.92, 1.0, u);
-      const topY = 0.48 + hoodRise + frontFenderArch + rearDeck;
+      const topY = (bodyStyle === 'hyper' ? 0.44 : 0.48) + hoodRise + frontFenderArch + rearDeck;
 
       return {
         bottomY,
@@ -491,30 +505,42 @@ export function createPlayerCar() {
   plate.position.set(0, 0.53, 2.29);
   root.add(plate);
 
-  // --- 2. SLEEK CURVED AIRFOIL GT SPOILER (centered locally before airfoil scaling!) ---
-  const wingCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.96, -0.05, 0.04),
-    new THREE.Vector3(-0.52, 0.0, 0.01),
-    new THREE.Vector3(0, 0.02, -0.02),
-    new THREE.Vector3(0.52, 0.0, 0.01),
-    new THREE.Vector3(0.96, -0.05, 0.04)
-  ]);
-  const wingGeo = new THREE.TubeGeometry(wingCurve, 24, 0.075, 10, false);
-  wingGeo.scale(1, 0.30, 1.95);
-  const wingMesh = new THREE.Mesh(wingGeo, s.carbonMat);
-  wingMesh.position.set(0, 1.11, 2.00);
-  wingMesh.castShadow = true;
-  root.add(wingMesh);
-
-  // Swept swan-neck curved pylons
-  for (const sx of [-0.52, 0.52]) {
-    const pylonCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx, 0.85, 1.88),
-      new THREE.Vector3(sx, 1.02, 1.94),
-      new THREE.Vector3(sx, 1.10, 2.00)
+  // --- 2. SPOILER STYLE (GT Wing, Tall Track Wing, or Low Ducktail Lip) ---
+  if (spoilerStyle === 'lip') {
+    const lipCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.84, 0, 0.06),
+      new THREE.Vector3(0, 0.04, -0.02),
+      new THREE.Vector3(0.84, 0, 0.06)
     ]);
-    const pylon = new THREE.Mesh(new THREE.TubeGeometry(pylonCurve, 10, 0.028, 8, false), s.darkMetalMat);
-    root.add(pylon);
+    const lipMesh = new THREE.Mesh(new THREE.TubeGeometry(lipCurve, 18, 0.055, 8, false), s.carbonMat);
+    lipMesh.position.set(0, 0.90, 2.04);
+    root.add(lipMesh);
+  } else {
+    const wingY = spoilerStyle === 'tall' ? 1.24 : 1.11;
+    const wingSpan = spoilerStyle === 'tall' ? 1.06 : 0.96;
+    const wingCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-wingSpan, -0.05, 0.04),
+      new THREE.Vector3(-wingSpan * 0.54, 0.0, 0.01),
+      new THREE.Vector3(0, 0.02, -0.02),
+      new THREE.Vector3(wingSpan * 0.54, 0.0, 0.01),
+      new THREE.Vector3(wingSpan, -0.05, 0.04)
+    ]);
+    const wingGeo = new THREE.TubeGeometry(wingCurve, 24, 0.075, 10, false);
+    wingGeo.scale(1, 0.30, 1.95);
+    const wingMesh = new THREE.Mesh(wingGeo, s.carbonMat);
+    wingMesh.position.set(0, wingY, 2.00);
+    wingMesh.castShadow = true;
+    root.add(wingMesh);
+
+    for (const sx of [-0.52, 0.52]) {
+      const pylonCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx, 0.85, 1.88),
+        new THREE.Vector3(sx, (0.85 + wingY) * 0.5, 1.94),
+        new THREE.Vector3(sx, wingY - 0.01, 2.00)
+      ]);
+      const pylon = new THREE.Mesh(new THREE.TubeGeometry(pylonCurve, 10, 0.028, 8, false), s.darkMetalMat);
+      root.add(pylon);
+    }
   }
 
   // Curved teardrop side mirrors
@@ -531,10 +557,9 @@ export function createPlayerCar() {
     zEnd: 1.66,
     baseYFn: (u) => 0.84 + 0.05 * smoothstep(0.5, 1.0, u),
     peakYFn: (u) => {
-      // Sweeping raked windshield -> sleek low curved dome -> flowing fastback tail!
       const rise = smoothstep(0.0, 0.34, u);
       const fall = 1.0 - smoothstep(0.58, 1.0, u);
-      return 0.84 + 0.53 * rise * fall + 0.05 * Math.sin(u * Math.PI);
+      return 0.84 + (0.53 + roofDrop) * rise * fall + 0.05 * Math.sin(u * Math.PI);
     },
     halfWFn: (u) => 0.78 * Math.pow(Math.sin(u * Math.PI), 0.35) + 0.06,
     roofUStart: 0.27,
@@ -582,10 +607,10 @@ export function createPlayerCar() {
   const tailBlade = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 24, 0.036, 8, false), tailMat);
   root.add(tailBlade);
 
-  // Quad Chrome Exhaust Tips & Nitro Afterburner Flames
+  // Quad Chrome Exhaust Tips & Custom-Colored Nitro Afterburner Flames
   const nitroFlames = [];
   const flameOuterMat = new THREE.MeshBasicMaterial({
-    color: 0x00d9ff,
+    color: flameHex,
     transparent: true,
     opacity: 0.86,
     blending: THREE.AdditiveBlending,
@@ -625,7 +650,7 @@ export function createPlayerCar() {
     nitroFlames.push(flameGroup);
   }
 
-  // Curved Performance Wheels
+  // Curved Performance Wheels (with custom car rim & brake caliper finishes!)
   const wheels = [];
   for (const [wx, wy, wz, isLeft] of [
     [-0.96, 0.36, -1.34, true],
@@ -633,7 +658,7 @@ export function createPlayerCar() {
     [-0.99, 0.36, 1.34, true],
     [0.99, 0.36, 1.34, false]
   ]) {
-    const w = createRealisticWheel(0.36, 0.29, isLeft);
+    const w = createRealisticWheel(0.36, 0.29, isLeft, customRimMat, customCaliperMat);
     w.position.set(wx, wy, wz);
     root.add(w);
     wheels.push(w);
@@ -1800,6 +1825,47 @@ export function createSideStreetIntersection(side = 1, streetName = 'HARBOR BLVD
     glow.position.set(side * d, 7.4, -7.8);
     group.add(glow);
   }
+
+  return group;
+}
+
+/**
+ * Shiny 3D Collectible Gold Coin with raised rim (shared geometry & PBR metallic gold material for 60 FPS!)
+ */
+export function createCoinMesh() {
+  const s = getSharedAssets();
+  if (!s.coinBodyGeo) {
+    s.coinBodyGeo = new THREE.CylinderGeometry(0.46, 0.46, 0.11, 18);
+    s.coinBodyGeo.rotateX(Math.PI / 2);
+    s.coinRimGeo = new THREE.TorusGeometry(0.44, 0.055, 8, 18);
+    s.coinEmblemGeo = new THREE.OctahedronGeometry(0.16, 0);
+    s.coinEmblemGeo.scale(0.85, 1.15, 0.45);
+    s.coinGoldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffc824,
+      emissive: 0x6b4400,
+      emissiveIntensity: 0.45,
+      roughness: 0.14,
+      metalness: 0.94,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.06
+    });
+    s.coinRimMat = new THREE.MeshStandardMaterial({
+      color: 0xffe478,
+      emissive: 0x553600,
+      roughness: 0.18,
+      metalness: 0.96
+    });
+  }
+
+  const group = new THREE.Group();
+  const disc = new THREE.Mesh(s.coinBodyGeo, s.coinGoldMat);
+  group.add(disc);
+
+  const rim = new THREE.Mesh(s.coinRimGeo, s.coinRimMat);
+  group.add(rim);
+
+  const emblem = new THREE.Mesh(s.coinEmblemGeo, s.coinRimMat);
+  group.add(emblem);
 
   return group;
 }

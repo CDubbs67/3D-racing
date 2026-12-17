@@ -167,6 +167,32 @@ export class SoundEngine {
     this.nitroGain.gain.setTargetAtTime(!busted && nitroActive ? 0.22 : 0, now, 0.05);
   }
 
+  playCoin(streak = 0) {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const baseFreq = 880 + Math.min(streak, 6) * 75;
+
+    // Bright dual-harmonic metallic coin chime
+    for (const [mult, delay, dur, vol] of [
+      [1.0, 0, 0.14, 0.16],
+      [1.5, 0.055, 0.18, 0.14]
+    ]) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq * mult, now + delay);
+
+      gain.gain.setValueAtTime(0.001, now + delay);
+      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + delay);
+      osc.stop(now + delay + dur + 0.02);
+    }
+  }
+
   playNearMiss(combo = 1) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;

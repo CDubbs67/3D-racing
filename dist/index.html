@@ -12,8 +12,8 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-RlAmrCz0.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CJaj0s13.css">
+  <script type="module" crossorigin src="./assets/index-CgEeOPdH.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-jVdUewPn.css">
 </head>
 <body>
   <div id="game-container">
@@ -35,6 +35,11 @@
           <div class="stat-group">
             <span class="stat-label">DISTANCE</span>
             <span id="hud-distance" class="stat-value">0.00 km</span>
+          </div>
+          <div class="stat-divider"></div>
+          <div class="stat-group">
+            <span class="stat-label">COINS</span>
+            <span id="hud-coins" class="stat-value coin-val">🪙 0</span>
           </div>
         </div>
 
@@ -124,6 +129,7 @@
 
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
+          <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
         </div>
 
         <div class="key-guide">
@@ -154,8 +160,8 @@
             <span id="go-distance" class="go-value">0.00 km</span>
           </div>
           <div class="go-stat">
-            <span class="go-label">BEST SCORE</span>
-            <span id="go-best" class="go-value">0</span>
+            <span class="go-label">COINS COLLECTED</span>
+            <span id="go-coins" class="go-value coin-val">+0</span>
           </div>
           <div class="go-stat">
             <span class="go-label">TOP SPEED</span>
@@ -167,7 +173,50 @@
 
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>
+          <button id="btn-go-garage" class="secondary-btn">🚗 GARAGE (<span id="go-total-coins">🪙 0</span>)</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Car Garage / Dealership Overlay (transparent center so you see the live 3D showroom car!) -->
+    <div id="garage-screen" class="garage-overlay hidden">
+      <div class="garage-header">
+        <div class="garage-title-wrap">
+          <h2 class="garage-title">CAR GARAGE</h2>
+          <span class="garage-sub">Collect gold coins on the road to unlock faster cars</span>
+        </div>
+        <div class="garage-header-right">
+          <div class="garage-coin-pill">🪙 <span id="garage-coins">0</span></div>
+          <button id="btn-close-garage" class="secondary-btn">BACK</button>
+        </div>
+      </div>
+
+      <div class="garage-bottom">
+        <div id="garage-selected-bar" class="garage-selected-bar">
+          <div class="garage-car-info">
+            <div id="garage-car-name" class="garage-car-name">Crimson GT</div>
+            <div id="garage-car-tagline" class="garage-car-tagline">Balanced street coupe</div>
+          </div>
+          <div class="garage-stats">
+            <div class="g-stat">
+              <span>SPEED</span>
+              <div class="g-bar"><div id="g-stat-speed" class="g-fill"></div></div>
+            </div>
+            <div class="g-stat">
+              <span>HANDLING</span>
+              <div class="g-bar"><div id="g-stat-handling" class="g-fill"></div></div>
+            </div>
+            <div class="g-stat">
+              <span>NITRO</span>
+              <div class="g-bar"><div id="g-stat-nitro" class="g-fill"></div></div>
+            </div>
+          </div>
+          <div class="garage-action-wrap">
+            <button id="btn-garage-action" class="primary-btn">EQUIPPED</button>
+          </div>
+        </div>
+
+        <div id="garage-cards" class="garage-cards"></div>
       </div>
     </div>
   </div>

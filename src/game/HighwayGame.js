@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
+import { CAR_CATALOG, getCarSpec } from './cars.js';
 import { BLOCK_SIZE, CityGridStreamer } from './cityGrid.js';
 import { EffectsManager } from './effects.js';
-import { createObstacle, createPlayerCar, createPoliceCar } from './models.js';
+import { createCoinMesh, createObstacle, createPlayerCar, createPoliceCar } from './models.js';
 import { createRealisticSkyTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
@@ -59,11 +60,14 @@ export class HighwayGame {
     this.distance = 0;
     this.score = 0;
     this.bestScore = 0;
-    try {
-      this.bestScore = Number(localStorage.getItem('highway_pursuit_best') || 0);
-    } catch {
-      this.bestScore = 0;
-    }
+    this.totalCoins = 0;
+    this.ownedCars = ['crimson_gt'];
+    this.selectedCarId = 'crimson_gt';
+    this._loadProgress();
+
+    this.runCoins = 0;
+    this.coinStreak = 0;
+    this.coinStreakTimer = 0;
     this.topSpeedMph = 0;
     this.hudAccum = 0;
 
@@ -105,9 +109,12 @@ export class HighwayGame {
 
     // Entities
     this.obstacles = [];
+    this.coins = [];
     this.smokeTimer = 0;
     this.scrapeTimer = 0;
     this.spawnDistAccum = 0;
+    this.coinSpawnAccum = 0;
+    this.garageOpen = false;
 
     this._initRenderer();
     this._initScene();
@@ -191,8 +198,97 @@ export class HighwayGame {
     this.scene.add(this.rimLight);
   }
 
+  _loadProgress() {
+    try {
+      this.bestScore = Number(localStorage.getItem('highway_pursuit_best') || 0);
+      this.totalCoins = Math.max(0, Number(localStorage.getItem('highway_pursuit_coins') || 0));
+      const savedOwned = JSON.parse(localStorage.getItem('highway_pursuit_owned') || '["crimson_gt"]');
+      if (Array.isArray(savedOwned) && savedOwned.length > 0) {
+        this.ownedCars = Array.from(new Set(['crimson_gt', ...savedOwned]));
+      }
+      const savedSel = localStorage.getItem('highway_pursuit_car') || 'crimson_gt';
+      if (this.ownedCars.includes(savedSel)) {
+        this.selectedCarId = savedSel;
+      }
+    } catch {
+      // Ignore storage errors in restricted embeds
+    }
+  }
+
+  _saveProgress() {
+    try {
+      localStorage.setItem('highway_pursuit_best', String(this.bestScore));
+      localStorage.setItem('highway_pursuit_coins', String(this.totalCoins));
+      localStorage.setItem('highway_pursuit_owned', JSON.stringify(this.ownedCars));
+      localStorage.setItem('highway_pursuit_car', this.selectedCarId);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  getGarageState() {
+    return {
+      coins: this.totalCoins,
+      ownedCars: [...this.ownedCars],
+      selectedCarId: this.selectedCarId,
+      catalog: CAR_CATALOG
+    };
+  }
+
+  setGarageOpen(isOpen) {
+    this.garageOpen = isOpen;
+    if (!isOpen) {
+      // Restore equipped car when closing garage
+      this._swapPlayerCarMesh(this.selectedCarId);
+    }
+  }
+
+  previewCar(carId) {
+    this._swapPlayerCarMesh(carId);
+  }
+
+  buyOrEquipCar(carId) {
+    const spec = getCarSpec(carId);
+    if (!spec) return { ok: false };
+
+    if (this.ownedCars.includes(spec.id)) {
+      this.selectedCarId = spec.id;
+      this._swapPlayerCarMesh(spec.id);
+      this._saveProgress();
+      this.sound.init();
+      this.sound.playCoin(3);
+      return { ok: true, action: 'equipped', state: this.getGarageState() };
+    }
+
+    if (this.totalCoins < spec.price) {
+      return { ok: false, reason: 'Not enough coins', state: this.getGarageState() };
+    }
+
+    this.totalCoins -= spec.price;
+    this.ownedCars.push(spec.id);
+    this.selectedCarId = spec.id;
+    this._swapPlayerCarMesh(spec.id);
+    this._saveProgress();
+    this.sound.init();
+    this.sound.playCoin(6);
+    return { ok: true, action: 'bought', state: this.getGarageState() };
+  }
+
+  _swapPlayerCarMesh(carId) {
+    const spec = getCarSpec(carId);
+    const pos = this.playerCar ? this.playerCar.position.clone() : new THREE.Vector3(this.worldX, 0, this.worldZ);
+    const rot = this.playerCar ? this.playerCar.rotation.clone() : new THREE.Euler(0, this.carYaw, 0);
+    if (this.playerCar) {
+      this.scene.remove(this.playerCar);
+    }
+    this.playerCar = createPlayerCar(spec);
+    this.playerCar.position.copy(pos);
+    this.playerCar.rotation.copy(rot);
+    this.scene.add(this.playerCar);
+  }
+
   _initVehicles() {
-    this.playerCar = createPlayerCar();
+    this.playerCar = createPlayerCar(getCarSpec(this.selectedCarId));
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.scene.add(this.playerCar);
 
@@ -228,19 +324,31 @@ export class HighwayGame {
 
   startGame() {
     this.sound.init();
+    this.garageOpen = false;
+    this._swapPlayerCarMesh(this.selectedCarId);
 
     for (const obs of this.obstacles) {
       this.scene.remove(obs);
     }
     this.obstacles = [];
+
+    for (const coin of this.coins) {
+      this.scene.remove(coin);
+    }
+    this.coins = [];
+
     this.fx.clear();
     this.crashOnFire = false;
 
+    const perf = getCarSpec(this.selectedCarId).perf;
     this.state = 'playing';
-    this.baseSpeed = 35;
-    this.speed = 35;
+    this.baseSpeed = 35 * perf.speedMult;
+    this.speed = this.baseSpeed;
     this.distance = 0;
     this.score = 0;
+    this.runCoins = 0;
+    this.coinStreak = 0;
+    this.coinStreakTimer = 0;
     this.topSpeedMph = 0;
     this.hudAccum = 0;
     this.nitro = 100;
@@ -284,16 +392,73 @@ export class HighwayGame {
     this.bustedReason = '';
     this.shakeIntensity = 0;
     this.spawnDistAccum = 0;
+    this.coinSpawnAccum = 0;
 
     this.city.update(this.worldX, this.worldZ);
 
-    // Spawn initial obstacles cleanly on the straight road stretch (skipping intersection boxes!)
+    // Spawn initial obstacles & golden coin trails cleanly on the road!
     this._spawnObstacleAhead(58, 1, 'cone');
+    this._spawnCoinRowAhead(34, 4);
     this._spawnObstacleAhead(132, 1, 'low_stoplight');
+    this._spawnCoinRowAhead(86, 5);
     this._spawnObstacleAhead(168, 1, 'trash');
 
     if (this.callbacks.onStateChange) {
       this.callbacks.onStateChange('playing');
+    }
+  }
+
+  /**
+   * Spawns a curved/straight line of 3-5 collectible spinning 3D gold coins in a clear open lane ahead!
+   */
+  _spawnCoinRowAhead(distAhead = 110, count = 4) {
+    const h = HEADINGS[this.headingIdx];
+    const center = this.roadGridIdx * BLOCK_SIZE;
+    const baseX = h.axis === 'ns' ? center : this.worldX;
+    const baseZ = h.axis === 'ew' ? center : this.worldZ;
+
+    // Pick a lane that isn't directly blocked by an obstacle near distAhead
+    const candidateLanes = [0, 1, 2, 3];
+    for (let i = candidateLanes.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidateLanes[i], candidateLanes[j]] = [candidateLanes[j], candidateLanes[i]];
+    }
+
+    let chosenLane = LANES[candidateLanes[0]];
+    for (const idx of candidateLanes) {
+      const laneOff = LANES[idx];
+      const testX = baseX + h.fx * (distAhead + 8) + h.rx * laneOff;
+      const testZ = baseZ + h.fz * (distAhead + 8) + h.rz * laneOff;
+      const blocked = this.obstacles.some((o) => {
+        const dx = o.position.x - testX;
+        const dz = o.position.z - testZ;
+        return dx * dx + dz * dz < 16 * 16;
+      });
+      if (!blocked) {
+        chosenLane = laneOff;
+        break;
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      const d = distAhead + i * 5.2;
+      const cx = baseX + h.fx * d + h.rx * chosenLane;
+      const cz = baseZ + h.fz * d + h.rz * chosenLane;
+
+      // Skip placing a coin right inside an obstacle
+      const hitsObs = this.obstacles.some((o) => {
+        const dx = o.position.x - cx;
+        const dz = o.position.z - cz;
+        return dx * dx + dz * dz < 2.8 * 2.8;
+      });
+      if (hitsObs) continue;
+
+      const coin = createCoinMesh();
+      coin.position.set(cx, 0.85, cz);
+      coin.rotation.y = i * 0.4;
+      coin.userData = { headingIdx: this.headingIdx, phase: i * 0.65 };
+      this.scene.add(coin);
+      this.coins.push(coin);
     }
   }
 
@@ -519,8 +684,9 @@ export class HighwayGame {
     }
 
     const h = HEADINGS[this.headingIdx];
+    const perf = getCarSpec(this.selectedCarId).perf;
     const progression = Math.min(1, this.distance / 3200);
-    this.baseSpeed = 35 + progression * 29;
+    this.baseSpeed = (35 + progression * 29) * perf.speedMult;
 
     const wantsNitro = this.keys.nitro && this.nitro > 4;
     this.nitroActive = wantsNitro;
@@ -528,10 +694,10 @@ export class HighwayGame {
     let targetSpeed = this.baseSpeed;
     if (this.nitroActive) {
       targetSpeed *= 1.38;
-      this.nitro = Math.max(0, this.nitro - 36 * dt);
+      this.nitro = Math.max(0, this.nitro - (36 / perf.nitroMult) * dt);
     } else {
-      this.nitro = Math.min(100, this.nitro + 8.5 * dt);
-      if (this.keys.up) targetSpeed += 6.5;
+      this.nitro = Math.min(100, this.nitro + (8.5 * perf.nitroMult) * dt);
+      if (this.keys.up) targetSpeed += 6.5 * perf.speedMult;
       if (this.keys.down) targetSpeed = Math.max(16, targetSpeed - 18);
     }
 
@@ -548,7 +714,7 @@ export class HighwayGame {
 
     // Steering laterally within the 4-lane avenue
     const steerInput = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
-    const maxLatSpeed = 15.0 + progression * 3.5;
+    const maxLatSpeed = (15.0 + progression * 3.5) * perf.steerMult;
     const targetVX = steerInput * maxLatSpeed;
     const accel = steerInput !== 0 ? 15.5 : 12.0;
     this.laneVX += (targetVX - this.laneVX) * Math.min(1, dt * accel);
@@ -672,13 +838,21 @@ export class HighwayGame {
 
     this._updatePursuingCops(dt);
 
-    // Spawn oncoming obstacles along current avenue (never inside intersections!)
+    // Spawn oncoming obstacles & gold coin rows along current avenue!
     const spacingUnits = Math.max(30, 44 - progression * 11);
     this.spawnDistAccum += distDelta;
     if (this.spawnDistAccum >= spacingUnits) {
       this.spawnDistAccum = 0;
       this._spawnObstacleAhead(142);
     }
+
+    this.coinSpawnAccum += distDelta;
+    if (this.coinSpawnAccum >= 52) {
+      this.coinSpawnAccum = 0;
+      this._spawnCoinRowAhead(126, 3 + Math.floor(Math.random() * 3));
+    }
+
+    this._updateCoins(dt, h);
 
     if (this._updateObstaclesAndCollisions(dt, h)) {
       return;
@@ -806,10 +980,72 @@ export class HighwayGame {
       this.carYaw = HEADINGS[this.headingIdx].yaw;
       this.turning = null;
 
-      // Seed fresh oncoming obstacles down the new avenue ahead!
+      // Seed fresh oncoming obstacles & coin trail down the new avenue ahead!
       this.spawnDistAccum = 0;
+      this.coinSpawnAccum = 0;
       this._spawnObstacleAhead(72, 1);
+      this._spawnCoinRowAhead(46, 4);
       this._spawnObstacleAhead(136, 2);
+    }
+  }
+
+  _updateCoins(dt, h) {
+    if (this.coinStreakTimer > 0) {
+      this.coinStreakTimer -= dt;
+      if (this.coinStreakTimer <= 0) this.coinStreak = 0;
+    }
+
+    for (let i = this.coins.length - 1; i >= 0; i--) {
+      const coin = this.coins[i];
+      coin.rotation.y += dt * 3.4;
+      coin.position.y = 0.85 + Math.sin(this.sirenClock * 4.2 + coin.userData.phase) * 0.14;
+
+      const relX = coin.position.x - this.worldX;
+      const relZ = coin.position.z - this.worldZ;
+      const distSq = relX * relX + relZ * relZ;
+
+      if (distSq > 210 * 210) {
+        this.scene.remove(coin);
+        this.coins.splice(i, 1);
+        continue;
+      }
+
+      const along = relX * h.fx + relZ * h.fz;
+      const across = Math.abs(relX * h.rx + relZ * h.rz);
+
+      // Generous satisfying coin pickup radius!
+      if (across < 1.65 && Math.abs(along) < 2.35) {
+        this.runCoins += 1;
+        this.totalCoins += 1;
+        this.score += 50;
+        this.nitro = Math.min(100, this.nitro + 5);
+        this.coinStreak += 1;
+        this.coinStreakTimer = 1.6;
+        this.sound.playCoin(this.coinStreak);
+        this._saveProgress();
+
+        // Crisp golden sparkle pop on pickup
+        this.fx.spawnSparks(coin.position.x, 0.9, coin.position.z, 7, {
+          speedMin: 3,
+          speedMax: 8,
+          upMin: 2,
+          upMax: 6,
+          biasZ: 0,
+          lifeMin: 0.18,
+          lifeMax: 0.36
+        });
+
+        this.scene.remove(coin);
+        this.coins.splice(i, 1);
+        // Immediately refresh HUD coin count so pickups feel instant!
+        this.hudAccum = 1;
+        continue;
+      }
+
+      if (along < -28 && coin.userData.headingIdx === this.headingIdx) {
+        this.scene.remove(coin);
+        this.coins.splice(i, 1);
+      }
     }
   }
 
@@ -1041,12 +1277,8 @@ export class HighwayGame {
       const isNewBest = finalScore > this.bestScore;
       if (isNewBest) {
         this.bestScore = finalScore;
-        try {
-          localStorage.setItem('highway_pursuit_best', String(this.bestScore));
-        } catch {
-          // Ignore storage restrictions
-        }
       }
+      this._saveProgress();
 
       if (this.callbacks.onGameOver) {
         this.callbacks.onGameOver({
@@ -1055,7 +1287,9 @@ export class HighwayGame {
           bestScore: this.bestScore,
           isNewBest,
           distanceKm: (this.distance / 1000).toFixed(2),
-          topSpeedMph: this.topSpeedMph
+          topSpeedMph: this.topSpeedMph,
+          runCoins: this.runCoins,
+          totalCoins: this.totalCoins
         });
       }
     }
@@ -1124,6 +1358,13 @@ export class HighwayGame {
     this.camera.updateProjectionMatrix();
 
     if (this.state === 'title') {
+      if (this.garageOpen) {
+        // Close-up dramatic 3/4 showroom camera orbiting the previewed car!
+        const a = this.sirenClock * 0.42;
+        this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
+        this.camera.lookAt(this.worldX, 0.78, this.worldZ);
+        return;
+      }
       const sway = Math.sin(this.sirenClock * 0.3) * 0.24;
       this.camera.position.set(this.worldX * 0.4 + Math.sin(sway) * 4.2, 4.4, this.worldZ + 14.8);
       this.camera.lookAt(this.worldX * 0.5, 1.0, this.worldZ - 14);
@@ -1131,6 +1372,12 @@ export class HighwayGame {
     }
 
     if (this.state === 'busting' || this.state === 'gameover') {
+      if (this.garageOpen) {
+        const a = this.sirenClock * 0.45;
+        this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
+        this.camera.lookAt(this.worldX, 0.78, this.worldZ);
+        return;
+      }
       const orbit = this.cameraYaw + Math.min(0.65, this.bustTimer * 0.45);
       const camX = this.worldX + Math.sin(orbit) * 11.2 + sx;
       const camZ = this.worldZ + Math.cos(orbit) * 11.2;
@@ -1173,6 +1420,8 @@ export class HighwayGame {
       score: Math.floor(this.score),
       bestScore: Math.max(this.bestScore, Math.floor(this.score)),
       distanceKm: (this.distance / 1000).toFixed(2),
+      coins: this.totalCoins,
+      runCoins: this.runCoins,
       speedMph: mph,
       nitro: Math.round(this.nitro),
       copDistance: Math.max(0, Math.round(this.copDistance)),
