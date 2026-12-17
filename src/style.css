@@ -234,6 +234,33 @@ body,
   transform: translateY(-1px);
 }
 
+/* Optional Open-Road Turn Indicator */
+.turn-prompt {
+  position: fixed;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(12, 82, 49, 0.88);
+  border: 2px solid #ffdf70;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 223, 112, 0.35);
+  pointer-events: none;
+  z-index: 12;
+  white-space: nowrap;
+  animation: turnPulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes turnPulse {
+  0% { transform: translateX(-50%) scale(0.98); }
+  100% { transform: translateX(-50%) scale(1.03); }
+}
+
 /* Callouts */
 #callout-container {
   position: fixed;

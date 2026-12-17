@@ -5,6 +5,7 @@ const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const hud = document.getElementById('hud');
 const sirenVignette = document.getElementById('siren-vignette');
+const turnPrompt = document.getElementById('turn-prompt');
 const calloutContainer = document.getElementById('callout-container');
 
 // HUD elements
@@ -79,6 +80,14 @@ const game = new HighwayGame(canvas, {
   onCallout(text, type) {
     showCallout(text, type);
   },
+  onTurnPrompt(text) {
+    if (text) {
+      turnPrompt.textContent = text;
+      turnPrompt.classList.remove('hidden');
+    } else {
+      turnPrompt.classList.add('hidden');
+    }
+  },
   onGameOver(summary) {
     goReason.textContent = summary.reason;
     goScore.textContent = summary.score.toLocaleString();
@@ -130,7 +139,11 @@ window.addEventListener('keydown', (e) => {
     game.setInput(keyMap[e.code], true);
   }
 
-  if (e.code === 'KeyM' && !e.repeat) {
+  if (e.code === 'KeyQ' && !e.repeat) {
+    game.queueTurn(-1);
+  } else if (e.code === 'KeyE' && !e.repeat) {
+    game.queueTurn(1);
+  } else if (e.code === 'KeyM' && !e.repeat) {
     const on = game.toggleSound();
     btnSound.textContent = on ? '🔊' : '🔇';
   } else if ((e.code === 'Enter' || e.code === 'Space') && game.state === 'title') {

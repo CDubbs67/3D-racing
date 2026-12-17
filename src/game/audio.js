@@ -191,12 +191,12 @@ export class SoundEngine {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
 
-    // 1) Impact crunch burst (filtered noise)
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.65);
+    // 1) Deep cinematic explosion roar & impact crunch (filtered noise burst)
+    const bufferSize = Math.floor(this.ctx.sampleRate * 1.15);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.26));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.34));
     }
 
     const noise = this.ctx.createBufferSource();
@@ -204,31 +204,31 @@ export class SoundEngine {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1400, now);
-    filter.frequency.exponentialRampToValueAtTime(160, now + 0.55);
+    filter.frequency.setValueAtTime(1800, now);
+    filter.frequency.exponentialRampToValueAtTime(110, now + 0.95);
 
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.75, now);
-    nGain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+    nGain.gain.setValueAtTime(0.95, now);
+    nGain.gain.exponentialRampToValueAtTime(0.008, now + 1.1);
 
     noise.connect(filter);
     filter.connect(nGain);
     nGain.connect(this.masterGain);
     noise.start(now);
 
-    // 2) Low thud
+    // 2) Sub-bass explosion shockwave boom
     const thud = this.ctx.createOscillator();
     const tGain = this.ctx.createGain();
     thud.type = 'sine';
-    thud.frequency.setValueAtTime(135, now);
-    thud.frequency.exponentialRampToValueAtTime(32, now + 0.35);
-    tGain.gain.setValueAtTime(0.65, now);
-    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    thud.frequency.setValueAtTime(145, now);
+    thud.frequency.exponentialRampToValueAtTime(24, now + 0.65);
+    tGain.gain.setValueAtTime(0.85, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
 
     thud.connect(tGain);
     tGain.connect(this.masterGain);
     thud.start(now);
-    thud.stop(now + 0.4);
+    thud.stop(now + 0.72);
 
     // 3) Dramatic BUSTED brass-like chord sting 0.45s later
     const notes = [196, 233.08, 293.66]; // G minor dramatic sting

@@ -3,13 +3,16 @@ import {
   createBarkTexture,
   createBillboardTexture,
   createContactShadowTexture,
+  createCrossStreetTexture,
   createDashboardClusterTexture,
   createFoliageTexture,
   createGlowTexture,
   createHazardTexture,
   createLicensePlateTexture,
   createLowClearanceSignTexture,
-  createPoliceBodyLiveryTexture
+  createPoliceBodyLiveryTexture,
+  createSignTexture,
+  createTurnChevronTexture
 } from './textures.js';
 
 const shared = {};
@@ -34,6 +37,9 @@ function getSharedAssets() {
     createBillboardTexture(1),
     createBillboardTexture(2)
   ];
+  shared.crossStreetTex = createCrossStreetTexture();
+  shared.chevronRightTex = createTurnChevronTexture(1);
+  shared.chevronLeftTex = createTurnChevronTexture(-1);
 
   shared.redGlowTex = createGlowTexture('rgba(255,34,62,1)', 'rgba(255,34,62,0)');
   shared.blueGlowTex = createGlowTexture('rgba(32,144,255,1)', 'rgba(32,144,255,0)');
@@ -1622,47 +1628,47 @@ export function createRealisticBuilding(facadeTex, isGlass, width, height, depth
 }
 
 /**
- * Illuminated Monopole Highway Billboard with steel catwalk & floodlights
+ * Illuminated Monopole Highway Billboard facing straight ahead (no angle, never clips into buildings!)
  */
 export function createHighwayBillboard(variant = 0, side = 1) {
   const s = getSharedAssets();
   const group = new THREE.Group();
 
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 10.5, 12), s.steelMat);
-  pole.position.y = 5.25;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 10.6, 12), s.steelMat);
+  pole.position.y = 5.3;
   group.add(pole);
 
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(8.8, 4.4, 0.36), s.darkMetalMat);
-  frame.position.set(-side * 1.4, 10.6, 0);
-  frame.rotation.y = side * -0.22;
+  // Straight-facing billboard cantilevered inward over the sidewalk (outer edge stays well clear of building walls!)
+  const boardOffsetX = -side * 1.0;
+
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(5.4, 3.0, 0.32), s.darkMetalMat);
+  frame.position.set(boardOffsetX, 10.8, 0);
   group.add(frame);
 
   const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(8.4, 4.05),
+    new THREE.PlaneGeometry(5.1, 2.7),
     new THREE.MeshStandardMaterial({
       map: s.billboardTexs[variant % s.billboardTexs.length],
       emissiveMap: s.billboardTexs[variant % s.billboardTexs.length],
       emissive: 0xffffff,
-      emissiveIntensity: 0.52,
+      emissiveIntensity: 0.55,
       roughness: 0.35
     })
   );
-  face.position.set(-side * 1.4, 10.6, 0.21);
-  face.rotation.y = side * -0.22;
+  face.position.set(boardOffsetX, 10.8, 0.18);
   group.add(face);
 
   // Maintenance catwalk & floodlights along bottom edge
-  const walk = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.12, 0.85), s.steelMat);
-  walk.position.set(-side * 1.4, 8.3, 0.48);
-  walk.rotation.y = side * -0.22;
+  const walk = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.10, 0.72), s.steelMat);
+  walk.position.set(boardOffsetX, 9.2, 0.42);
   group.add(walk);
 
-  for (const fx of [-2.6, 0, 2.6]) {
+  for (const fx of [-1.6, 0, 1.6]) {
     const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: s.whiteGlowTex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.SpriteMaterial({ map: s.whiteGlowTex, transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false })
     );
-    glow.scale.set(2.2, 2.2, 1);
-    glow.position.set(-side * 1.4 + fx, 8.5, 0.92);
+    glow.scale.set(1.8, 1.8, 1);
+    glow.position.set(boardOffsetX + fx, 9.35, 0.78);
     group.add(glow);
   }
 
@@ -1713,6 +1719,128 @@ export function createHighwayOverpass(concreteMat) {
     );
     glow.scale.set(3.2, 3.2, 1);
     glow.position.set(lx, 13.6, 3.5);
+    group.add(glow);
+  }
+
+  return group;
+}
+
+/**
+ * Modular Concrete Jersey Barrier segment (allows real open gaps for optional city turns!)
+ */
+export function createJerseyBarrierSegment(concreteMat, length = 18) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.34, 0);
+  shape.lineTo(0.34, 0);
+  shape.lineTo(0.24, 0.34);
+  shape.lineTo(0.14, 0.94);
+  shape.lineTo(-0.14, 0.94);
+  shape.lineTo(-0.24, 0.34);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: length, bevelEnabled: false });
+  geo.translate(0, 0, -length * 0.5);
+  const mesh = new THREE.Mesh(geo, concreteMat);
+  mesh.receiveShadow = true;
+  mesh.castShadow = true;
+  return mesh;
+}
+
+/**
+ * Real 3D Open-Road City Side Street Intersection (Optional Left/Right Turn!)
+ * Features paved intersecting asphalt with crosswalks, glowing directional chevrons,
+ * overhead street-name turn sign, and deep side-street streetlights.
+ */
+export function createSideStreetIntersection(side = 1, streetName = 'HARBOR BLVD') {
+  const s = getSharedAssets();
+  const group = new THREE.Group();
+
+  // 1. Intersecting asphalt side-street road deck branching out from the expressway edge
+  const streetLen = 82;
+  const streetWidth = 15.6;
+  const roadGeo = new THREE.PlaneGeometry(streetLen, streetWidth);
+  // Flip UV horizontally when branching left so crosswalk stripes sit right at the highway entrance!
+  if (side < 0) {
+    const uv = roadGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setX(i, 1 - uv.getX(i));
+    }
+  }
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: s.crossStreetTex,
+    roughness: 0.72,
+    metalness: 0.10
+  });
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.rotation.x = -Math.PI / 2;
+  roadMesh.position.set(side * (7.2 + streetLen * 0.5), 0.055, 0);
+  roadMesh.receiveShadow = true;
+  group.add(roadMesh);
+
+  // Subtle glowing cyan/amber asphalt turn guide strip on the entrance mouth
+  const guideMat = new THREE.MeshBasicMaterial({
+    map: side > 0 ? s.chevronRightTex : s.chevronLeftTex,
+    transparent: true,
+    opacity: 0.9
+  });
+  const roadArrow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.2), guideMat);
+  roadArrow.rotation.x = -Math.PI / 2;
+  roadArrow.position.set(side * 9.8, 0.07, 0);
+  group.add(roadArrow);
+
+  // 2. Reflective Corner Chevron Warning Sign Posts at far corner of the turn
+  const chevronMat = new THREE.MeshStandardMaterial({
+    map: side > 0 ? s.chevronRightTex : s.chevronLeftTex,
+    emissiveMap: side > 0 ? s.chevronRightTex : s.chevronLeftTex,
+    emissive: 0xffcc44,
+    emissiveIntensity: 0.45,
+    roughness: 0.35
+  });
+  const chevronPost = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 3.0, 8), s.steelMat);
+  chevronPost.position.set(side * 8.4, 1.5, -8.4);
+  group.add(chevronPost);
+
+  const chevronBoard = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.25, 0.12), chevronMat);
+  chevronBoard.position.set(side * 8.4, 2.55, -8.4);
+  group.add(chevronBoard);
+
+  // 3. Illuminated Green Street-Name Sign Post flagging the optional turn ahead
+  const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.2, 10), s.steelMat);
+  signPole.position.set(side * 8.6, 3.1, 8.2);
+  group.add(signPole);
+
+  const arrowLabel = side > 0 ? `${streetName} ▶` : `◀ ${streetName}`;
+  const signTex = createSignTexture('OPTIONAL TURN', arrowLabel, '#0c5231', '#ffdf70');
+  const signBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(5.6, 1.85, 0.16),
+    new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissiveMap: signTex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.32,
+      roughness: 0.35
+    })
+  );
+  signBoard.position.set(side * 8.6, 5.4, 8.2);
+  group.add(signBoard);
+
+  // 4. Side-street lamps marching deep down the open turn street
+  for (let d = 18; d <= 68; d += 22) {
+    const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 7.6, 8), s.steelMat);
+    lampPost.position.set(side * d, 3.8, -8.5);
+    group.add(lampPost);
+
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: s.amberGlowTex,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    glow.scale.set(3.8, 3.8, 1);
+    glow.position.set(side * d, 7.4, -7.8);
     group.add(glow);
   }
 

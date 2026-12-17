@@ -338,8 +338,24 @@ export function createHazardTexture(colorA = '#f5b82e', colorB = '#14161c') {
 }
 
 /**
+ * Helper: auto-scales font size so sign text ALWAYS fits comfortably inside maxWidth with zero clipping.
+ */
+function drawFittedText(ctx, text, x, y, maxWidth, fontWeight, startPx, family = '"Segoe UI", Arial, sans-serif') {
+  let px = startPx;
+  ctx.font = `${fontWeight} ${px}px ${family}`;
+  while (px > 12 && ctx.measureText(text).width > maxWidth) {
+    px -= 2;
+    ctx.font = `${fontWeight} ${px}px ${family}`;
+  }
+  ctx.fillText(text, x, y);
+}
+
+/**
  * Full wrap-around UV livery texture for the curved lofted Police Interceptor body.
  * UV layout: u = 0 (nose) -> 1 (tail); v = 0 (bottom) -> 0.25 (right flank) -> 0.5 (top) -> 0.75 (left flank) -> 1.0 (bottom).
+ * Canvas Y = (1 - v) * h.
+ * - Left flank (-X):  v in [0.66..0.86] -> canvas y in [0.14h..0.34h], door center v = 0.775 (y = 0.225h), scale(1, -1)
+ * - Right flank (+X): v in [0.14..0.34] -> canvas y in [0.66h..0.86h], door center v = 0.225 (y = 0.775h), scale(-1, 1)
  */
 export function createPoliceBodyLiveryTexture() {
   const w = 1024;
@@ -353,58 +369,55 @@ export function createPoliceBodyLiveryTexture() {
   ctx.fillStyle = '#0c1018';
   ctx.fillRect(0, 0, w, h);
 
-  // Crisp white middle doors section wrapping both curved flanks (u from 0.30 to 0.68)
-  const doorX = Math.round(w * 0.30);
-  const doorW = Math.round(w * 0.38);
-  // Right flank band (v ~ 0.12..0.38 -> canvas y = (1-v)*h -> y ~ 0.62..0.88)
-  // Left flank band  (v ~ 0.62..0.88 -> canvas y = (1-v)*h -> y ~ 0.12..0.38)
+  // Crisp white middle doors section wrapping both flanks (u from 0.29 to 0.69)
+  const doorX = Math.round(w * 0.29);
+  const doorW = Math.round(w * 0.40);
+
+  // Lowered onto the clean mid-door panel (not high up on the fender shoulder!)
   const bands = [
-    { y: Math.round(h * 0.11), bh: Math.round(h * 0.27), flipX: false },
-    { y: Math.round(h * 0.62), bh: Math.round(h * 0.27), flipX: true }
+    // Left flank (-X): v = 0.67..0.87 => canvas y = 0.13h..0.33h, top of door is higher y (0.33h), bottom is lower y (0.13h)
+    { y: Math.round(h * 0.13), bh: Math.round(h * 0.20), centerY: Math.round(h * 0.225), sx: 1, sy: -1 },
+    // Right flank (+X): v = 0.13..0.33 => canvas y = 0.67h..0.87h, top of door is lower y (0.67h), bottom is higher y (0.87h)
+    { y: Math.round(h * 0.67), bh: Math.round(h * 0.20), centerY: Math.round(h * 0.775), sx: -1, sy: 1 }
   ];
 
   for (const b of bands) {
     ctx.fillStyle = '#eef2f9';
     ctx.fillRect(doorX, b.y, doorW, b.bh);
 
-    // Sleek navy & gold police cruiser side stripe running along the curved flank
-    const stripeY = b.flipX ? b.y + b.bh * 0.68 : b.y + b.bh * 0.24;
-    ctx.fillStyle = '#182b4d';
-    ctx.fillRect(w * 0.12, stripeY, w * 0.76, 18);
-    ctx.fillStyle = '#e0b13a';
-    ctx.fillRect(w * 0.12, stripeY - 5, w * 0.76, 5);
-    ctx.fillRect(w * 0.12, stripeY + 18, w * 0.76, 4);
-
-    // Draw "POLICE" lettering upright on both sides of the curved door
+    // Draw side stripe + upright, forward-reading POLICE lettering in local door coordinates
     ctx.save();
-    const cx = doorX + doorW * 0.5;
-    const cy = b.flipX ? b.y + b.bh * 0.42 : b.y + b.bh * 0.58;
-    ctx.translate(cx, cy);
-    if (!b.flipX) {
-      ctx.scale(-1, -1); // Orient upright & readable left-to-right on left flank
-    }
-    ctx.fillStyle = '#101b30';
-    ctx.font = '900 58px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('POLICE', 16, 0);
+    ctx.translate(doorX + doorW * 0.5, b.centerY);
+    ctx.scale(b.sx, b.sy);
 
-    // Gold highway patrol shield badge beside lettering
+    // Sleek navy & gold patrol stripe running along the lower door
+    ctx.fillStyle = '#182b4d';
+    ctx.fillRect(-w * 0.38, 30, w * 0.76, 15);
+    ctx.fillStyle = '#e0b13a';
+    ctx.fillRect(-w * 0.38, 25, w * 0.76, 5);
+    ctx.fillRect(-w * 0.38, 45, w * 0.76, 4);
+
+    // Gold 911 highway patrol shield badge on the left of POLICE
     ctx.fillStyle = '#e0b13a';
     ctx.beginPath();
-    ctx.arc(-118, 0, 24, 0, Math.PI * 2);
+    ctx.arc(-114, -4, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#101b30';
-    ctx.font = '900 17px Arial, sans-serif';
-    ctx.fillText('911', -118, 1);
+    ctx.font = '900 16px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('911', -114, -3);
 
-    ctx.fillStyle = '#4b5a73';
-    ctx.font = '800 16px "Segoe UI", sans-serif';
-    ctx.fillText('HIGHWAY INTERCEPTOR', 8, 38);
+    // Crisp, forward-reading POLICE lettering centered cleanly on the mid-door
+    ctx.fillStyle = '#101b30';
+    drawFittedText(ctx, 'POLICE', 22, -4, 240, '900', 52);
+
+    ctx.fillStyle = '#47566e';
+    drawFittedText(ctx, 'HIGHWAY INTERCEPTOR', 6, 62, 300, '800', 14);
     ctx.restore();
   }
 
-  // Subtle metallic front hood "INTERCEPTOR" crest near nose on top centerline (v ~ 0.5 -> y ~ 0.5)
+  // Subtle hood crest accent on top centerline
   ctx.fillStyle = '#d8e0ec';
   ctx.fillRect(w * 0.08, h * 0.495, w * 0.04, h * 0.01);
 
@@ -553,6 +566,97 @@ export function createUrbanGroundTexture() {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(18, 22);
   tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Paved intersecting city cross-street asphalt with crosswalk stripes & double-yellow centerlines
+ */
+export function createCrossStreetTexture() {
+  const w = 512;
+  const h = 512;
+  const rand = mulberry32(8129);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#232730';
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine asphalt grain
+  for (let i = 0; i < 16000; i++) {
+    const v = 26 + Math.floor(rand() * 30);
+    ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
+    ctx.fillRect(Math.floor(rand() * w), Math.floor(rand() * h), 2, 2);
+  }
+
+  // Double yellow centerline running down the side street (horizontal in canvas)
+  ctx.fillStyle = 'rgba(238, 178, 36, 0.9)';
+  ctx.fillRect(48, h / 2 - 9, w - 48, 6);
+  ctx.fillRect(48, h / 2 + 3, w - 48, 6);
+
+  // White edge lines
+  ctx.fillStyle = 'rgba(232, 236, 242, 0.85)';
+  ctx.fillRect(0, 26, w, 7);
+  ctx.fillRect(0, h - 33, w, 7);
+
+  // Crisp zebra crosswalk stripes at the intersection entrance (left edge x = 8..44)
+  ctx.fillStyle = 'rgba(238, 242, 248, 0.9)';
+  for (let y = 48; y < h - 56; y += 44) {
+    ctx.fillRect(10, y, 36, 22);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/**
+ * Glowing turn chevron road sign texture (yellow/black reflective highway turn arrow)
+ */
+export function createTurnChevronTexture(dir = 1) {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#f5b82e';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = '#14161c';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, w - 8, h - 8);
+
+  // Draw bold double directional chevrons
+  ctx.fillStyle = '#14161c';
+  for (const ox of [72, 160]) {
+    ctx.beginPath();
+    if (dir > 0) {
+      // Pointing right ▶
+      ctx.moveTo(ox - 28, 22);
+      ctx.lineTo(ox + 12, 22);
+      ctx.lineTo(ox + 42, 64);
+      ctx.lineTo(ox + 12, 106);
+      ctx.lineTo(ox - 28, 106);
+      ctx.lineTo(ox + 2, 64);
+    } else {
+      // Pointing left ◀
+      ctx.moveTo(ox + 28, 22);
+      ctx.lineTo(ox - 12, 22);
+      ctx.lineTo(ox - 42, 64);
+      ctx.lineTo(ox - 12, 106);
+      ctx.lineTo(ox + 28, 106);
+      ctx.lineTo(ox - 2, 64);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -937,14 +1041,12 @@ export function createBillboardTexture(variant = 0) {
   ctx.strokeRect(12, 12, 488, 232);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 46px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(st.l1, 256, 102);
+  drawFittedText(ctx, st.l1, 256, 102, 430, '900', 46);
 
   ctx.fillStyle = st.accent;
-  ctx.font = '800 24px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(st.l2, 256, 166);
+  drawFittedText(ctx, st.l2, 256, 166, 436, '800', 24);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1044,14 +1146,12 @@ export function createSignTexture(line1, line2, bgColor = '#0c5231', borderColor
   ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 52px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(line1, canvas.width / 2, 70);
+  drawFittedText(ctx, line1, canvas.width / 2, 70, canvas.width - 68, '800', 48);
 
-  ctx.font = 'bold 38px "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = '#ffe58f';
-  ctx.fillText(line2, canvas.width / 2, 134);
+  drawFittedText(ctx, line2, canvas.width / 2, 134, canvas.width - 68, '800', 34);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1071,11 +1171,155 @@ export function createLowClearanceSignTexture() {
   ctx.strokeRect(8, 8, 240, 112);
 
   ctx.fillStyle = '#111318';
-  ctx.font = '900 32px Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('LOW SIGNAL', 128, 52);
-  ctx.font = '900 38px Arial, sans-serif';
-  ctx.fillText('5\' 2"', 128, 96);
+  ctx.textBaseline = 'middle';
+  drawFittedText(ctx, 'LOW SIGNAL', 128, 46, 208, '900', 30, 'Arial, sans-serif');
+  drawFittedText(ctx, '5\' 2"', 128, 92, 208, '900', 36, 'Arial, sans-serif');
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Hyper-realistic billowing volumetric smoke puff sprite texture (multi-lobe cloudy alpha)
+ */
+export function createSmokePuffTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(5051);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Layer 26 overlapping soft organic cloud puffs for realistic turbulent smoke volume
+  for (let i = 0; i < 26; i++) {
+    const angle = rand() * Math.PI * 2;
+    const dist = Math.sqrt(rand()) * 56;
+    const cx = size * 0.5 + Math.cos(angle) * dist;
+    const cy = size * 0.5 + Math.sin(angle) * dist;
+    const r = 34 + rand() * 44;
+
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+    const shade = 195 + Math.floor(rand() * 60);
+    grad.addColorStop(0, `rgba(${shade}, ${shade}, ${shade}, 0.24)`);
+    grad.addColorStop(0.55, `rgba(${shade - 25}, ${shade - 25}, ${shade - 20}, 0.12)`);
+    grad.addColorStop(1, 'rgba(120, 120, 120, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Hyper-realistic incandescent explosion fireball plasma texture
+ */
+export function createFireballTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(9909);
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Hot white-yellow incandescent plasma core + turbulent flame tongues
+  const core = ctx.createRadialGradient(128, 128, 6, 128, 128, 118);
+  core.addColorStop(0.0, 'rgba(255, 255, 240, 1)');
+  core.addColorStop(0.22, 'rgba(255, 224, 120, 0.96)');
+  core.addColorStop(0.48, 'rgba(255, 118, 22, 0.78)');
+  core.addColorStop(0.75, 'rgba(198, 32, 8, 0.32)');
+  core.addColorStop(1.0, 'rgba(80, 10, 0, 0)');
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 18; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = 16 + rand() * 48;
+    const cx = 128 + Math.cos(a) * d;
+    const cy = 128 + Math.sin(a) * d;
+    const r = 24 + rand() * 34;
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+    g.addColorStop(0, 'rgba(255, 240, 175, 0.52)');
+    g.addColorStop(0.5, 'rgba(255, 110, 16, 0.30)');
+    g.addColorStop(1, 'rgba(180, 20, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Razor-sharp incandescent spark streak texture (stretched along spark flight trajectory!)
+ */
+export function createSparkStreakTexture() {
+  const w = 128;
+  const h = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Tapered bright white-hot head fading into fiery orange tail
+  const grad = ctx.createLinearGradient(0, 16, w, 16);
+  grad.addColorStop(0.0, 'rgba(255, 70, 0, 0)');
+  grad.addColorStop(0.35, 'rgba(255, 145, 20, 0.7)');
+  grad.addColorStop(0.78, 'rgba(255, 238, 170, 1)');
+  grad.addColorStop(0.92, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.56, h * 0.5, w * 0.44, h * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Intense pinpoint white core
+  const head = ctx.createRadialGradient(w * 0.84, h * 0.5, 1, w * 0.84, h * 0.5, 12);
+  head.addColorStop(0, 'rgba(255,255,255,1)');
+  head.addColorStop(1, 'rgba(255,210,100,0)');
+  ctx.fillStyle = head;
+  ctx.fillRect(0, 0, w, h);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Expanding radial shockwave heat-ring texture for crash explosions
+ */
+export function createShockwaveTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, size, size);
+  const grad = ctx.createRadialGradient(128, 128, 72, 128, 128, 124);
+  grad.addColorStop(0.0, 'rgba(255, 180, 90, 0)');
+  grad.addColorStop(0.45, 'rgba(255, 145, 50, 0.15)');
+  grad.addColorStop(0.74, 'rgba(255, 224, 150, 0.85)');
+  grad.addColorStop(0.86, 'rgba(255, 120, 30, 0.45)');
+  grad.addColorStop(1.0, 'rgba(255, 60, 0, 0)');
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
