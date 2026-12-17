@@ -403,14 +403,38 @@ export function createPlayerCar(carSpec = null) {
   const flameHex = carSpec ? carSpec.flameHex : 0x00d9ff;
   const spoilerStyle = carSpec ? carSpec.spoilerStyle : 'gt';
   const bodyStyle = carSpec ? carSpec.bodyStyle : 'coupe';
+  const finish = carSpec ? carSpec.finish || 'metallic' : 'metallic';
+  const stripeHex = carSpec ? carSpec.stripeHex || null : null;
+  const carbonRoof = carSpec ? !!carSpec.carbonRoof : false;
+  const underglowHex = carSpec ? carSpec.underglowHex || null : null;
 
-  const isLightPaint = paintHex === 0xedf2fa;
+  let roughness = 0.14;
+  let metalness = 0.82;
+  let clearcoat = 1.0;
+  let clearcoatRoughness = 0.04;
+  if (finish === 'matte') {
+    roughness = 0.62;
+    metalness = 0.25;
+    clearcoat = 0.08;
+    clearcoatRoughness = 0.55;
+  } else if (finish === 'chrome') {
+    roughness = 0.06;
+    metalness = 0.98;
+    clearcoat = 1.0;
+    clearcoatRoughness = 0.02;
+  } else if (finish === 'pearl') {
+    roughness = 0.16;
+    metalness = 0.38;
+    clearcoat = 1.0;
+    clearcoatRoughness = 0.03;
+  }
+
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paintHex,
-    roughness: isLightPaint ? 0.16 : 0.13,
-    metalness: isLightPaint ? 0.35 : 0.84,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    roughness,
+    metalness,
+    clearcoat,
+    clearcoatRoughness,
     reflectivity: 1.0
   });
   const customRimMat = new THREE.MeshStandardMaterial({ color: rimHex, roughness: 0.16, metalness: 0.92 });
@@ -418,27 +442,51 @@ export function createPlayerCar(carSpec = null) {
 
   root.add(createContactShadow(2.85, 5.25, 0.88));
 
-  // --- 1. PARAMETRIC SCULPTED SPORTS CAR BODY ---
-  const extraWidth = bodyStyle === 'muscle' ? 0.05 : bodyStyle === 'hyper' ? 0.04 : 0;
-  const roofDrop = bodyStyle === 'hyper' ? -0.06 : bodyStyle === 'muscle' ? 0.04 : 0;
+  // Optional neon underglow wash underneath higher-tier street & hypercars!
+  if (underglowHex !== null) {
+    const glowMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 5.4),
+      new THREE.MeshBasicMaterial({
+        map: s.whiteGlowTex,
+        color: underglowHex,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+    glowMesh.rotation.x = -Math.PI / 2;
+    glowMesh.position.y = 0.032;
+    root.add(glowMesh);
+  }
+
+  // --- 1. PARAMETRIC SCULPTED SPORTS CAR BODY (6 distinct silhouettes!) ---
+  const extraWidth = bodyStyle === 'muscle' ? 0.06 : bodyStyle === 'prototype' ? 0.07 : bodyStyle === 'hyper' ? 0.04 : 0;
+  const roofDrop = bodyStyle === 'prototype' ? -0.10 : bodyStyle === 'hyper' || bodyStyle === 'roadster' ? -0.06 : bodyStyle === 'muscle' ? 0.04 : 0;
+  const carLength = bodyStyle === 'prototype' ? 4.76 : bodyStyle === 'hyper' || bodyStyle === 'gt' ? 4.64 : 4.56;
+  const halfL = carLength * 0.5;
+  const zDelta = halfL - 2.28;
+  const axleZ = carLength * 0.29;
+  const frontWheelX = 1.01 + extraWidth;
+  const rearWheelX = 1.04 + extraWidth * 1.55;
 
   const bodyGeo = createLoftedCarBodyGeometry({
-    length: bodyStyle === 'hyper' ? 4.66 : 4.56,
-    uSegs: 48,
-    vSegs: 36,
+    length: carLength,
+    uSegs: 44,
+    vSegs: 32,
     profileFn(u) {
-      const noseTaper = smoothstep(0.0, 0.11, u);
+      const noseTaper = smoothstep(0.0, bodyStyle === 'prototype' ? 0.14 : 0.11, u);
       const tailTaper = 1.0 - 0.08 * smoothstep(0.88, 1.0, u);
-      const frontHaunch = (0.055 + extraWidth * 0.5) * gaussian(u, 0.21, 0.08);
-      const rearHaunch = (0.085 + extraWidth) * gaussian(u, 0.79, 0.10);
-      const waistPinch = -0.035 * gaussian(u, 0.50, 0.12);
-      const halfW = (0.85 + extraWidth * 0.5 + 0.14 * noseTaper + frontHaunch + rearHaunch + waistPinch) * tailTaper;
+      const frontHaunch = (0.055 + extraWidth * 0.55) * gaussian(u, 0.21, 0.08);
+      const rearHaunch = (0.085 + extraWidth * 1.1) * gaussian(u, 0.79, 0.10);
+      const waistPinch = (bodyStyle === 'prototype' ? -0.065 : -0.035) * gaussian(u, 0.50, 0.12);
+      const halfW = (0.85 + extraWidth * 0.45 + 0.14 * noseTaper + frontHaunch + rearHaunch + waistPinch) * tailTaper;
 
       const bottomY = 0.22 + 0.05 * smoothstep(0.84, 1.0, u);
-      const hoodRise = (bodyStyle === 'hyper' ? 0.32 : 0.38) * smoothstep(0.0, 0.24, u);
-      const frontFenderArch = 0.035 * gaussian(u, 0.21, 0.08);
+      const hoodRise = (bodyStyle === 'prototype' ? 0.28 : bodyStyle === 'hyper' ? 0.32 : 0.38) * smoothstep(0.0, 0.24, u);
+      const frontFenderArch = (bodyStyle === 'prototype' ? 0.06 : 0.035) * gaussian(u, 0.21, 0.08);
       const rearDeck = 0.075 * smoothstep(0.56, 0.86, u) - 0.04 * smoothstep(0.92, 1.0, u);
-      const topY = (bodyStyle === 'hyper' ? 0.44 : 0.48) + hoodRise + frontFenderArch + rearDeck;
+      const topY = (bodyStyle === 'prototype' ? 0.40 : bodyStyle === 'hyper' ? 0.44 : 0.48) + hoodRise + frontFenderArch + rearDeck;
 
       return {
         bottomY,
@@ -446,7 +494,7 @@ export function createPlayerCar(carSpec = null) {
         halfW,
         crown: 0.035,
         tumble: 0.12,
-        doorSculpt: 0.035 * gaussian(u, 0.50, 0.14)
+        doorSculpt: (bodyStyle === 'prototype' ? 0.055 : 0.035) * gaussian(u, 0.50, 0.14)
       };
     }
   });
@@ -455,57 +503,61 @@ export function createPlayerCar(carSpec = null) {
   bodyMesh.receiveShadow = true;
   root.add(bodyMesh);
 
-  // Smooth curved wheel-arch flares over all 4 wheels
+  // Smooth curved wheel-arch flares dynamically matched to each body style's exact track width & wheelbase!
   for (const [fx, fz] of [
-    [-0.99, -1.34],
-    [0.99, -1.34],
-    [-1.02, 1.34],
-    [1.02, 1.34]
+    [-(frontWheelX + 0.02), -axleZ],
+    [frontWheelX + 0.02, -axleZ],
+    [-(rearWheelX + 0.02), axleZ],
+    [rearWheelX + 0.02, axleZ]
   ]) {
     const lip = createWheelArchLip(0.41, 0.045, paintMat);
     lip.position.set(fx, 0.38, fz);
     root.add(lip);
   }
 
-  // Curved front carbon aerodynamic splitter lip (centered at origin before scaling!)
+  // Curved front carbon aerodynamic splitter lip (fitted dynamically to exact nose length!)
   const splitterCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.92, 0.02, 0.35),
-    new THREE.Vector3(-0.66, 0.01, 0.04),
+    new THREE.Vector3(-(0.92 + extraWidth), 0.02, 0.35),
+    new THREE.Vector3(-(0.66 + extraWidth * 0.5), 0.01, 0.04),
     new THREE.Vector3(0, 0.0, -0.07),
-    new THREE.Vector3(0.66, 0.01, 0.04),
-    new THREE.Vector3(0.92, 0.02, 0.35)
+    new THREE.Vector3(0.66 + extraWidth * 0.5, 0.01, 0.04),
+    new THREE.Vector3(0.92 + extraWidth, 0.02, 0.35)
   ]);
   const splitterMesh = new THREE.Mesh(new THREE.TubeGeometry(splitterCurve, 24, 0.055, 10, false), s.carbonMat);
   splitterMesh.scale.set(1, 0.52, 1);
-  splitterMesh.position.set(0, 0.22, -2.24);
+  splitterMesh.position.set(0, 0.22, -(halfL - 0.04));
   root.add(splitterMesh);
 
   // Curved aggressive front air intake mouth
   const grilleCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.62, 0.36, -2.18),
-    new THREE.Vector3(0, 0.36, -2.28),
-    new THREE.Vector3(0.62, 0.36, -2.18)
+    new THREE.Vector3(-0.62, 0.36, -(halfL - 0.10)),
+    new THREE.Vector3(0, 0.36, -halfL),
+    new THREE.Vector3(0.62, 0.36, -(halfL - 0.10))
   ]);
   const grilleMesh = new THREE.Mesh(new THREE.TubeGeometry(grilleCurve, 18, 0.085, 8, false), s.darkMetalMat);
   root.add(grilleMesh);
 
-  // Curved rear diffuser & quad chrome exhausts
+  // Curved rear diffuser & clearly visible license plate mounted cleanly proud of every bumper!
   const diffCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.84, 0.30, 2.15),
-    new THREE.Vector3(0, 0.30, 2.27),
-    new THREE.Vector3(0.84, 0.30, 2.15)
+    new THREE.Vector3(-(0.84 + extraWidth), 0.30, halfL - 0.13),
+    new THREE.Vector3(0, 0.30, halfL - 0.01),
+    new THREE.Vector3(0.84 + extraWidth, 0.30, halfL - 0.13)
   ]);
   const diffMesh = new THREE.Mesh(new THREE.TubeGeometry(diffCurve, 18, 0.09, 8, false), s.carbonMat);
   root.add(diffMesh);
 
+  const plateFrame = new THREE.Mesh(new THREE.BoxGeometry(0.49, 0.25, 0.04), s.darkMetalMat);
+  plateFrame.position.set(0, 0.53, halfL + 0.015);
+  root.add(plateFrame);
+
   const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.44, 0.21),
-    new THREE.MeshStandardMaterial({ map: s.plateTex, roughness: 0.4, emissive: 0x20242e })
+    new THREE.PlaneGeometry(0.45, 0.21),
+    new THREE.MeshStandardMaterial({ map: s.plateTex, roughness: 0.35, emissive: 0x262c38 })
   );
-  plate.position.set(0, 0.53, 2.29);
+  plate.position.set(0, 0.53, halfL + 0.038);
   root.add(plate);
 
-  // --- 2. SPOILER STYLE (GT Wing, Tall Track Wing, or Low Ducktail Lip) ---
+  // --- 2. SPOILER STYLE (None, Ducktail Lip, GT Wing, Tall Track Wing, or Dual-Element Twin Hypercar Wing!) ---
   if (spoilerStyle === 'lip') {
     const lipCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.84, 0, 0.06),
@@ -513,11 +565,11 @@ export function createPlayerCar(carSpec = null) {
       new THREE.Vector3(0.84, 0, 0.06)
     ]);
     const lipMesh = new THREE.Mesh(new THREE.TubeGeometry(lipCurve, 18, 0.055, 8, false), s.carbonMat);
-    lipMesh.position.set(0, 0.90, 2.04);
+    lipMesh.position.set(0, 0.90, 2.04 + zDelta);
     root.add(lipMesh);
-  } else {
-    const wingY = spoilerStyle === 'tall' ? 1.24 : 1.11;
-    const wingSpan = spoilerStyle === 'tall' ? 1.06 : 0.96;
+  } else if (spoilerStyle !== 'none') {
+    const wingY = spoilerStyle === 'tall' || spoilerStyle === 'twin' ? 1.24 : 1.11;
+    const wingSpan = (spoilerStyle === 'tall' || spoilerStyle === 'twin' ? 1.08 : 0.96) + extraWidth;
     const wingCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-wingSpan, -0.05, 0.04),
       new THREE.Vector3(-wingSpan * 0.54, 0.0, 0.01),
@@ -525,22 +577,48 @@ export function createPlayerCar(carSpec = null) {
       new THREE.Vector3(wingSpan * 0.54, 0.0, 0.01),
       new THREE.Vector3(wingSpan, -0.05, 0.04)
     ]);
-    const wingGeo = new THREE.TubeGeometry(wingCurve, 24, 0.075, 10, false);
+    const wingGeo = new THREE.TubeGeometry(wingCurve, 22, 0.075, 8, false);
     wingGeo.scale(1, 0.30, 1.95);
     const wingMesh = new THREE.Mesh(wingGeo, s.carbonMat);
-    wingMesh.position.set(0, wingY, 2.00);
+    wingMesh.position.set(0, wingY, 2.00 + zDelta);
     wingMesh.castShadow = true;
     root.add(wingMesh);
 
+    if (spoilerStyle === 'twin') {
+      const upperBlade = wingMesh.clone();
+      upperBlade.scale.set(0.92, 0.85, 0.72);
+      upperBlade.position.set(0, wingY + 0.14, 2.06 + zDelta);
+      root.add(upperBlade);
+    }
+
     for (const sx of [-0.52, 0.52]) {
       const pylonCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sx, 0.85, 1.88),
-        new THREE.Vector3(sx, (0.85 + wingY) * 0.5, 1.94),
-        new THREE.Vector3(sx, wingY - 0.01, 2.00)
+        new THREE.Vector3(sx, 0.85, 1.88 + zDelta),
+        new THREE.Vector3(sx, (0.85 + wingY) * 0.5, 1.94 + zDelta),
+        new THREE.Vector3(sx, wingY - 0.01, 2.00 + zDelta)
       ]);
       const pylon = new THREE.Mesh(new THREE.TubeGeometry(pylonCurve, 10, 0.028, 8, false), s.darkMetalMat);
       root.add(pylon);
     }
+  }
+
+  // Optional twin hood/deck racing stripes!
+  if (stripeHex !== null) {
+    const stripeMat = new THREE.MeshStandardMaterial({ color: stripeHex, roughness: 0.25, metalness: 0.35 });
+    for (const sx of [-0.19, 0.19]) {
+      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.018, 1.45), stripeMat);
+      hoodStripe.position.set(sx, bodyStyle === 'prototype' ? 0.78 : 0.85, -1.35);
+      hoodStripe.rotation.x = 0.14;
+      root.add(hoodStripe);
+    }
+  }
+
+  // Le Mans Prototype dorsal aero shark-fin down the rear spine!
+  if (bodyStyle === 'prototype') {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.30, 1.25), s.carbonMat);
+    fin.position.set(0, 1.06, 1.22);
+    fin.rotation.x = -0.16;
+    root.add(fin);
   }
 
   // Curved teardrop side mirrors
@@ -570,7 +648,7 @@ export function createPlayerCar(carSpec = null) {
   cabinGlass.castShadow = true;
   exteriorCabinGroup.add(cabinGlass);
 
-  const roofShell = new THREE.Mesh(roofGeo, paintMat);
+  const roofShell = new THREE.Mesh(roofGeo, carbonRoof ? s.carbonMat : paintMat);
   roofShell.castShadow = true;
   exteriorCabinGroup.add(roofShell);
   root.add(exteriorCabinGroup);
@@ -583,9 +661,9 @@ export function createPlayerCar(carSpec = null) {
   });
   for (const side of [-1, 1]) {
     const hlCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.44, 0.56, -2.18),
-      new THREE.Vector3(side * 0.68, 0.61, -2.06),
-      new THREE.Vector3(side * 0.84, 0.68, -1.82)
+      new THREE.Vector3(side * (0.44 + extraWidth * 0.4), 0.56, -(halfL - 0.10)),
+      new THREE.Vector3(side * (0.68 + extraWidth * 0.7), 0.61, -(halfL - 0.22)),
+      new THREE.Vector3(side * (0.86 + extraWidth), 0.68, -(halfL - 0.46))
     ]);
     const hlMesh = new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 14, 0.042, 8, false), headlightMat);
     root.add(hlMesh);
@@ -596,13 +674,13 @@ export function createPlayerCar(carSpec = null) {
     emissive: 0xff162e,
     emissiveIntensity: 4.0
   });
-  // Sleek curved continuous rear LED light blade wrapping across the rounded tail!
+  // Sleek curved continuous rear LED light blade wrapping cleanly across every car's tail!
   const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.84, 0.72, 2.06),
-    new THREE.Vector3(-0.56, 0.75, 2.22),
-    new THREE.Vector3(0, 0.76, 2.26),
-    new THREE.Vector3(0.56, 0.75, 2.22),
-    new THREE.Vector3(0.84, 0.72, 2.06)
+    new THREE.Vector3(-(0.86 + extraWidth), 0.72, halfL - 0.22),
+    new THREE.Vector3(-(0.56 + extraWidth * 0.6), 0.75, halfL - 0.04),
+    new THREE.Vector3(0, 0.76, halfL + 0.01),
+    new THREE.Vector3(0.56 + extraWidth * 0.6, 0.75, halfL - 0.04),
+    new THREE.Vector3(0.86 + extraWidth, 0.72, halfL - 0.22)
   ]);
   const tailBlade = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 24, 0.036, 8, false), tailMat);
   root.add(tailBlade);
@@ -627,13 +705,13 @@ export function createPlayerCar(carSpec = null) {
   for (const ex of [-0.58, -0.42, 0.42, 0.58]) {
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.22, 14), s.chromeMat);
     pipe.rotation.x = Math.PI / 2;
-    pipe.position.set(ex, 0.30, 2.26);
+    pipe.position.set(ex, 0.30, halfL);
     root.add(pipe);
   }
 
   for (const ex of [-0.50, 0.50]) {
     const flameGroup = new THREE.Group();
-    flameGroup.position.set(ex, 0.30, 2.36);
+    flameGroup.position.set(ex, 0.30, halfL + 0.10);
 
     const outer = new THREE.Mesh(new THREE.ConeGeometry(0.15, 1.55, 12), flameOuterMat);
     outer.rotation.x = Math.PI / 2;
@@ -650,13 +728,13 @@ export function createPlayerCar(carSpec = null) {
     nitroFlames.push(flameGroup);
   }
 
-  // Curved Performance Wheels (with custom car rim & brake caliper finishes!)
+  // Curved Performance Wheels (dynamically aligned to exact front & rear track width on ALL 100 cars!)
   const wheels = [];
   for (const [wx, wy, wz, isLeft] of [
-    [-0.96, 0.36, -1.34, true],
-    [0.96, 0.36, -1.34, false],
-    [-0.99, 0.36, 1.34, true],
-    [0.99, 0.36, 1.34, false]
+    [-frontWheelX, 0.36, -axleZ, true],
+    [frontWheelX, 0.36, -axleZ, false],
+    [-rearWheelX, 0.36, axleZ, true],
+    [rearWheelX, 0.36, axleZ, false]
   ]) {
     const w = createRealisticWheel(0.36, 0.29, isLeft, customRimMat, customCaliperMat);
     w.position.set(wx, wy, wz);

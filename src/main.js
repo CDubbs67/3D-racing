@@ -33,17 +33,23 @@ const goNewBest = document.getElementById('go-new-best');
 
 // Garage elements
 const garageCoins = document.getElementById('garage-coins');
+const garageOwnedCount = document.getElementById('garage-owned-count');
+const garageFilters = document.getElementById('garage-filters');
 const garageCards = document.getElementById('garage-cards');
+const garageCarMeta = document.getElementById('garage-car-meta');
 const garageCarName = document.getElementById('garage-car-name');
 const garageCarTagline = document.getElementById('garage-car-tagline');
 const gStatSpeed = document.getElementById('g-stat-speed');
 const gStatHandling = document.getElementById('g-stat-handling');
 const gStatNitro = document.getElementById('g-stat-nitro');
 const btnGarageAction = document.getElementById('btn-garage-action');
+const btnGaragePrev = document.getElementById('btn-garage-prev');
+const btnGarageNext = document.getElementById('btn-garage-next');
 
 let lastSirenState = null;
 let garageReturnScreen = 'title'; // 'title' | 'gameover'
 let previewedCarId = null;
+let activeGarageFilter = 'All';
 
 const game = new HighwayGame(canvas, {
   onStateChange(state) {
@@ -115,11 +121,46 @@ function syncCoinBadges() {
   hudCoins.textContent = `🪙 ${st.coins.toLocaleString()}`;
 }
 
-function renderGarage() {
+function getFilteredCars(st) {
+  if (activeGarageFilter === 'All') return st.catalog;
+  if (activeGarageFilter === 'Owned') {
+    return st.catalog.filter((c) => st.ownedCars.includes(c.id));
+  }
+  return st.catalog.filter((c) => c.tier === activeGarageFilter);
+}
+
+function renderGarage(scrollActiveIntoView = false) {
   const st = game.getGarageState();
   syncCoinBadges();
 
-  if (!previewedCarId) {
+  garageOwnedCount.textContent = `${st.ownedCars.length} / ${st.catalog.length} OWNED`;
+
+  // Filter tabs
+  const tiers = ['All', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend'];
+  garageFilters.innerHTML = '';
+  for (const t of tiers) {
+    const btn = document.createElement('button');
+    btn.className = `filter-pill${t === activeGarageFilter ? ' active' : ''}`;
+    const count = t === 'All'
+      ? st.catalog.length
+      : t === 'Owned'
+        ? st.ownedCars.length
+        : st.catalog.filter((c) => c.tier === t).length;
+    btn.textContent = `${t} (${count})`;
+    btn.addEventListener('click', () => {
+      activeGarageFilter = t;
+      const list = getFilteredCars(game.getGarageState());
+      if (list.length > 0 && !list.some((c) => c.id === previewedCarId)) {
+        previewedCarId = list[0].id;
+        game.previewCar(previewedCarId);
+      }
+      renderGarage(true);
+    });
+    garageFilters.appendChild(btn);
+  }
+
+  const list = getFilteredCars(st);
+  if (!previewedCarId || !st.catalog.some((c) => c.id === previewedCarId)) {
     previewedCarId = st.selectedCarId;
   }
 
@@ -128,6 +169,7 @@ function renderGarage() {
   const isEquipped = st.selectedCarId === activeCar.id;
   const canAfford = st.coins >= activeCar.price;
 
+  garageCarMeta.textContent = `#${activeCar.index} / ${st.catalog.length} • ${activeCar.tier.toUpperCase()} • ${activeCar.finish.toUpperCase()}`;
   garageCarName.textContent = activeCar.name;
   garageCarTagline.textContent = activeCar.tagline;
   gStatSpeed.style.width = `${activeCar.stats.speed}%`;
@@ -149,12 +191,17 @@ function renderGarage() {
   }
 
   garageCards.innerHTML = '';
-  for (const car of st.catalog) {
+  let activeCardEl = null;
+  for (const car of list) {
     const owned = st.ownedCars.includes(car.id);
     const equipped = st.selectedCarId === car.id;
     const card = document.createElement('button');
     card.className = `car-card${car.id === previewedCarId ? ' active' : ''}`;
     card.innerHTML = `
+      <div class="car-card-top">
+        <span>#${car.index}</span>
+        <span>${car.tier.toUpperCase()}</span>
+      </div>
       <div class="car-swatch" style="background: ${car.swatch}"></div>
       <div class="car-card-name">${car.name}</div>
       <div class="car-card-status${owned ? ' owned' : ''}">
@@ -164,15 +211,32 @@ function renderGarage() {
     card.addEventListener('click', () => {
       previewedCarId = car.id;
       game.previewCar(car.id);
-      renderGarage();
+      renderGarage(false);
     });
+    if (car.id === previewedCarId) activeCardEl = card;
     garageCards.appendChild(card);
   }
+
+  if (scrollActiveIntoView && activeCardEl) {
+    activeCardEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }
+}
+
+function stepGarageCar(delta) {
+  const st = game.getGarageState();
+  const list = getFilteredCars(st);
+  if (list.length === 0) return;
+  const curIdx = list.findIndex((c) => c.id === previewedCarId);
+  const nextIdx = ((curIdx < 0 ? 0 : curIdx) + delta + list.length) % list.length;
+  previewedCarId = list[nextIdx].id;
+  game.previewCar(previewedCarId);
+  renderGarage(true);
 }
 
 function openGarage(fromScreen) {
   garageReturnScreen = fromScreen;
   const st = game.getGarageState();
+  activeGarageFilter = 'All';
   previewedCarId = st.selectedCarId;
   game.setGarageOpen(true);
   game.previewCar(previewedCarId);
@@ -181,7 +245,7 @@ function openGarage(fromScreen) {
   gameoverScreen.classList.add('hidden');
   hud.classList.add('hidden');
   garageScreen.classList.remove('hidden');
-  renderGarage();
+  renderGarage(true);
 }
 
 function closeGarage() {
@@ -223,9 +287,20 @@ btnGarageAction.addEventListener('click', () => {
   if (!previewedCarId) return;
   const res = game.buyOrEquipCar(previewedCarId);
   if (res.ok) {
-    renderGarage();
+    renderGarage(false);
   }
 });
+
+btnGaragePrev.addEventListener('click', () => stepGarageCar(-1));
+btnGarageNext.addEventListener('click', () => stepGarageCar(1));
+
+// Smooth horizontal scroll with mouse wheel over the 100-car carousel strip
+garageCards.addEventListener('wheel', (e) => {
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+    e.preventDefault();
+    garageCards.scrollLeft += e.deltaY * 1.6;
+  }
+}, { passive: false });
 
 btnSound.addEventListener('click', () => {
   const on = game.toggleSound();
@@ -249,8 +324,17 @@ const keyMap = {
 };
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && !garageScreen.classList.contains('hidden')) {
-    closeGarage();
+  const inGarage = !garageScreen.classList.contains('hidden');
+  if (inGarage) {
+    if (e.code === 'Escape') {
+      closeGarage();
+    } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      e.preventDefault();
+      stepGarageCar(-1);
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      e.preventDefault();
+      stepGarageCar(1);
+    }
     return;
   }
 

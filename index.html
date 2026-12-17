@@ -176,12 +176,12 @@
       </div>
     </div>
 
-    <!-- Car Garage / Dealership Overlay (transparent center so you see the live 3D showroom car!) -->
+    <!-- Car Garage / Dealership Overlay (100 cars with tier filters & live 3D showroom!) -->
     <div id="garage-screen" class="garage-overlay hidden">
       <div class="garage-header">
         <div class="garage-title-wrap">
-          <h2 class="garage-title">CAR GARAGE</h2>
-          <span class="garage-sub">Collect gold coins on the road to unlock faster cars</span>
+          <h2 class="garage-title">CAR GARAGE <span id="garage-owned-count" class="garage-owned-pill">1 / 100 OWNED</span></h2>
+          <span class="garage-sub">Collect gold coins on the road to unlock 100 getaway cars</span>
         </div>
         <div class="garage-header-right">
           <div class="garage-coin-pill">🪙 <span id="garage-coins">0</span></div>
@@ -192,6 +192,7 @@
       <div class="garage-bottom">
         <div id="garage-selected-bar" class="garage-selected-bar">
           <div class="garage-car-info">
+            <div id="garage-car-meta" class="garage-car-meta">#1 / 100 • STREET</div>
             <div id="garage-car-name" class="garage-car-name">Crimson GT</div>
             <div id="garage-car-tagline" class="garage-car-tagline">Balanced street coupe</div>
           </div>
@@ -210,10 +211,13 @@
             </div>
           </div>
           <div class="garage-action-wrap">
+            <button id="btn-garage-prev" class="nav-arrow-btn" title="Previous Car">◀</button>
             <button id="btn-garage-action" class="primary-btn">EQUIPPED</button>
+            <button id="btn-garage-next" class="nav-arrow-btn" title="Next Car">▶</button>
           </div>
         </div>
 
+        <div id="garage-filters" class="garage-filters"></div>
         <div id="garage-cards" class="garage-cards"></div>
       </div>
     </div>

@@ -653,9 +653,118 @@ kbd {
 }
 
 .garage-title {
-  font-size: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 26px;
   font-weight: 900;
   letter-spacing: 0.1em;
+}
+
+.garage-owned-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(82, 229, 168, 0.16);
+  border: 1px solid rgba(82, 229, 168, 0.45);
+  color: #52e5a8;
+}
+
+.garage-car-meta {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--accent-gold);
+  margin-bottom: 2px;
+}
+
+.garage-action-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-arrow-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.nav-arrow-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  transform: translateY(-1px);
+}
+
+.garage-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 27, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.filter-pill:hover {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.filter-pill.active {
+  background: var(--accent-gold);
+  border-color: var(--accent-gold);
+  color: #10141f;
+}
+
+.garage-cards {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 190, 46, 0.55) rgba(255, 255, 255, 0.08);
+}
+
+.car-card {
+  flex: 0 0 144px;
+  background: rgba(11, 15, 27, 0.9);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 10px 11px;
+  cursor: pointer;
+  text-align: left;
+  color: #fff;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.car-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+  margin-bottom: 5px;
 }
 
 .garage-sub {
@@ -745,23 +854,6 @@ kbd {
   border-radius: 999px;
   background: linear-gradient(90deg, #ff4260, #ffbe2e);
   transition: width 0.2s ease;
-}
-
-.garage-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 10px;
-}
-
-.car-card {
-  background: rgba(11, 15, 27, 0.88);
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  border-radius: 14px;
-  padding: 11px 12px;
-  cursor: pointer;
-  text-align: left;
-  color: #fff;
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
 .car-card:hover {

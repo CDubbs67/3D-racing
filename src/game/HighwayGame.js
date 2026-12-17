@@ -237,7 +237,37 @@ export class HighwayGame {
 
   setGarageOpen(isOpen) {
     this.garageOpen = isOpen;
-    if (!isOpen) {
+    if (isOpen) {
+      // Reset any crashed wreck, fire, smoke & obstacles so the Garage always showcases a clean moving car!
+      this.fx.clear();
+      this.crashOnFire = false;
+      for (const obs of this.obstacles) this.scene.remove(obs);
+      this.obstacles = [];
+      for (const coin of this.coins) this.scene.remove(coin);
+      this.coins = [];
+
+      this.headingIdx = 0;
+      this.roadGridIdx = 0;
+      this.laneX = 0;
+      this.worldX = 0;
+      this.worldZ = -22;
+      this.carYaw = 0;
+      this.cameraYaw = 0;
+      this.playerRoll = 0;
+      this.playerPitch = 0;
+      this.playerSpinVel = 0;
+
+      this._swapPlayerCarMesh(this.selectedCarId);
+      this.playerCar.position.set(this.worldX, 0, this.worldZ);
+      this.playerCar.rotation.set(0, 0, 0);
+
+      // Keep police cruisers neatly cruising well behind during showroom preview
+      this.copLead.position.set(-2.4, 0, this.worldZ + 18);
+      this.copLead.rotation.set(0, 0, 0);
+      this.copWing.position.set(2.4, 0, this.worldZ + 18);
+      this.copWing.rotation.set(0, 0, 0);
+      this.city.update(this.worldX, this.worldZ);
+    } else {
       // Restore equipped car when closing garage
       this._swapPlayerCarMesh(this.selectedCarId);
     }
@@ -636,7 +666,9 @@ export class HighwayGame {
     this.sirenClock += dt;
     this._updatePoliceLights();
 
-    if (this.state === 'title') {
+    if (this.garageOpen) {
+      this._updateGarageShowcase(dt);
+    } else if (this.state === 'title') {
       this._updateTitlePreview(dt);
     } else if (this.state === 'playing') {
       this._updatePlaying(dt);
@@ -654,6 +686,25 @@ export class HighwayGame {
 
     this._updateCamera(dt);
     this.fx.update(dt, this.camera);
+  }
+
+  _updateGarageShowcase(dt) {
+    const cruiseSpeed = 18;
+    this.worldZ -= cruiseSpeed * dt;
+    this.worldX = 0;
+    this.playerCar.position.set(this.worldX, 0, this.worldZ);
+    this.playerCar.rotation.set(0, 0, 0);
+
+    this.copLead.position.set(-2.4, 0, this.worldZ + 18);
+    this.copLead.rotation.set(0, 0, 0);
+    this.copWing.position.set(2.4, 0, this.worldZ + 18);
+    this.copWing.rotation.set(0, 0, 0);
+
+    this._spinWheels(this.playerCar, cruiseSpeed, dt);
+    this._spinWheels(this.copLead, cruiseSpeed, dt);
+    this._spinWheels(this.copWing, cruiseSpeed, dt);
+
+    this.sound.update(dt, { active: false, speedRatio: 0, copCloseness: 0, steerIntensity: 0, nitroActive: false, busted: false });
   }
 
   _updateTitlePreview(dt) {
@@ -1357,14 +1408,15 @@ export class HighwayGame {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
+    if (this.garageOpen) {
+      // Smooth 360-degree rolling showroom orbit around the clean moving car!
+      const a = this.sirenClock * 0.45;
+      this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
+      this.camera.lookAt(this.worldX, 0.78, this.worldZ);
+      return;
+    }
+
     if (this.state === 'title') {
-      if (this.garageOpen) {
-        // Close-up dramatic 3/4 showroom camera orbiting the previewed car!
-        const a = this.sirenClock * 0.42;
-        this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
-        this.camera.lookAt(this.worldX, 0.78, this.worldZ);
-        return;
-      }
       const sway = Math.sin(this.sirenClock * 0.3) * 0.24;
       this.camera.position.set(this.worldX * 0.4 + Math.sin(sway) * 4.2, 4.4, this.worldZ + 14.8);
       this.camera.lookAt(this.worldX * 0.5, 1.0, this.worldZ - 14);
@@ -1372,12 +1424,6 @@ export class HighwayGame {
     }
 
     if (this.state === 'busting' || this.state === 'gameover') {
-      if (this.garageOpen) {
-        const a = this.sirenClock * 0.45;
-        this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
-        this.camera.lookAt(this.worldX, 0.78, this.worldZ);
-        return;
-      }
       const orbit = this.cameraYaw + Math.min(0.65, this.bustTimer * 0.45);
       const camX = this.worldX + Math.sin(orbit) * 11.2 + sx;
       const camZ = this.worldZ + Math.cos(orbit) * 11.2;
