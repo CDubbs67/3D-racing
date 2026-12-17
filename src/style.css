@@ -69,10 +69,8 @@ body,
 }
 
 .hud-panel {
-  background: var(--panel-bg);
+  background: rgba(11, 15, 27, 0.84);
   border: 1px solid var(--panel-border);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   border-radius: 14px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
@@ -215,10 +213,9 @@ body,
 }
 
 .hud-btn {
-  background: var(--panel-bg);
+  background: rgba(11, 15, 27, 0.84);
   color: var(--text-main);
   border: 1px solid var(--panel-border);
-  backdrop-filter: blur(10px);
   border-radius: 10px;
   padding: 9px 12px;
   font-size: 12px;
@@ -232,74 +229,6 @@ body,
   background: rgba(34, 136, 255, 0.25);
   border-color: rgba(255, 255, 255, 0.35);
   transform: translateY(-1px);
-}
-
-/* Optional Open-Road Turn Indicator */
-.turn-prompt {
-  position: fixed;
-  top: 96px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 8px 18px;
-  border-radius: 999px;
-  background: rgba(12, 82, 49, 0.88);
-  border: 2px solid #ffdf70;
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(255, 223, 112, 0.35);
-  pointer-events: none;
-  z-index: 12;
-  white-space: nowrap;
-  animation: turnPulse 0.7s ease-in-out infinite alternate;
-}
-
-@keyframes turnPulse {
-  0% { transform: translateX(-50%) scale(0.98); }
-  100% { transform: translateX(-50%) scale(1.03); }
-}
-
-/* Callouts */
-#callout-container {
-  position: fixed;
-  top: 34%;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  pointer-events: none;
-}
-
-.callout-msg {
-  font-size: 24px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.75);
-  animation: calloutPop 1.05s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
-}
-
-.callout-msg.nearmiss {
-  color: var(--accent-gold);
-}
-
-.callout-msg.nitro {
-  color: var(--nitro-cyan);
-}
-
-.callout-msg.danger {
-  color: var(--siren-red);
-}
-
-@keyframes calloutPop {
-  0% { opacity: 0; transform: scale(0.65) translateY(16px); }
-  20% { opacity: 1; transform: scale(1.08) translateY(0); }
-  75% { opacity: 1; transform: scale(1) translateY(-12px); }
-  100% { opacity: 0; transform: scale(0.95) translateY(-28px); }
 }
 
 /* Bottom HUD */

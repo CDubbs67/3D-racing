@@ -564,21 +564,6 @@ export function createPlayerCar() {
     ]);
     const hlMesh = new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 14, 0.042, 8, false), headlightMat);
     root.add(hlMesh);
-
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(1.75, 16, 14, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xfff1d6,
-        transparent: true,
-        opacity: 0.045,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    beam.rotation.x = Math.PI / 2;
-    beam.position.set(side * 0.68, 0.56, -10.2);
-    root.add(beam);
   }
 
   const tailMat = new THREE.MeshStandardMaterial({
@@ -653,12 +638,6 @@ export function createPlayerCar() {
     root.add(w);
     wheels.push(w);
   }
-
-  const headlight = new THREE.SpotLight(0xfff4df, 42, 65, Math.PI / 4.0, 0.52, 1.25);
-  headlight.position.set(0, 0.72, -2.15);
-  headlight.target.position.set(0, 0, -28);
-  root.add(headlight);
-  root.add(headlight.target);
 
   root.userData = {
     wheels,
@@ -819,28 +798,6 @@ export function createPoliceCar(withDynamicLights = true) {
       new THREE.Vector3(side * 0.86, 0.69, -2.02)
     ]);
     root.add(new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 12, 0.048, 8, false), hlMat));
-
-    const hlGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: s.whiteGlowTex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    hlGlow.scale.set(1.6, 1.6, 1);
-    hlGlow.position.set(side * 0.68, 0.65, -2.36);
-    root.add(hlGlow);
-
-    const beam = new THREE.Mesh(
-      new THREE.ConeGeometry(1.5, 12, 12, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xdff0ff,
-        transparent: true,
-        opacity: 0.038,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      })
-    );
-    beam.rotation.x = Math.PI / 2;
-    beam.position.set(side * 0.68, 0.58, -8.3);
-    root.add(beam);
   }
 
   // Rear license plate & curved racetrack LED taillight bar

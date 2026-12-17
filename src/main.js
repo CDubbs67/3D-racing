@@ -5,13 +5,10 @@ const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const hud = document.getElementById('hud');
 const sirenVignette = document.getElementById('siren-vignette');
-const turnPrompt = document.getElementById('turn-prompt');
-const calloutContainer = document.getElementById('callout-container');
 
 // HUD elements
 const hudScore = document.getElementById('hud-score');
 const hudDistance = document.getElementById('hud-distance');
-const hudCombo = document.getElementById('hud-combo');
 const hudSpeed = document.getElementById('hud-speed');
 const hudNitroPct = document.getElementById('hud-nitro-pct');
 const hudNitroFill = document.getElementById('hud-nitro-fill');
@@ -26,17 +23,11 @@ const btnSound = document.getElementById('btn-sound');
 const goReason = document.getElementById('gameover-reason');
 const goScore = document.getElementById('go-score');
 const goDistance = document.getElementById('go-distance');
-const goNearMisses = document.getElementById('go-nearmisses');
+const goBest = document.getElementById('go-best');
 const goTopSpeed = document.getElementById('go-topspeed');
 const goNewBest = document.getElementById('go-new-best');
 
-function showCallout(text, type = 'nearmiss') {
-  const el = document.createElement('div');
-  el.className = `callout-msg ${type}`;
-  el.textContent = text;
-  calloutContainer.appendChild(el);
-  setTimeout(() => el.remove(), 1100);
-}
+let lastSirenState = null;
 
 const game = new HighwayGame(canvas, {
   onStateChange(state) {
@@ -49,7 +40,6 @@ const game = new HighwayGame(canvas, {
   onHudUpdate(data) {
     hudScore.textContent = data.score.toLocaleString();
     hudDistance.textContent = `${data.distanceKm} km`;
-    hudCombo.textContent = `x${data.combo}`;
     hudSpeed.textContent = String(data.speedMph);
     hudNitroPct.textContent = `${data.nitro}%`;
     hudNitroFill.style.width = `${data.nitro}%`;
@@ -66,33 +56,27 @@ const game = new HighwayGame(canvas, {
       : 'POLICE IN PURSUIT';
   },
   onSirenFlash(isRed, closeness) {
-    const alpha = Math.min(0.45, closeness * 0.36);
-    if (alpha < 0.04) {
+    // Only touch DOM when siren color actually flips (avoids 60Hz style recalculation!)
+    const bucket = closeness < 0.15 ? 0 : isRed ? 1 : 2;
+    if (bucket === lastSirenState) return;
+    lastSirenState = bucket;
+
+    if (bucket === 0) {
       sirenVignette.style.opacity = '0';
       return;
     }
+    const alpha = Math.min(0.4, closeness * 0.34).toFixed(2);
     const color = isRed
-      ? `rgba(255, 32, 68, ${alpha.toFixed(2)})`
-      : `rgba(34, 136, 255, ${alpha.toFixed(2)})`;
+      ? `rgba(255, 32, 68, ${alpha})`
+      : `rgba(34, 136, 255, ${alpha})`;
     sirenVignette.style.opacity = '1';
-    sirenVignette.style.boxShadow = `inset 0 0 120px 18px ${color}`;
-  },
-  onCallout(text, type) {
-    showCallout(text, type);
-  },
-  onTurnPrompt(text) {
-    if (text) {
-      turnPrompt.textContent = text;
-      turnPrompt.classList.remove('hidden');
-    } else {
-      turnPrompt.classList.add('hidden');
-    }
+    sirenVignette.style.boxShadow = `inset 0 0 110px 16px ${color}`;
   },
   onGameOver(summary) {
     goReason.textContent = summary.reason;
     goScore.textContent = summary.score.toLocaleString();
     goDistance.textContent = `${summary.distanceKm} km`;
-    goNearMisses.textContent = String(summary.nearMisses);
+    goBest.textContent = summary.bestScore.toLocaleString();
     goTopSpeed.textContent = `${summary.topSpeedMph} MPH`;
     if (summary.isNewBest) {
       goNewBest.classList.remove('hidden');

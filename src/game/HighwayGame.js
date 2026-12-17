@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
-import { BLOCK_SIZE, CityGridStreamer, getStreetName } from './cityGrid.js';
+import { BLOCK_SIZE, CityGridStreamer } from './cityGrid.js';
 import { EffectsManager } from './effects.js';
 import { createObstacle, createPlayerCar, createPoliceCar } from './models.js';
 import { createRealisticSkyTexture } from './textures.js';
@@ -64,10 +64,8 @@ export class HighwayGame {
     } catch {
       this.bestScore = 0;
     }
-    this.combo = 1;
-    this.comboTimer = 0;
-    this.nearMissCount = 0;
     this.topSpeedMph = 0;
+    this.hudAccum = 0;
 
     this.nitro = 100;
     this.nitroActive = false;
@@ -89,9 +87,8 @@ export class HighwayGame {
 
     // Optional Intersection Turn State (Bezier curve strictly inside real paved intersection!)
     this.queuedTurn = 0; // -1 = Left, +1 = Right, 0 = Straight
-    this.turning = null; // { dir, progress, duration, startX, startZ, ctrlX, ctrlZ, endX, endZ, startYaw, endYaw, newHeadingIdx, newRoadGridIdx, targetLaneX }
+    this.turning = null;
     this.lastTurnInterKey = '';
-    this.activeTurnPrompt = '';
 
     // Police pursuit state & breadcrumb trail so cops physically follow around corners!
     this.copDistance = 16;
@@ -138,7 +135,7 @@ export class HighwayGame {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -165,10 +162,10 @@ export class HighwayGame {
     this.skyDome.rotation.y = Math.PI / 2;
     this.scene.add(this.skyDome);
 
-    // Urban dusk atmospheric depth fog (seamlessly hides distant chunk streaming edge!)
-    this.scene.fog = new THREE.FogExp2(0x362f40, 0.0072);
+    // Urban dusk atmospheric depth fog (seamlessly blends distant city edge)
+    this.scene.fog = new THREE.FogExp2(0x362f40, 0.0086);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 360);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 300);
 
     // Physically balanced dusk city lighting
     this.hemiLight = new THREE.HemisphereLight(0x9ab8e8, 0x3b2c2a, 1.12);
@@ -176,14 +173,16 @@ export class HighwayGame {
 
     this.sunLight = new THREE.DirectionalLight(0xffb574, 2.35);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 160;
-    this.sunLight.shadow.camera.left = -28;
-    this.sunLight.shadow.camera.right = 28;
-    this.sunLight.shadow.camera.top = 28;
-    this.sunLight.shadow.camera.bottom = -28;
-    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.camera.far = 120;
+    this.sunLight.shadow.camera.left = -16;
+    this.sunLight.shadow.camera.right = 16;
+    this.sunLight.shadow.camera.top = 16;
+    this.sunLight.shadow.camera.bottom = -16;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.radius = 2.5;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -198,11 +197,11 @@ export class HighwayGame {
     this.scene.add(this.playerCar);
 
     this.copLead = createPoliceCar(true);
-    this.copLead.position.set(this.worldX - 1.4, 0, this.worldZ + 7.2);
+    this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.6);
     this.scene.add(this.copLead);
 
     this.copWing = createPoliceCar(false);
-    this.copWing.position.set(this.worldX + 2.4, 0, this.worldZ + 10.2);
+    this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.6);
     this.scene.add(this.copWing);
   }
 
@@ -242,10 +241,8 @@ export class HighwayGame {
     this.speed = 35;
     this.distance = 0;
     this.score = 0;
-    this.combo = 1;
-    this.comboTimer = 0;
-    this.nearMissCount = 0;
     this.topSpeedMph = 0;
+    this.hudAccum = 0;
     this.nitro = 100;
     this.nitroActive = false;
 
@@ -265,16 +262,15 @@ export class HighwayGame {
     this.queuedTurn = 0;
     this.turning = null;
     this.lastTurnInterKey = '';
-    this._setTurnPrompt('');
 
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, 0, 0);
 
-    // Seed clean pursuit trail & cop positions behind player
+    // Seed clean pursuit trail & cop positions evenly side-by-side right behind player
     this.copDistance = 17;
-    this.copLead.position.set(this.worldX - 1.5, 0, this.worldZ + 7.2);
+    this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.8);
     this.copLead.rotation.set(0, 0, 0);
-    this.copWing.position.set(this.worldX + 2.4, 0, this.worldZ + 10.4);
+    this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.8);
     this.copWing.rotation.set(0, 0, 0);
 
     this.playerTrail = [];
@@ -298,14 +294,6 @@ export class HighwayGame {
 
     if (this.callbacks.onStateChange) {
       this.callbacks.onStateChange('playing');
-    }
-  }
-
-  _setTurnPrompt(text) {
-    if (this.activeTurnPrompt === text) return;
-    this.activeTurnPrompt = text;
-    if (this.callbacks.onTurnPrompt) {
-      this.callbacks.onTurnPrompt(text);
     }
   }
 
@@ -377,7 +365,6 @@ export class HighwayGame {
     this.nitroActive = false;
     this.turning = null;
     this.queuedTurn = 0;
-    this._setTurnPrompt('');
     this.playerSpinVel = (Math.random() > 0.5 ? 1 : -1) * 4.2;
 
     this.sound.playCrashAndBusted();
@@ -400,10 +387,6 @@ export class HighwayGame {
     } else {
       this.crashOnFire = false;
       this.fx.spawnSparks(this.worldX, 0.7, this.worldZ, 42, { speedMin: 5, speedMax: 14, upMin: 2, upMax: 7, biasZ: 0 });
-    }
-
-    if (this.callbacks.onCallout) {
-      this.callbacks.onCallout(hitObstacle ? 'BOOM! WRECKED & BUSTED!' : 'BOXED IN BY COPS!', 'danger');
     }
   }
 
@@ -498,7 +481,7 @@ export class HighwayGame {
       this._updateGameOver(dt);
     }
 
-    // Keep infinite city grid, sky dome, and directional sun shadow frustum centered around player!
+    // Keep infinite city grid, sky dome, and directional sun centered around player!
     this.city.update(this.worldX, this.worldZ);
     this.skyDome.position.set(this.worldX, 0, this.worldZ);
     this.sunLight.position.set(this.worldX - 18, 26, this.worldZ - 65);
@@ -516,9 +499,9 @@ export class HighwayGame {
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, Math.cos(this.sirenClock * 0.55) * -0.05, Math.cos(this.sirenClock * 0.55) * -0.035);
 
-    this.copLead.position.set(this.worldX - 1.5, 0, this.worldZ + 6.5);
+    this.copLead.position.set(this.worldX - 2.2, 0, this.worldZ + 5.6);
     this.copLead.rotation.set(0, 0, 0);
-    this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 9.2);
+    this.copWing.position.set(this.worldX + 2.2, 0, this.worldZ + 5.6);
     this.copWing.rotation.set(0, 0, 0);
 
     this._spinWheels(this.playerCar, cruiseSpeed, dt);
@@ -585,22 +568,8 @@ export class HighwayGame {
     const interZ = h.axis === 'ew' ? this.roadGridIdx * BLOCK_SIZE : nextInterSigned * h.fz;
     const interKey = `${Math.round(interX / BLOCK_SIZE)},${Math.round(interZ / BLOCK_SIZE)}`;
 
-    const crossAxis = h.axis === 'ns' ? 'ew' : 'ns';
-    const crossGridIdx = Math.round((h.axis === 'ns' ? interZ : interX) / BLOCK_SIZE);
-    const crossStreetName = getStreetName(crossAxis, crossGridIdx);
-
-    // Clear HUD turn prompt when approaching a 4-way intersection (50m -> 0m)
-    if (interKey !== this.lastTurnInterKey && distToInter > -5 && distToInter < 54) {
-      if (this.queuedTurn === -1) {
-        this._setTurnPrompt(`◀ LEFT TURN ARMED → ${crossStreetName} (${Math.max(0, Math.round(distToInter))}m)`);
-      } else if (this.queuedTurn === 1) {
-        this._setTurnPrompt(`RIGHT TURN ARMED → ${crossStreetName} (${Math.max(0, Math.round(distToInter))}m) ▶`);
-      } else {
-        this._setTurnPrompt(`◀ [Q / Hold ←] LEFT  •  ${crossStreetName}  •  RIGHT [E / Hold →] ▶`);
-      }
-    } else if (distToInter >= 54 || distToInter <= -5) {
-      this._setTurnPrompt('');
-      if (distToInter <= -5) this.queuedTurn = 0;
+    if (distToInter <= -5) {
+      this.queuedTurn = 0;
     }
 
     // Clamp strictly inside the paved 4-lane avenue (IMPOSSIBLE to go off-map or clip a building!)
@@ -625,7 +594,6 @@ export class HighwayGame {
     }
 
     // Trigger a REAL 90-degree corner turn ONLY once the car physically reaches the paved intersection crosswalk!
-    // (distToInter <= 7.8m and >= -5.5m => ZERO early turning, ZERO off-map clipping!)
     if (interKey !== this.lastTurnInterKey && distToInter <= 7.8 && distToInter >= -5.5) {
       let desiredDir = this.queuedTurn;
       if (desiredDir === 0) {
@@ -634,7 +602,7 @@ export class HighwayGame {
       }
 
       if (desiredDir !== 0) {
-        this._beginIntersectionTurn(desiredDir, interX, interZ, interKey, crossStreetName);
+        this._beginIntersectionTurn(desiredDir, interX, interZ, interKey);
         return;
       }
     }
@@ -683,14 +651,9 @@ export class HighwayGame {
 
     // Scoring & distance
     this.distance += distDelta;
-    this.score += distDelta * 2.2 * this.combo * (this.nitroActive ? 1.5 : 1);
+    this.score += distDelta * 2.5 * (this.nitroActive ? 1.5 : 1);
     const mph = Math.round(this.speed * 2.24);
     if (mph > this.topSpeedMph) this.topSpeedMph = mph;
-
-    if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.combo = 1;
-    }
 
     // Police chase pressure
     if (this.nitroActive) {
@@ -731,33 +694,27 @@ export class HighwayGame {
       busted: false
     });
 
-    this._emitHudUpdate(mph, copCloseness);
+    this._emitHudUpdate(mph, copCloseness, dt);
   }
 
   /**
    * Starts a true geometric Bezier 90-degree corner drift strictly on the paved intersection asphalt!
    * ZERO teleporting — exits directly onto the real perpendicular city avenue!
    */
-  _beginIntersectionTurn(dir, interX, interZ, interKey, streetName) {
+  _beginIntersectionTurn(dir, interX, interZ, interKey) {
     this.lastTurnInterKey = interKey;
     this.queuedTurn = 0;
-    this._setTurnPrompt('');
 
     const oldH = HEADINGS[this.headingIdx];
     const newHeadingIdx = (this.headingIdx + dir + 4) % 4;
     const newH = HEADINGS[newHeadingIdx];
     const newRoadGridIdx = Math.round((newH.axis === 'ns' ? interX : interZ) / BLOCK_SIZE);
 
-    // Choose a clean exit lane on the new avenue matching our turn entry
     const targetLaneX = dir > 0 ? LANES[2] : LANES[1];
-
-    // Quadratic Bezier: Start (current pos at crosswalk) -> Control (intersection center) -> End (exit crosswalk on new street!)
-    // By the convex hull property, the entire arc stays 100% ON THE PAVED INTERSECTION ASPHALT!
     const exitDist = 8.4;
     const endX = interX + newH.fx * exitDist + newH.rx * targetLaneX;
     const endZ = interZ + newH.fz * exitDist + newH.rz * targetLaneX;
 
-    // Slight control point pull toward exit lane makes the corner arc ultra natural
     const ctrlX = interX + newH.rx * (targetLaneX * 0.25);
     const ctrlZ = interZ + newH.rz * (targetLaneX * 0.25);
 
@@ -778,19 +735,12 @@ export class HighwayGame {
       endYaw,
       newHeadingIdx,
       newRoadGridIdx,
-      targetLaneX,
-      streetName
+      targetLaneX
     };
 
-    // Reward the escape turn!
     this.score += 500;
     this.nitro = Math.min(100, this.nitro + 28);
     this.copDistance = Math.min(28, this.copDistance + 7);
-    this.sound.playNearMiss(4);
-
-    if (this.callbacks.onCallout) {
-      this.callbacks.onCallout(`TURNED ONTO ${streetName}! +500`, 'nitro');
-    }
   }
 
   _updateIntersectionTurn(dt) {
@@ -845,7 +795,7 @@ export class HighwayGame {
       nitroActive: this.nitroActive,
       busted: false
     });
-    this._emitHudUpdate(mph, copCloseness);
+    this._emitHudUpdate(mph, copCloseness, dt);
 
     // Complete turn cleanly onto the REAL perpendicular street (ZERO teleporting!)
     if (t >= 1) {
@@ -904,32 +854,29 @@ export class HighwayGame {
 
   _updatePursuingCops(dt) {
     const t = THREE.MathUtils.clamp(this.copDistance / 28, 0, 1);
-    const leadBack = 5.8 + t * 4.2;
-    const wingBack = 8.8 + t * 4.8;
+    // Keep BOTH police cruisers tight behind your rear bumper (5.0m..7.4m) so they are ALWAYS clearly visible!
+    const copBack = 5.0 + t * 2.4;
+    const pt = this._sampleTrailBack(copBack);
 
-    const leadPt = this._sampleTrailBack(leadBack);
-    const wingPt = this._sampleTrailBack(wingBack);
+    const rx = Math.cos(pt.yaw);
+    const rz = -Math.sin(pt.yaw);
+    const sway = Math.sin(this.sirenClock * 1.2) * 0.45;
 
-    const leadRx = Math.cos(leadPt.yaw);
-    const leadRz = -Math.sin(leadPt.yaw);
-    const wingRx = Math.cos(wingPt.yaw);
-    const wingRz = -Math.sin(wingPt.yaw);
+    const leadTargetX = pt.x + rx * (-2.35 + sway);
+    const leadTargetZ = pt.z + rz * (-2.35 + sway);
+    const wingTargetX = pt.x + rx * (2.35 + sway);
+    const wingTargetZ = pt.z + rz * (2.35 + sway);
 
-    const leadSideOff = Math.sin(this.sirenClock * 1.3) * 1.1;
-    const wingSideOff = this.laneX > 0 ? -2.9 : 2.9;
+    const followRate = Math.min(1, dt * 6.0);
+    const rotRate = Math.min(1, dt * 7.2);
 
-    const leadTargetX = leadPt.x + leadRx * leadSideOff;
-    const leadTargetZ = leadPt.z + leadRz * leadSideOff;
-    const wingTargetX = wingPt.x + wingRx * wingSideOff;
-    const wingTargetZ = wingPt.z + wingRz * wingSideOff;
+    this.copLead.position.x += (leadTargetX - this.copLead.position.x) * followRate;
+    this.copLead.position.z += (leadTargetZ - this.copLead.position.z) * followRate;
+    this.copLead.rotation.y += shortestAngleDelta(this.copLead.rotation.y, pt.yaw) * rotRate;
 
-    this.copLead.position.x += (leadTargetX - this.copLead.position.x) * Math.min(1, dt * 6.2);
-    this.copLead.position.z += (leadTargetZ - this.copLead.position.z) * Math.min(1, dt * 6.2);
-    this.copLead.rotation.y += shortestAngleDelta(this.copLead.rotation.y, leadPt.yaw) * Math.min(1, dt * 7.5);
-
-    this.copWing.position.x += (wingTargetX - this.copWing.position.x) * Math.min(1, dt * 5.2);
-    this.copWing.position.z += (wingTargetZ - this.copWing.position.z) * Math.min(1, dt * 5.2);
-    this.copWing.rotation.y += shortestAngleDelta(this.copWing.rotation.y, wingPt.yaw) * Math.min(1, dt * 6.5);
+    this.copWing.position.x += (wingTargetX - this.copWing.position.x) * followRate;
+    this.copWing.position.z += (wingTargetZ - this.copWing.position.z) * followRate;
+    this.copWing.rotation.y += shortestAngleDelta(this.copWing.rotation.y, pt.yaw) * rotRate;
 
     this._spinWheels(this.copLead, this.speed, dt);
     this._spinWheels(this.copWing, this.speed, dt);
@@ -975,23 +922,6 @@ export class HighwayGame {
       if (across < hitW && Math.abs(along) < hitD) {
         this._triggerBust(`You hit ${obs.userData.label} and the cops caught you!`, obs);
         return true;
-      }
-
-      // Near-miss reward once obstacle passes right behind player's rear bumper
-      if (!obs.userData.nearMissed && along < -2.4 && along > -9.5) {
-        if (across < hitW + 1.2) {
-          obs.userData.nearMissed = true;
-          this.nearMissCount += 1;
-          this.combo = Math.min(8, this.combo + 1);
-          this.comboTimer = 4.5;
-          this.nitro = Math.min(100, this.nitro + 22);
-          const bonus = 250 * this.combo;
-          this.score += bonus;
-          this.sound.playNearMiss(this.combo);
-          if (this.callbacks.onCallout) {
-            this.callbacks.onCallout(`NEAR MISS! +${bonus} (x${this.combo})`, 'nearmiss');
-          }
-        }
       }
 
       // Remove obstacles well behind us on the same street
@@ -1054,7 +984,7 @@ export class HighwayGame {
       leadBack = 2.6;
       leadYawOff = -0.32;
       wingLat = 3.45;
-      wingBack = 3.4;
+      wingBack = 2.6;
       wingYawOff = 0.32;
     } else if (rightClear >= leftClear) {
       leadLat = 3.55;
@@ -1103,7 +1033,7 @@ export class HighwayGame {
       busted: true
     });
 
-    this._emitHudUpdate(Math.round(this.speed * 2.24), 1);
+    this._emitHudUpdate(Math.round(this.speed * 2.24), 1, dt);
 
     if (this.bustTimer >= 1.55) {
       this.state = 'gameover';
@@ -1125,7 +1055,6 @@ export class HighwayGame {
           bestScore: this.bestScore,
           isNewBest,
           distanceKm: (this.distance / 1000).toFixed(2),
-          nearMisses: this.nearMissCount,
           topSpeedMph: this.topSpeedMph
         });
       }
@@ -1190,13 +1119,13 @@ export class HighwayGame {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const sy = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetFov = this.nitroActive ? 72 : 62;
+    const targetFov = this.nitroActive ? 74 : 64;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
     if (this.state === 'title') {
       const sway = Math.sin(this.sirenClock * 0.3) * 0.24;
-      this.camera.position.set(this.worldX * 0.4 + Math.sin(sway) * 4.2, 4.2, this.worldZ + 12.8);
+      this.camera.position.set(this.worldX * 0.4 + Math.sin(sway) * 4.2, 4.4, this.worldZ + 14.8);
       this.camera.lookAt(this.worldX * 0.5, 1.0, this.worldZ - 14);
       return;
     }
@@ -1217,7 +1146,7 @@ export class HighwayGame {
 
     const fx = -Math.sin(this.cameraYaw);
     const fz = -Math.cos(this.cameraYaw);
-    const baseDist = this.nitroActive ? 13.8 : 13.0;
+    const baseDist = this.nitroActive ? 15.8 : 15.2;
 
     const desiredX = this.worldX - fx * baseDist + sx;
     const desiredZ = this.worldZ - fz * baseDist;
@@ -1227,19 +1156,23 @@ export class HighwayGame {
     this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 11);
 
     this.camera.lookAt(
-      this.worldX + fx * 16,
-      1.05,
-      this.worldZ + fz * 16
+      this.worldX + fx * 14,
+      1.1,
+      this.worldZ + fz * 14
     );
   }
 
-  _emitHudUpdate(mph, copCloseness) {
+  _emitHudUpdate(mph, copCloseness, dt = 0.016) {
     if (!this.callbacks.onHudUpdate) return;
+    // Throttle DOM updates to ~15 Hz to keep the 3D render loop silky-smooth
+    this.hudAccum += dt;
+    if (this.hudAccum < 0.065) return;
+    this.hudAccum = 0;
+
     this.callbacks.onHudUpdate({
       score: Math.floor(this.score),
       bestScore: Math.max(this.bestScore, Math.floor(this.score)),
       distanceKm: (this.distance / 1000).toFixed(2),
-      combo: this.combo,
       speedMph: mph,
       nitro: Math.round(this.nitro),
       copDistance: Math.max(0, Math.round(this.copDistance)),

@@ -32,6 +32,14 @@ export class EffectsManager {
     this.wreckFireTimer = 0;
     this.wreckSmokeTimer = 0;
     this.wreckSparkTimer = 0;
+    this.maxParticles = 140;
+
+    // Pre-allocated scratch objects to eliminate per-frame GC allocations
+    this._vel = new THREE.Vector3();
+    this._toCam = new THREE.Vector3();
+    this._side = new THREE.Vector3();
+    this._up = new THREE.Vector3();
+    this._mat = new THREE.Matrix4();
 
     // Reusable dynamic explosion flash light (avoids shader recompilation on crash!)
     this.flashLight = new THREE.PointLight(0xff8c2b, 0, 52, 1.35);
@@ -93,8 +101,8 @@ export class EffectsManager {
       endScale: 15.5
     });
 
-    // 3. Incandescent multi-stage volumetric fireball (22 overlapping turbulent flame bursts)
-    for (let i = 0; i < 22; i++) {
+    // 3. Incandescent multi-stage volumetric fireball (16 overlapping turbulent flame bursts)
+    for (let i = 0; i < 16; i++) {
       const mat = new THREE.SpriteMaterial({
         map: this.fireTex,
         color: new THREE.Color(0xfff5d6),
@@ -132,8 +140,8 @@ export class EffectsManager {
       });
     }
 
-    // 4. Thick billowing explosion smoke plume (28 soft cloud puffs rising & backlit by flames!)
-    for (let i = 0; i < 28; i++) {
+    // 4. Thick billowing explosion smoke plume (20 soft cloud puffs rising & backlit by flames!)
+    for (let i = 0; i < 20; i++) {
       const backlit = i < 12;
       const mat = new THREE.SpriteMaterial({
         map: this.smokeTex,
@@ -172,19 +180,19 @@ export class EffectsManager {
       });
     }
 
-    // 5. 95 Razor-sharp velocity-aligned bouncing molten spark streaks!
-    this.spawnSparks(x, y + 0.45, z, 95, {
+    // 5. 65 Razor-sharp velocity-aligned bouncing molten spark streaks!
+    this.spawnSparks(x, y + 0.45, z, 65, {
       speedMin: 9,
       speedMax: 28,
       upMin: 4,
       upMax: 15,
       biasZ: -forwardSpeed * 0.22,
       lifeMin: 0.45,
-      lifeMax: 1.25
+      lifeMax: 1.2
     });
 
-    // 6. 18 Tumbling scorched metal & carbon debris chunks bouncing on the asphalt
-    for (let i = 0; i < 18; i++) {
+    // 6. 12 Tumbling scorched metal & carbon debris chunks bouncing on the asphalt
+    for (let i = 0; i < 12; i++) {
       const dark = Math.random() > 0.3;
       const mat = new THREE.MeshStandardMaterial({
         color: dark ? 0x1a1d24 : 0xb81128,
@@ -233,6 +241,7 @@ export class EffectsManager {
     } = opts;
 
     for (let i = 0; i < count; i++) {
+      if (this.particles.length >= this.maxParticles) break;
       const mat = new THREE.MeshBasicMaterial({
         map: this.sparkTex,
         color: new THREE.Color(0xffffff),
@@ -421,12 +430,11 @@ export class EffectsManager {
     this.fireLight.intensity += (this.fireLightTarget - this.fireLight.intensity) * Math.min(1, dt * 16);
     this.fireLightTarget *= Math.exp(-dt * 12);
 
-    const tmpTarget = new THREE.Vector3();
-    const tmpVel = new THREE.Vector3();
-    const tmpToCam = new THREE.Vector3();
-    const tmpSide = new THREE.Vector3();
-    const tmpUp = new THREE.Vector3();
-    const tmpMat = new THREE.Matrix4();
+    const tmpVel = this._vel;
+    const tmpToCam = this._toCam;
+    const tmpSide = this._side;
+    const tmpUp = this._up;
+    const tmpMat = this._mat;
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
@@ -557,6 +565,5 @@ export class EffectsManager {
         }
       }
     }
-    void tmpTarget;
   }
 }
