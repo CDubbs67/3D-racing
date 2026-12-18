@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildCityInteriors } from './interiors.js';
 import {
   createBarkTexture,
   createBillboardTexture,
@@ -72,12 +73,39 @@ export class CityMap {
     this.stockTickerTex = null;
     this.fountainWaterTex = null;
     this.fountainClock = 0;
+    this.extraInteriorBuildings = [];
 
     this._initMaterials();
     this._buildRoadNetwork();
     this._buildCentralFountainPlaza();
     this._buildLandmarkDistricts();
     this._buildOuterSkylineBackdrop();
+    // Lazy-build interiors ONLY when entering Spectate Mode -> 0 startup & driving lag!
+    this.interiors = null;
+  }
+
+  setInteriorsVisible(visible) {
+    if (visible && !this.interiors) {
+      this.interiors = buildCityInteriors(this.scene, this.extraInteriorBuildings);
+    }
+    if (this.interiors) {
+      this.interiors.visible = !!visible;
+    }
+  }
+
+  /**
+   * Distance-culls interior building groups in Spectate Mode so only buildings near the camera render (locked 60 FPS!)
+   */
+  updateInteriors(camX, camZ) {
+    if (!this.interiors || !this.interiors.visible) return;
+    const maxDistSq = 135 * 135;
+    for (const grp of this.interiors.children) {
+      const cx = grp.userData.cx ?? grp.position.x;
+      const cz = grp.userData.cz ?? grp.position.z;
+      const dx = cx - camX;
+      const dz = cz - camZ;
+      grp.visible = dx * dx + dz * dz <= maxDistSq;
+    }
   }
 
   _initMaterials() {
@@ -825,6 +853,41 @@ export class CityMap {
     this.scene.add(plaza);
   }
 
+  _addExteriorDoor(parent, x, y, z, ry = 0, w = 4.2, h = 3.3, frameMat = null) {
+    const fMat = frameMat || this.steelMat;
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+
+    // Outer recessed doorway frame
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, h + 0.35, 0.36), fMat);
+    frame.position.y = h * 0.5;
+    g.add(frame);
+
+    // Warmly lit double glass doors
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h - 0.15), this.warmWindowMat);
+    glass.position.set(0, h * 0.5, 0.20);
+    g.add(glass);
+
+    // Center door seam mullion & twin vertical metallic push/pull handles
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.10, h - 0.1, 0.10), this.darkMat);
+    mullion.position.set(0, h * 0.5, 0.21);
+    g.add(mullion);
+    for (const hx of [-0.26, 0.26]) {
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.12), this.goldMat);
+      handle.position.set(hx, h * 0.46, 0.24);
+      g.add(handle);
+    }
+
+    // Sleek projecting entrance awning canopy above the doors
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 1.1, 0.22, 1.35), fMat);
+    awning.position.set(0, h + 0.18, 0.65);
+    g.add(awning);
+
+    parent.add(g);
+    return g;
+  }
+
   /**
    * Builds all 8 handcrafted named city blocks surrounding Central Fountain Plaza!
    */
@@ -840,14 +903,65 @@ export class CityMap {
       return g;
     };
 
+    // Helper: BoxGeometry with optional top/bottom internal face removal so stacked podium+shaft shells stay hollow inside!
+    const makeHollowBoxGeo = (bw, bh, bd, skipTop = false, skipBottom = false) => {
+      const geo = new THREE.BoxGeometry(bw, bh, bd);
+      const srcIdx = geo.getIndex().array;
+      const kept = [];
+      // BoxGeometry groups: 0=+x, 1=-x, 2=+y(top), 3=-y(bottom), 4=+z, 5=-z (6 indices per face)
+      for (let f = 0; f < 6; f++) {
+        if (f === 2 && skipTop) continue;
+        if (f === 3 && skipBottom) continue;
+        const base = f * 6;
+        for (let k = 0; k < 6; k++) kept.push(srcIdx[base + k]);
+      }
+      geo.setIndex(kept);
+      geo.clearGroups();
+      return geo;
+    };
+
     const addOfficeBuilding = (parent, x, z, w, h, d, facadeIdx = 0, setback = true) => {
+      this.extraInteriorBuildings.push({
+        x: parent.position.x + x,
+        z: parent.position.z + z,
+        w,
+        d,
+        h,
+        isOuter: false
+      });
       const isGlass = facadeIdx < 2;
       const podiumH = Math.min(4.2, h * 0.2);
-      const podium = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, podiumH, d * 1.04), this.darkMarbleMat);
+      const pwFull = w * 1.04;
+      const pdFull = d * 1.04;
+      // Open-top podium skirt + narrow exterior perimeter ledge (zero horizontal slab slicing ground-floor lobbies/stairs!)
+      const podium = new THREE.Mesh(makeHollowBoxGeo(pwFull, podiumH, pdFull, true, false), this.darkMarbleMat);
       podium.position.set(x, podiumH * 0.5, z);
       parent.add(podium);
 
-      const shaft = new THREE.Mesh(new THREE.BoxGeometry(w, h - podiumH, d), this.facadeMats[facadeIdx]);
+      const ledgeW = Math.max(0.25, (pwFull - w) * 0.5 + 0.06);
+      const ledgeD = Math.max(0.25, (pdFull - d) * 0.5 + 0.06);
+      for (const sz of [-1, 1]) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(pwFull, 0.14, ledgeD), this.darkMarbleMat);
+        cap.position.set(x, podiumH - 0.07, z + sz * (pdFull * 0.5 - ledgeD * 0.5));
+        parent.add(cap);
+      }
+      for (const sx of [-1, 1]) {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(ledgeW, 0.14, d), this.darkMarbleMat);
+        cap.position.set(x + sx * (pwFull * 0.5 - ledgeW * 0.5), podiumH - 0.07, z);
+        parent.add(cap);
+      }
+
+      // Street-facing framed glass double entrance doors on EVERY office/loft building!
+      const doorFace = Math.abs(z) >= Math.abs(x) ? (z >= 0 ? 's' : 'n') : (x >= 0 ? 'e' : 'w');
+      const pw = w * 0.52;
+      const pd = d * 0.52;
+      if (doorFace === 's') this._addExteriorDoor(parent, x, 0, z + pd + 0.08, 0, 4.4, Math.min(3.3, podiumH - 0.35));
+      else if (doorFace === 'n') this._addExteriorDoor(parent, x, 0, z - pd - 0.08, Math.PI, 4.4, Math.min(3.3, podiumH - 0.35));
+      else if (doorFace === 'e') this._addExteriorDoor(parent, x + pw + 0.08, 0, z, Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
+      else this._addExteriorDoor(parent, x - pw - 0.08, 0, z, -Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
+
+      // Open-bottom tower shaft so Ground Floor lobbies & staircases rise smoothly past y = 4.2m!
+      const shaft = new THREE.Mesh(makeHollowBoxGeo(w, h - podiumH, d, false, true), this.facadeMats[facadeIdx]);
       shaft.position.set(x, podiumH + (h - podiumH) * 0.5, z);
       parent.add(shaft);
 
@@ -885,13 +999,8 @@ export class CityMap {
       bankHall.position.set(12, 10.3, 8);
       blk.add(bankHall);
 
-      // Recessed glowing bronze grand bank lobby doorway
-      const bankDoor = new THREE.Mesh(new THREE.BoxGeometry(6.2, 7.2, 0.5), this.bronzeMat);
-      bankDoor.position.set(12, 5.4, 21.1);
-      blk.add(bankDoor);
-      const bankGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 5.8), this.warmWindowMat);
-      bankGlow.position.set(12, 5.4, 21.4);
-      blk.add(bankGlow);
+      // Recessed glowing bronze grand bank double lobby doorway with handles
+      this._addExteriorDoor(blk, 12, 1.8, 21.05, 0, 5.2, 5.6, this.bronzeMat);
 
       // 6 Towering Fluted Classical Bank Columns along the grand portico facing South (+Z)!
       for (let i = 0; i < 6; i++) {
@@ -969,11 +1078,11 @@ export class CityMap {
       const topLeft = addOfficeBuilding(blk, -20, 4, 26, 46, 28, 0, true);
       const topRight = addOfficeBuilding(blk, 22, 4, 26, 38, 28, 1, true);
 
-      // Iconic Illuminated Glass Skybridge linking the twin corporate work towers!
-      const bridge = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 6.5), this.glassMat);
+      // Iconic Illuminated Glass Skybridge linking the twin corporate work towers flush between x=-7 and x=+9!
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(16.0, 4.2, 6.5), this.glassMat);
       bridge.position.set(1, 22, 4);
       blk.add(bridge);
-      const bridgeTrim = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.45, 7.0), this.cyanAccentMat);
+      const bridgeTrim = new THREE.Mesh(new THREE.BoxGeometry(16.04, 0.45, 7.0), this.cyanAccentMat);
       bridgeTrim.position.set(1, 19.9, 4);
       blk.add(bridgeTrim);
 
@@ -1054,12 +1163,19 @@ export class CityMap {
     {
       const blk = makeBlockBase(108, 0);
 
-      // Futuristic Stepped Glass Tech Hub with glowing cyan architectural LED ribs!
+      // Futuristic Stepped Glass Tech Hub with hollow exterior perimeter cyan architectural LED ribs!
       addOfficeBuilding(blk, 8, -10, 34, 42, 32, 0, true);
       for (const cy of [12, 24, 36]) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(34.6, 0.45, 32.6), this.cyanAccentMat);
-        band.position.set(8, cy, -10);
-        blk.add(band);
+        for (const sz of [-1, 1]) {
+          const ribNS = new THREE.Mesh(new THREE.BoxGeometry(34.6, 0.45, 0.32), this.cyanAccentMat);
+          ribNS.position.set(8, cy, -10 + sz * 16.16);
+          blk.add(ribNS);
+        }
+        for (const sx of [-1, 1]) {
+          const ribEW = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 32.6), this.cyanAccentMat);
+          ribEW.position.set(8 + sx * 17.16, cy, -10);
+          blk.add(ribEW);
+        }
       }
       this._addSign(blk, 'TECH HUB', 'INNOVATION WORK CAMPUS', 18, 4.6, -9.4, 18, -10, -Math.PI / 2, '#081b26', '#00e5ff');
 
@@ -1074,6 +1190,8 @@ export class CityMap {
       const cafeGlow = new THREE.Mesh(new THREE.PlaneGeometry(16, 3.2), this.warmWindowMat);
       cafeGlow.position.set(-24, 2.2, 34.08);
       blk.add(cafeGlow);
+      this._addExteriorDoor(blk, -24, 0, 34.18, 0, 3.4, 3.0, this.woodMat);
+      this._addExteriorDoor(blk, -34.15, 0, 24, -Math.PI / 2, 3.4, 3.0, this.woodMat);
       this._addSign(blk, '24H COFFEE', 'METRO BISTRO', 12, 3.2, -34.3, 7.2, 24, -Math.PI / 2, '#2b1610', '#ffcf70');
 
       const cafePalm = this._createHyperPalmTree(9.5);
@@ -1106,6 +1224,7 @@ export class CityMap {
       const mall = new THREE.Mesh(new THREE.BoxGeometry(36, 13, 30), this.facadeMats[3]);
       mall.position.set(-20, 6.5, 16);
       blk.add(mall);
+      this._addExteriorDoor(blk, -20, 0, 0.9, Math.PI, 6.2, 3.8, this.steelMat);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(12, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), this.glassMat);
       dome.position.set(-20, 13, 16);
       blk.add(dome);
@@ -1132,6 +1251,7 @@ export class CityMap {
       const hosp = new THREE.Mesh(new THREE.BoxGeometry(32, 24, 26), this.hospitalMat);
       hosp.position.set(20, 12, 8);
       blk.add(hosp);
+      this._addExteriorDoor(blk, 20, 0, -5.12, Math.PI, 5.6, 3.5, this.steelMat);
       const ambCanopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 7), this.steelMat);
       ambCanopy.position.set(20, 4.6, -8.5);
       blk.add(ambCanopy);
@@ -1153,6 +1273,7 @@ export class CityMap {
       const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 16, 26), this.civicStoneMat);
       hall.position.set(-20, 8, -12);
       blk.add(hall);
+      this._addExteriorDoor(blk, -20, 0, -25.12, Math.PI, 5.2, 4.4, this.bronzeMat);
       for (let c = 0; c < 4; c++) {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 14, 10), this.marbleMat);
         col.position.set(-29 + c * 6, 7, -26.2);
@@ -1276,6 +1397,19 @@ export class CityMap {
       this._dummy.scale.set(w, h, d);
       this._dummy.updateMatrix();
       insts[mIdx].setMatrixAt(insts[mIdx].count++, this._dummy.matrix);
+
+      // Register EVERY first-ring outer building lining the outer perimeter avenues (+/-210) so Spectate Mode furnishes them too!
+      const isFirstRing =
+        (Math.abs(z) === 210 && Math.abs(x) <= 215) ||
+        (Math.abs(x) === 210 && Math.abs(z) <= 180);
+      if (isFirstRing) {
+        this.extraInteriorBuildings.push({ x, z, w, d, h, isOuter: true });
+        // Add an exterior entrance door facing inward toward the outer Ring Boulevard!
+        if (z === -210) this._addExteriorDoor(this.scene, x, 0.04, z + d * 0.5 + 0.06, 0, 4.2, 3.3);
+        else if (z === 210) this._addExteriorDoor(this.scene, x, 0.04, z - d * 0.5 - 0.06, Math.PI, 4.2, 3.3);
+        else if (x === -210) this._addExteriorDoor(this.scene, x + w * 0.5 + 0.06, 0.04, z, Math.PI / 2, 4.2, 3.3);
+        else if (x === 210) this._addExteriorDoor(this.scene, x - w * 0.5 - 0.06, 0.04, z, -Math.PI / 2, 4.2, 3.3);
+      }
     });
 
     for (const m of insts) m.instanceMatrix.needsUpdate = true;

@@ -178,7 +178,7 @@ export class HighwayGame {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -332,24 +332,36 @@ export class HighwayGame {
     }
 
     if (active) {
-      // Start camera right above current viewpoint (or looking at the Central Fountain from title/garage)
-      const startX = this.camera.position.x;
-      const startY = Math.max(8, this.camera.position.y + 4);
-      const startZ = this.camera.position.z;
-      this.spectate.x = Number.isFinite(startX) ? startX : 0;
-      this.spectate.y = Number.isFinite(startY) ? startY : 24;
-      this.spectate.z = Number.isFinite(startZ) ? startZ : 58;
+      // Completely reset the world and hide ALL cars, cops, crashes, fire, obstacles & coins!
+      this.fx.clear();
+      this.crashOnFire = false;
+      for (const obs of this.obstacles) this.scene.remove(obs);
+      this.obstacles = [];
+      for (const coin of this.coins) this.scene.remove(coin);
+      this.coins = [];
 
-      // Aim smoothly toward the Central Water Fountain (0, 6, 0) from title/garage, or current car if mid-chase
-      const lookX = this.state === 'playing' || this.state === 'gameover' ? this.worldX : 0;
-      const lookY = this.state === 'playing' || this.state === 'gameover' ? 2 : 6;
-      const lookZ = this.state === 'playing' || this.state === 'gameover' ? this.worldZ : 0;
-      const dx = lookX - this.spectate.x;
-      const dy = lookY - this.spectate.y;
-      const dz = lookZ - this.spectate.z;
-      const horiz = Math.hypot(dx, dz) || 1;
-      this.spectate.yaw = Math.atan2(-dx, -dz);
-      this.spectate.pitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -1.48, 1.48);
+      this.state = 'title';
+      this.wantedLevel = 1;
+      this.turning = null;
+      this.queuedTurn = 0;
+
+      if (this.playerCar) this.playerCar.visible = false;
+      if (this.copLead) this.copLead.visible = false;
+      if (this.copWing) this.copWing.visible = false;
+      this._hideEscalationUnits();
+      if (this.city) {
+        this.city.setInteriorsVisible(true);
+        this.city.updateInteriors(0, 56);
+      }
+      // No moving shadow-casting vehicles in Spectate Mode -> skip redundant shadow-map passes!
+      this.renderer.shadowMap.autoUpdate = false;
+
+      // Start camera cleanly overlooking the Central Water Fountain Plaza
+      this.spectate.x = 0;
+      this.spectate.y = 22;
+      this.spectate.z = 56;
+      this.spectate.yaw = 0;
+      this.spectate.pitch = -0.32;
 
       // Expand view range & soften aerial fog so the entire handcrafted city is crystal clear from above
       this.camera.far = 950;
@@ -357,12 +369,41 @@ export class HighwayGame {
       this.camera.updateProjectionMatrix();
       this.scene.fog.density = 0.0022;
       this.sound.update(0.016, { active: false, speedRatio: 0, copCloseness: 0, steerIntensity: 0, nitroActive: false, busted: false });
+      if (this.callbacks.onSirenFlash) {
+        this.callbacks.onSirenFlash(false, 0);
+      }
     } else {
-      // Restore normal gameplay camera range & atmospheric dusk fog
+      // Restore normal gameplay camera range, fog, shadows & clean title preview vehicles
+      if (this.city) this.city.setInteriorsVisible(false);
+      this.renderer.shadowMap.autoUpdate = true;
       this.camera.far = 300;
-      this.camera.fov = 64;
+      this.camera.fov = 66;
       this.camera.updateProjectionMatrix();
       this.scene.fog.density = 0.0086;
+
+      this.headingIdx = 0;
+      this.roadGridIdx = 2;
+      this.laneX = LANES[1];
+      this.worldX = gridIndexToWorld(2) + this.laneX;
+      this.worldZ = 42;
+      this.carYaw = 0;
+      this.cameraYaw = 0;
+
+      if (this.playerCar) {
+        this.playerCar.visible = true;
+        this.playerCar.position.set(this.worldX, 0, this.worldZ);
+        this.playerCar.rotation.set(0, 0, 0);
+      }
+      if (this.copLead) {
+        this.copLead.visible = true;
+        this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.6);
+        this.copLead.rotation.set(0, 0, 0);
+      }
+      if (this.copWing) {
+        this.copWing.visible = true;
+        this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.6);
+        this.copWing.rotation.set(0, 0, 0);
+      }
     }
   }
 
@@ -836,6 +877,7 @@ export class HighwayGame {
     if (this.spectateActive) {
       this._updateSpectate(dt);
       this.city.update(dt);
+      this.city.updateInteriors(this.spectate.x, this.spectate.z);
       this.skyDome.position.set(this.spectate.x, 0, this.spectate.z);
       this.sunLight.position.set(this.spectate.x - 18, 26, this.spectate.z - 65);
       this.sunLight.target.position.set(this.spectate.x, 0, this.spectate.z);
@@ -843,10 +885,8 @@ export class HighwayGame {
       return;
     }
 
-    if (this.garageOpen) {
+    if (this.garageOpen || this.state === 'title') {
       this._updateGarageShowcase(dt);
-    } else if (this.state === 'title') {
-      this._updateTitlePreview(dt);
     } else if (this.state === 'playing') {
       this._updatePlaying(dt);
     } else if (this.state === 'busting') {
@@ -924,10 +964,10 @@ export class HighwayGame {
             x: sp.x,
             z: sp.z,
             yaw: sp.yaw,
-            cop1X: this.copLead.position.x,
-            cop1Z: this.copLead.position.z,
-            cop2X: this.copWing.position.x,
-            cop2Z: this.copWing.position.z
+            cop1X: null,
+            cop1Z: null,
+            cop2X: null,
+            cop2Z: null
           }
         });
       }
@@ -1504,23 +1544,23 @@ export class HighwayGame {
   }
 
   _updatePursuingCops(dt) {
-    // Escalate Wanted Level as you survive further:
-    // 1★ Cops (0m+) -> 2★ Tank (300m+) -> 3★ Helicopter (650m+) -> 4★ FBI SUV (1000m+) -> 5★ SWAT Truck (1400m+)
+    // Gradual, earned Wanted Level escalation as you outrun the law:
+    // 1★ Cops (0m+) -> 2★ Tank (900m+) -> 3★ Helicopter (2000m+) -> 4★ FBI SUV (3400m+) -> 5★ SWAT Truck (5000m+)
     const prevWanted = this.wantedLevel;
     let nextWanted = 1;
-    if (this.distance >= 1400) nextWanted = 5;
-    else if (this.distance >= 1000) nextWanted = 4;
-    else if (this.distance >= 650) nextWanted = 3;
-    else if (this.distance >= 300) nextWanted = 2;
+    if (this.distance >= 5000) nextWanted = 5;
+    else if (this.distance >= 3400) nextWanted = 4;
+    else if (this.distance >= 2000) nextWanted = 3;
+    else if (this.distance >= 900) nextWanted = 2;
     this.wantedLevel = Math.max(prevWanted, nextWanted);
 
     const t = THREE.MathUtils.clamp(this.copDistance / 28, 0, 1);
-    // Row 1: BOTH Police Cruisers tight behind your rear bumper (5.0m..7.2m)
-    const copBack = 5.0 + t * 2.2;
+    // Row 1: BOTH Police Cruisers tight behind your rear bumper (4.6m..5.9m)
+    const copBack = 4.6 + t * 1.3;
     const pt = this._sampleTrailBack(copBack);
     const rx = Math.cos(pt.yaw);
     const rz = -Math.sin(pt.yaw);
-    const sway = Math.sin(this.sirenClock * 1.2) * 0.42;
+    const sway = Math.sin(this.sirenClock * 1.2) * 0.36;
 
     const leadTargetX = pt.x + rx * (-2.35 + sway);
     const leadTargetZ = pt.z + rz * (-2.35 + sway);
@@ -1541,107 +1581,113 @@ export class HighwayGame {
     this._spinWheels(this.copLead, this.speed, dt);
     this._spinWheels(this.copWing, this.speed, dt);
 
-    // Row 2: Military Main Battle Tank joins at Wanted Level 2 (300m+)!
+    // Row 2 Center (9.1m..10.4m back — 100% INSIDE the chase camera frame!): Military M1A2 Tank joins at 160m+!
     if (this.wantedLevel >= 2) {
-      const tankPt = this._sampleTrailBack(10.8 + t * 1.6);
+      const tankPt = this._sampleTrailBack(9.1 + t * 1.3);
       const tRx = Math.cos(tankPt.yaw);
       const tRz = -Math.sin(tankPt.yaw);
-      const tankSway = Math.sin(this.sirenClock * 0.7) * 0.45;
+      const tankSway = Math.sin(this.sirenClock * 0.7) * 0.35;
       const tx = tankPt.x + tRx * tankSway;
       const tz = tankPt.z + tRz * tankSway;
 
       if (!this.tankUnit.visible) {
-        const spawnPt = this._sampleTrailBack(28);
+        const spawnPt = this._sampleTrailBack(22);
         this.tankUnit.position.set(spawnPt.x, 0, spawnPt.z);
         this.tankUnit.rotation.set(0, spawnPt.yaw, 0);
         this.tankUnit.visible = true;
       }
 
-      this.tankUnit.position.x += (tx - this.tankUnit.position.x) * Math.min(1, dt * 3.6);
-      this.tankUnit.position.z += (tz - this.tankUnit.position.z) * Math.min(1, dt * 3.6);
-      this.tankUnit.rotation.y += shortestAngleDelta(this.tankUnit.rotation.y, tankPt.yaw) * Math.min(1, dt * 4.5);
+      this.tankUnit.position.x += (tx - this.tankUnit.position.x) * Math.min(1, dt * 4.2);
+      this.tankUnit.position.z += (tz - this.tankUnit.position.z) * Math.min(1, dt * 4.2);
+      this.tankUnit.rotation.y += shortestAngleDelta(this.tankUnit.rotation.y, tankPt.yaw) * Math.min(1, dt * 5.0);
 
       // Rotate the 120mm cannon turret to track your getaway car!
       const dxP = this.worldX - this.tankUnit.position.x;
       const dzP = this.worldZ - this.tankUnit.position.z;
       const desiredWorldYaw = Math.atan2(-dxP, -dzP);
       const relTurretYaw = shortestAngleDelta(this.tankUnit.rotation.y, desiredWorldYaw);
-      this.tankUnit.userData.turret.rotation.y += (relTurretYaw - this.tankUnit.userData.turret.rotation.y) * Math.min(1, dt * 4.0);
+      this.tankUnit.userData.turret.rotation.y += (relTurretYaw - this.tankUnit.userData.turret.rotation.y) * Math.min(1, dt * 4.2);
 
+      // Animate caterpillar track tread texture & road wheels!
+      if (this.tankUnit.userData.trackTex) {
+        this.tankUnit.userData.trackTex.offset.y -= this.speed * dt * 0.45;
+      }
       this._spinWheels(this.tankUnit, this.speed * 0.85, dt);
     }
 
-    // Overhead Air Support: Tactical Pursuit Helicopter swoops in at Wanted Level 3 (650m+)!
+    // Overhead Air Support (24m AHEAD, 11.8m HIGH, +/-5.5m sway — ALWAYS clearly visible in upper screen!): Helicopter joins at 340m+!
     if (this.wantedLevel >= 3) {
       const h = HEADINGS[this.headingIdx];
-      const sideSway = Math.sin(this.sirenClock * 0.42) * 12.5;
-      const heliTargetX = this.worldX + h.fx * 18 + h.rx * sideSway;
-      const heliTargetZ = this.worldZ + h.fz * 18 + h.rz * sideSway;
-      const heliTargetY = 14.5 + Math.sin(this.sirenClock * 0.9) * 1.4;
+      const sideSway = Math.sin(this.sirenClock * 0.55) * 5.6;
+      const heliTargetX = this.worldX + h.fx * 24 + h.rx * sideSway;
+      const heliTargetZ = this.worldZ + h.fz * 24 + h.rz * sideSway;
+      const heliTargetY = 11.8 + Math.sin(this.sirenClock * 1.05) * 1.1;
 
       if (!this.heliUnit.visible) {
-        this.heliUnit.position.set(heliTargetX - h.fx * 45, 34, heliTargetZ - h.fz * 45);
+        this.heliUnit.position.set(heliTargetX - h.fx * 34, 26, heliTargetZ - h.fz * 34);
         this.heliUnit.rotation.set(0, this.carYaw, 0);
         this.heliUnit.visible = true;
         this.heliSpot.visible = true;
       }
 
-      this.heliUnit.position.x += (heliTargetX - this.heliUnit.position.x) * Math.min(1, dt * 2.6);
-      this.heliUnit.position.y += (heliTargetY - this.heliUnit.position.y) * Math.min(1, dt * 2.2);
-      this.heliUnit.position.z += (heliTargetZ - this.heliUnit.position.z) * Math.min(1, dt * 2.6);
-      this.heliUnit.rotation.y += shortestAngleDelta(this.heliUnit.rotation.y, this.carYaw) * Math.min(1, dt * 3.2);
+      this.heliUnit.position.x += (heliTargetX - this.heliUnit.position.x) * Math.min(1, dt * 3.4);
+      this.heliUnit.position.y += (heliTargetY - this.heliUnit.position.y) * Math.min(1, dt * 2.8);
+      this.heliUnit.position.z += (heliTargetZ - this.heliUnit.position.z) * Math.min(1, dt * 3.4);
+      // Angle the chopper slightly sideways-ahead so its sleek fuselage, AIR-1 markings & searchlight show dramatically!
+      const heliYaw = this.carYaw + Math.cos(this.sirenClock * 0.55) * 0.35;
+      this.heliUnit.rotation.y += shortestAngleDelta(this.heliUnit.rotation.y, heliYaw) * Math.min(1, dt * 3.6);
       this.heliUnit.rotation.x = -0.14;
-      this.heliUnit.rotation.z = -Math.cos(this.sirenClock * 0.42) * 0.16;
+      this.heliUnit.rotation.z = -Math.cos(this.sirenClock * 0.55) * 0.18;
 
-      this.heliUnit.userData.mainRotor.rotation.y += dt * 34;
-      this.heliUnit.userData.tailRotor.rotation.x += dt * 48;
+      this.heliUnit.userData.mainRotor.rotation.y += dt * 36;
+      this.heliUnit.userData.tailRotor.rotation.x += dt * 52;
 
-      // Aim aerial searchlight cone & glowing ground spotlight disc directly onto your getaway car!
-      const spotX = this.worldX + Math.sin(this.sirenClock * 1.9) * 1.3;
-      const spotZ = this.worldZ + Math.cos(this.sirenClock * 1.5) * 1.3;
+      // Aim volumetric Nightsun searchlight cone & bright ground spotlight disc directly onto your car!
+      const spotX = this.worldX + Math.sin(this.sirenClock * 1.8) * 1.0;
+      const spotZ = this.worldZ + Math.cos(this.sirenClock * 1.4) * 1.0;
       this.heliSpot.position.set(spotX, 0.045, spotZ);
-      this.heliUnit.userData.searchHub.lookAt(spotX, 0.2, spotZ);
+      this.heliUnit.userData.searchHub.lookAt(spotX, 0.25, spotZ);
     }
 
-    // Row 2 Left Flank: FBI Tactical Matte-Black Armored SUV joins at Wanted Level 4 (1000m+)!
+    // Row 2 Left Flank (8.6m..9.8m back — 100% VISIBLE beside Tank & Police!): FBI Tactical SUV joins at 540m+!
     if (this.wantedLevel >= 4) {
-      const fbiPt = this._sampleTrailBack(10.5 + t * 1.5);
+      const fbiPt = this._sampleTrailBack(8.6 + t * 1.2);
       const fRx = Math.cos(fbiPt.yaw);
       const fRz = -Math.sin(fbiPt.yaw);
-      const fx = fbiPt.x + fRx * (-4.15 + Math.sin(this.sirenClock * 1.5) * 0.25);
-      const fz = fbiPt.z + fRz * (-4.15 + Math.sin(this.sirenClock * 1.5) * 0.25);
+      const fx = fbiPt.x + fRx * (-4.25 + Math.sin(this.sirenClock * 1.5) * 0.22);
+      const fz = fbiPt.z + fRz * (-4.25 + Math.sin(this.sirenClock * 1.5) * 0.22);
 
       if (!this.fbiUnit.visible) {
-        const spawnPt = this._sampleTrailBack(32);
+        const spawnPt = this._sampleTrailBack(24);
         this.fbiUnit.position.set(spawnPt.x, 0, spawnPt.z);
         this.fbiUnit.rotation.set(0, spawnPt.yaw, 0);
         this.fbiUnit.visible = true;
       }
 
-      this.fbiUnit.position.x += (fx - this.fbiUnit.position.x) * Math.min(1, dt * 5.2);
-      this.fbiUnit.position.z += (fz - this.fbiUnit.position.z) * Math.min(1, dt * 5.2);
+      this.fbiUnit.position.x += (fx - this.fbiUnit.position.x) * Math.min(1, dt * 5.4);
+      this.fbiUnit.position.z += (fz - this.fbiUnit.position.z) * Math.min(1, dt * 5.4);
       this.fbiUnit.rotation.y += shortestAngleDelta(this.fbiUnit.rotation.y, fbiPt.yaw) * rotRate;
       this._spinWheels(this.fbiUnit, this.speed, dt);
     }
 
-    // Row 2 Right Flank: Armored SWAT BearCat Truck joins at Wanted Level 5 MAX HEAT (1400m+)!
+    // Row 2 Right Flank (8.9m..10.1m back — 100% VISIBLE beside Tank & Police!): SWAT BearCat joins at 760m+!
     if (this.wantedLevel >= 5) {
-      const swatPt = this._sampleTrailBack(11.1 + t * 1.6);
+      const swatPt = this._sampleTrailBack(8.9 + t * 1.2);
       const sRx = Math.cos(swatPt.yaw);
       const sRz = -Math.sin(swatPt.yaw);
-      const sx = swatPt.x + sRx * (4.15 - Math.sin(this.sirenClock * 1.3) * 0.25);
-      const sz = swatPt.z + sRz * (4.15 - Math.sin(this.sirenClock * 1.3) * 0.25);
+      const sx = swatPt.x + sRx * (4.25 - Math.sin(this.sirenClock * 1.3) * 0.22);
+      const sz = swatPt.z + sRz * (4.25 - Math.sin(this.sirenClock * 1.3) * 0.22);
 
       if (!this.swatUnit.visible) {
-        const spawnPt = this._sampleTrailBack(36);
+        const spawnPt = this._sampleTrailBack(26);
         this.swatUnit.position.set(spawnPt.x, 0, spawnPt.z);
         this.swatUnit.rotation.set(0, spawnPt.yaw, 0);
         this.swatUnit.visible = true;
       }
 
-      this.swatUnit.position.x += (sx - this.swatUnit.position.x) * Math.min(1, dt * 4.4);
-      this.swatUnit.position.z += (sz - this.swatUnit.position.z) * Math.min(1, dt * 4.4);
-      this.swatUnit.rotation.y += shortestAngleDelta(this.swatUnit.rotation.y, swatPt.yaw) * Math.min(1, dt * 5.5);
+      this.swatUnit.position.x += (sx - this.swatUnit.position.x) * Math.min(1, dt * 4.8);
+      this.swatUnit.position.z += (sz - this.swatUnit.position.z) * Math.min(1, dt * 4.8);
+      this.swatUnit.rotation.y += shortestAngleDelta(this.swatUnit.rotation.y, swatPt.yaw) * Math.min(1, dt * 5.8);
       this._spinWheels(this.swatUnit, this.speed, dt);
     }
 
@@ -1873,11 +1919,13 @@ export class HighwayGame {
       }
     }
 
-    const copCloseness = this.state === 'playing'
-      ? THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1)
-      : this.state === 'busting' || this.state === 'gameover'
-        ? 1
-        : 0.25;
+    const copCloseness = this.spectateActive
+      ? 0
+      : this.state === 'playing'
+        ? THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1)
+        : this.state === 'busting' || this.state === 'gameover'
+          ? 1
+          : 0.25;
 
     if (this.callbacks.onSirenFlash) {
       this.callbacks.onSirenFlash(flash, copCloseness);
@@ -1896,22 +1944,15 @@ export class HighwayGame {
     const sx = (Math.random() - 0.5) * this.shakeIntensity;
     const sy = (Math.random() - 0.5) * this.shakeIntensity;
 
-    const targetFov = this.nitroActive ? 74 : 64;
+    const targetFov = this.nitroActive ? 75 : 66;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
-    if (this.garageOpen) {
-      // Smooth 360-degree rolling showroom orbit around the car as it circles the Central Water Fountain!
+    if (this.garageOpen || this.state === 'title') {
+      // Smooth 360-degree rolling showroom orbit around the car as it circles the Central Water Fountain avenues!
       const a = this.carYaw + this.sirenClock * 0.42;
       this.camera.position.set(this.worldX + Math.sin(a) * 6.6, 2.25, this.worldZ + Math.cos(a) * 6.6);
       this.camera.lookAt(this.worldX, 0.85, this.worldZ);
-      return;
-    }
-
-    if (this.state === 'title') {
-      const sway = Math.sin(this.sirenClock * 0.3) * 0.24;
-      this.camera.position.set(this.worldX * 0.4 + Math.sin(sway) * 4.2, 4.4, this.worldZ + 14.8);
-      this.camera.lookAt(this.worldX * 0.5, 1.0, this.worldZ - 14);
       return;
     }
 
@@ -1931,19 +1972,20 @@ export class HighwayGame {
 
     const fx = -Math.sin(this.cameraYaw);
     const fz = -Math.cos(this.cameraYaw);
-    const baseDist = this.nitroActive ? 15.8 : 15.2;
+    // Wide cinematic pursuit framing so BOTH rows behind you (Police + Tank + FBI + SWAT) AND the Helicopter ahead stay 100% visible!
+    const baseDist = this.nitroActive ? 18.6 : 17.8;
 
     const desiredX = this.worldX - fx * baseDist + sx;
     const desiredZ = this.worldZ - fz * baseDist;
 
     this.camera.position.x += (desiredX - this.camera.position.x) * Math.min(1, dt * 11);
-    this.camera.position.y += (4.55 - this.camera.position.y) * Math.min(1, dt * 6) + sy;
+    this.camera.position.y += (5.45 - this.camera.position.y) * Math.min(1, dt * 6) + sy;
     this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 11);
 
     this.camera.lookAt(
-      this.worldX + fx * 14,
-      1.1,
-      this.worldZ + fz * 14
+      this.worldX + fx * 9.5,
+      1.35,
+      this.worldZ + fz * 9.5
     );
   }
 

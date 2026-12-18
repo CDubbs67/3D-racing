@@ -9,10 +9,14 @@ import {
   createFoliageTexture,
   createGlowTexture,
   createHazardTexture,
+  createHeliFuselageTexture,
   createLicensePlateTexture,
   createLowClearanceSignTexture,
   createPoliceBodyLiveryTexture,
   createSignTexture,
+  createSwatArmorTexture,
+  createTankArmorPBRMaps,
+  createTankTrackTexture,
   createTurnChevronTexture
 } from './textures.js';
 
@@ -27,9 +31,15 @@ function getSharedAssets() {
   shared.policeLiveryTex = createPoliceBodyLiveryTexture();
   shared.plateTex = createLicensePlateTexture('OUTLAW');
   shared.copPlateTex = createLicensePlateTexture('911-PD');
+  shared.fbiPlateTex = createLicensePlateTexture('US-GOV');
   shared.fbiDecalTex = createAgencyDecalTexture('FBI', 'FEDERAL PURSUIT UNIT', '#0c0f16', '#ffd24d', '#d9a520');
   shared.swatDecalTex = createAgencyDecalTexture('SWAT', 'SPECIAL WEAPONS & TACTICS', '#10182b', '#ffffff', '#2288ff');
   shared.armyDecalTex = createAgencyDecalTexture('★ U.S. ARMY', 'ARMORED DIVISION 07', '#3a4530', '#e8e4c8', '#b8b088');
+  shared.airDecalTex = createAgencyDecalTexture('AIR-1', 'METRO POLICE AVIATION', '#141c2b', '#ffffff', '#e8b638');
+  shared.tankArmorMaps = createTankArmorPBRMaps();
+  shared.tankTrackTex = createTankTrackTexture();
+  shared.swatArmorTex = createSwatArmorTexture();
+  shared.heliSkinTex = createHeliFuselageTexture();
   shared.lowSignTex = createLowClearanceSignTexture();
   shared.clusterTex = createDashboardClusterTexture();
   shared.shadowTex = createContactShadowTexture();
@@ -451,9 +461,9 @@ function createWheelArchLip(radius, tube, mat) {
 }
 
 /**
- * Hyper-Realistic Player Getaway Car (customizable paint, rims, body silhouette, spoiler & nitro flames!)
+ * Hyper-Realistic Player Getaway Car (customizable paint, rims, body silhouette, spoiler, nitro flames & optional custom license plate!)
  */
-export function createPlayerCar(carSpec = null) {
+export function createPlayerCar(carSpec = null, plateText = null) {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
@@ -612,9 +622,10 @@ export function createPlayerCar(carSpec = null) {
   plateFrame.position.set(0, 0.53, halfL + 0.015);
   root.add(plateFrame);
 
+  const plateTex = plateText ? createLicensePlateTexture(plateText) : s.plateTex;
   const plate = new THREE.Mesh(
     new THREE.PlaneGeometry(0.45, 0.21),
-    new THREE.MeshStandardMaterial({ map: s.plateTex, roughness: 0.35, emissive: 0x262c38 })
+    new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.35, emissive: 0x262c38 })
   );
   plate.position.set(0, 0.53, halfL + 0.038);
   root.add(plate);
@@ -2029,278 +2040,465 @@ export function createCoinMesh() {
 }
 
 /**
- * Hyper-Realistic Main Battle Tank (Wanted Level 2+):
- * Sloped composite armor hull, dual caterpillar tracks with 12 spinning road wheels,
- * rotating sloped wedge turret with 120mm rifled cannon, thermal optics & tactical amber lights!
+ * Hyper-Realistic M1A2 Abrams Main Battle Tank (Wanted Level 2+):
+ * Sculpted sloped composite armor hull (ExtrudeGeometry silhouette), riveted PBR armor + bump map,
+ * articulated textured caterpillar treads + 7 dual-rimmed road wheels per side, bolted ERA armor tiles,
+ * twin 4-tube smoke grenade launchers, roof .50-cal M2 commander MG, thermal CITV optics & 120mm cannon!
  */
 export function createTankUnit() {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
-  const armorMat = new THREE.MeshStandardMaterial({ color: 0x444e39, roughness: 0.72, metalness: 0.32 });
-  const darkArmorMat = new THREE.MeshStandardMaterial({ color: 0x2c3326, roughness: 0.78, metalness: 0.36 });
-  const trackMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.92, metalness: 0.25 });
-  const armyPlateMat = new THREE.MeshStandardMaterial({ map: s.armyDecalTex, roughness: 0.6 });
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xffd888, emissiveIntensity: 4.5 });
-  const opticsMat = new THREE.MeshStandardMaterial({ color: 0xff2233, emissive: 0xff1e33, emissiveIntensity: 3.5 });
+  const armorMat = new THREE.MeshStandardMaterial({
+    map: s.tankArmorMaps.map,
+    bumpMap: s.tankArmorMaps.bumpMap,
+    bumpScale: 0.06,
+    roughness: 0.72,
+    metalness: 0.34
+  });
+  const darkArmorMat = new THREE.MeshStandardMaterial({
+    color: 0x2c3426,
+    bumpMap: s.tankArmorMaps.bumpMap,
+    bumpScale: 0.04,
+    roughness: 0.76,
+    metalness: 0.42
+  });
+  const trackTex = s.tankTrackTex.clone();
+  trackTex.needsUpdate = true;
+  const trackMat = new THREE.MeshStandardMaterial({
+    map: trackTex,
+    roughness: 0.90,
+    metalness: 0.28
+  });
+  const armyPlateMat = new THREE.MeshStandardMaterial({ map: s.armyDecalTex, roughness: 0.55 });
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xffd888, emissiveIntensity: 5.0 });
+  const opticsMat = new THREE.MeshStandardMaterial({ color: 0x22ffaa, emissive: 0x10e088, emissiveIntensity: 3.5 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff1e2d, emissive: 0xff1022, emissiveIntensity: 3.2 });
 
-  root.add(createContactShadow(4.1, 6.6, 0.92));
+  root.add(createContactShadow(4.2, 6.9, 0.92));
 
-  // Twin armored caterpillar tracks & 6 road wheels per side
-  const wheels = [];
-  for (const side of [-1, 1]) {
-    const tx = side * 1.38;
-    const trackHull = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.88, 5.45), trackMat);
-    trackHull.position.set(tx, 0.48, 0);
-    trackHull.castShadow = true;
-    root.add(trackHull);
+  // --- 1. SCULPTED SLOPED COMPOSITE ARMOR HULL (True stealth-angled Abrams side profile!) ---
+  const hullShape = new THREE.Shape();
+  hullShape.moveTo(-2.85, 0.72); // Lower front belly beak
+  hullShape.lineTo(-3.12, 0.98); // Sharp prow nose
+  hullShape.lineTo(-1.85, 1.38); // Long sloped upper glacis plate
+  hullShape.lineTo(2.45, 1.40);  // Flat armored engine deck
+  hullShape.lineTo(2.92, 1.16);  // Angled rear exhaust grill
+  hullShape.lineTo(2.75, 0.54);  // Rear hull lower bevel
+  hullShape.lineTo(-2.42, 0.50); // Belly pan
+  hullShape.closePath();
 
-    // Front & rear angled track drive sprockets
-    for (const tz of [-2.68, 2.68]) {
-      const sprocket = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.68, 12), darkArmorMat);
-      sprocket.rotation.z = Math.PI / 2;
-      sprocket.position.set(tx, 0.56, tz);
-      root.add(sprocket);
-      wheels.push(sprocket);
-    }
-
-    // 6 heavy armored road wheels visible along lower skirt
-    for (let i = 0; i < 6; i++) {
-      const wz = -2.0 + i * 0.80;
-      const rw = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.70, 12), darkArmorMat);
-      rw.rotation.z = Math.PI / 2;
-      rw.position.set(tx, 0.34, wz);
-      root.add(rw);
-      wheels.push(rw);
-    }
-
-    // Heavy ballistic side armor skirt panels
-    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 5.35), armorMat);
-    skirt.position.set(side * 1.72, 0.76, 0);
-    skirt.castShadow = true;
-    root.add(skirt);
-
-    // Army insignia plate cleanly flush on each side skirt
-    const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 0.46), armyPlateMat);
-    decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    decal.position.set(side * 1.80, 0.78, 0);
-    root.add(decal);
-  }
-
-  // Main sloped composite armored hull
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.78, 5.3), armorMat);
-  hull.position.set(0, 0.92, 0.05);
+  const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
+    depth: 2.32,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2
+  });
+  // ExtrudeGeometry builds in XY (x = front-to-back, y = up) and extrudes along +Z; rotate so -X -> -Z (front)
+  hullGeo.translate(0, 0, -1.16);
+  hullGeo.rotateY(-Math.PI / 2);
+  const hull = new THREE.Mesh(hullGeo, armorMat);
   hull.castShadow = true;
   hull.receiveShadow = true;
   root.add(hull);
 
-  // Sloped front glacis armor plate
-  const glacis = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.52, 1.35), armorMat);
-  glacis.position.set(0, 0.88, -2.55);
-  glacis.rotation.x = 0.48;
-  glacis.castShadow = true;
-  root.add(glacis);
-
-  // Rear armored engine exhaust louver deck
-  const engineDeck = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.14, 1.55), darkArmorMat);
-  engineDeck.position.set(0, 1.35, 1.78);
-  root.add(engineDeck);
-
-  // Flush armored front headlights
-  for (const hx of [-0.95, 0.95]) {
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.22), darkArmorMat);
-    housing.position.set(hx, 1.15, -2.55);
-    root.add(housing);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.11, 0.04), hlMat);
-    bulb.position.set(hx, 1.15, -2.66);
-    root.add(bulb);
+  // Rear turbine exhaust louver grilles & armored red blackout taillights
+  const louver = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.42, 0.16), s.darkMetalMat);
+  louver.position.set(0, 0.94, 2.84);
+  root.add(louver);
+  for (const tx of [-1.05, 1.05]) {
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), tailMat);
+    tl.position.set(tx, 1.18, 2.86);
+    root.add(tl);
+    // Heavy steel front towing shackles on glacis prow
+    const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.032, 6, 12), s.steelMat);
+    shackle.position.set(tx * 0.85, 0.86, -3.12);
+    root.add(shackle);
   }
 
-  // --- ROTATING HEAVY WEDGE TURRET & 120MM RIFLED CANNON ---
+  // Twin armored track assemblies, articulated treads, 7 road wheels & bolted ERA side skirts
+  const wheels = [];
+  for (const side of [-1, 1]) {
+    const tx = side * 1.44;
+
+    // Articulated rubber/steel continuous track belt shape
+    const beltShape = new THREE.Shape();
+    beltShape.moveTo(-2.72, 0.68);
+    beltShape.lineTo(-2.22, 0.06);
+    beltShape.lineTo(2.26, 0.06);
+    beltShape.lineTo(2.74, 0.66);
+    beltShape.lineTo(2.42, 1.02);
+    beltShape.lineTo(-2.42, 1.02);
+    beltShape.closePath();
+    const beltGeo = new THREE.ExtrudeGeometry(beltShape, { depth: 0.66, bevelEnabled: false });
+    beltGeo.translate(0, 0, -0.33);
+    beltGeo.rotateY(-Math.PI / 2);
+    const trackBelt = new THREE.Mesh(beltGeo, trackMat);
+    trackBelt.position.x = tx;
+    trackBelt.castShadow = true;
+    root.add(trackBelt);
+
+    // Front idler & rear toothed drive sprockets
+    for (const tz of [-2.48, 2.48]) {
+      const sprocket = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.70, 14), darkArmorMat);
+      sprocket.rotation.z = Math.PI / 2;
+      sprocket.position.set(tx, 0.64, tz);
+      root.add(sprocket);
+      wheels.push(sprocket);
+    }
+
+    // 7 dual-rimmed armored road wheels visible beneath ballistic skirts
+    for (let i = 0; i < 7; i++) {
+      const wz = -2.02 + i * 0.67;
+      const rw = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.72, 14), darkArmorMat);
+      rw.rotation.z = Math.PI / 2;
+      rw.position.set(tx, 0.34, wz);
+      root.add(rw);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.75, 10), armorMat);
+      hub.rotation.z = Math.PI / 2;
+      hub.position.set(tx, 0.34, wz);
+      root.add(hub);
+      wheels.push(rw);
+    }
+
+    // Heavy ballistic side armor skirt + 6 bolted ERA Reactive Armor brick tiles!
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.60, 5.55), armorMat);
+    skirt.position.set(side * 1.79, 0.86, 0);
+    skirt.castShadow = true;
+    root.add(skirt);
+
+    for (let b = 0; b < 6; b++) {
+      const era = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.44, 0.72), darkArmorMat);
+      era.position.set(side * 1.88, 0.86, -2.05 + b * 0.82);
+      root.add(era);
+    }
+
+    // Front mudguard fender & armored brush-guarded headlight
+    const fender = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.10, 0.95), armorMat);
+    fender.position.set(tx, 1.12, -2.62);
+    fender.rotation.x = 0.22;
+    root.add(fender);
+
+    const hlHousing = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.20, 0.22), darkArmorMat);
+    hlHousing.position.set(side * 1.24, 1.24, -2.68);
+    root.add(hlHousing);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.04), hlMat);
+    bulb.position.set(side * 1.24, 1.24, -2.80);
+    root.add(bulb);
+
+    // Crisp U.S. Army side plate
+    const decal = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.42), armyPlateMat);
+    decal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    decal.position.set(side * 1.94, 0.88, 0.0);
+    root.add(decal);
+  }
+
+  // --- 2. SCULPTED ANGULAR WEDGE TURRET, SMOKE LAUNCHERS, M2 .50-CAL MG & 120MM CANNON ---
   const turret = new THREE.Group();
-  turret.position.set(0, 1.36, -0.15);
+  turret.position.set(0, 1.40, -0.18);
 
-  const turretCore = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.72, 2.75), armorMat);
-  turretCore.position.set(0, 0.36, 0.22);
-  turretCore.castShadow = true;
-  turret.add(turretCore);
+  // True faceted Abrams wedge turret planform (ExtrudeGeometry vertically!)
+  const tShape = new THREE.Shape();
+  tShape.moveTo(-0.78, -1.68); // Front mantlet face left
+  tShape.lineTo(0.78, -1.68);  // Front mantlet face right
+  tShape.lineTo(1.36, -0.62);  // Sloped right composite cheek
+  tShape.lineTo(1.24, 2.08);   // Right rear ammo bustle
+  tShape.lineTo(-1.24, 2.08);  // Left rear ammo bustle
+  tShape.lineTo(-1.36, -0.62); // Sloped left composite cheek
+  tShape.closePath();
 
-  // Angled composite front cheek armor
-  const cheekL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.68, 1.35), armorMat);
-  cheekL.position.set(-0.56, 0.35, -1.25);
-  cheekL.rotation.y = 0.32;
-  turret.add(cheekL);
-  const cheekR = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.68, 1.35), armorMat);
-  cheekR.position.set(0.56, 0.35, -1.25);
-  cheekR.rotation.y = -0.32;
-  turret.add(cheekR);
+  const tGeo = new THREE.ExtrudeGeometry(tShape, {
+    depth: 0.76,
+    bevelEnabled: true,
+    bevelThickness: 0.08,
+    bevelSize: 0.08,
+    bevelSegments: 2
+  });
+  tGeo.rotateX(Math.PI / 2);
+  tGeo.translate(0, 0.78, 0);
+  const turretBody = new THREE.Mesh(tGeo, armorMat);
+  turretBody.castShadow = true;
+  turret.add(turretBody);
 
-  // Turret rear bustle ammo rack & twin whip antennas
-  const bustle = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.44, 0.95), darkArmorMat);
-  bustle.position.set(0, 0.44, 1.95);
-  turret.add(bustle);
-  for (const ax of [-0.85, 0.85]) {
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 2.1, 6), s.darkMetalMat);
-    ant.position.set(ax, 1.65, 1.85);
-    ant.rotation.x = 0.14;
+  // Rear tubular steel turret stowage rack + twin whip antennas
+  const bustleRack = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.36, 0.65), darkArmorMat);
+  bustleRack.position.set(0, 0.56, 2.38);
+  turret.add(bustleRack);
+  for (const ax of [-0.98, 0.98]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.024, 2.25, 6), s.darkMetalMat);
+    ant.position.set(ax, 1.85, 1.85);
+    ant.rotation.x = 0.16;
     turret.add(ant);
   }
 
-  // Commander cupola hatch & glowing thermal targeting optics
-  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.22, 12), darkArmorMat);
-  cupola.position.set(0.54, 0.82, 0.35);
-  turret.add(cupola);
-  const opticBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.34), darkArmorMat);
-  opticBox.position.set(-0.62, 0.82, -0.58);
-  turret.add(opticBox);
-  const opticLens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.04), opticsMat);
-  opticLens.position.set(-0.62, 0.82, -0.76);
-  turret.add(opticLens);
+  // Twin 4-tube armored smoke grenade dischargers angled on both turret cheeks!
+  for (const side of [-1, 1]) {
+    const pod = new THREE.Group();
+    pod.position.set(side * 1.32, 0.52, -0.82);
+    pod.rotation.set(-0.42, side * -0.45, 0);
+    for (let g = 0; g < 4; g++) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.34, 8), darkArmorMat);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set((g - 1.5) * 0.095, 0, 0);
+      pod.add(tube);
+    }
+    turret.add(pod);
+  }
 
-  // Heavy 120mm cannon mantlet + rifled barrel + bore evacuator
-  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.42, 0.65), darkArmorMat);
-  mantlet.position.set(0, 0.38, -1.62);
+  // Commander armored cupola hatch + roof-mounted .50-cal M2 heavy machine gun!
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.24, 14), darkArmorMat);
+  cupola.position.set(0.56, 0.94, 0.28);
+  turret.add(cupola);
+  const mgReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.52), s.darkMetalMat);
+  mgReceiver.position.set(0.56, 1.24, 0.08);
+  turret.add(mgReceiver);
+  const mgBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.95, 8), s.darkMetalMat);
+  mgBarrel.rotation.x = Math.PI / 2;
+  mgBarrel.position.set(0.56, 1.26, -0.62);
+  turret.add(mgBarrel);
+
+  // Gunner CITV emerald thermal targeting optics turret
+  const citv = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.32, 12), darkArmorMat);
+  citv.position.set(-0.58, 0.98, -0.48);
+  turret.add(citv);
+  const citvGlass = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.04), opticsMat);
+  citvGlass.position.set(-0.58, 1.00, -0.70);
+  turret.add(citvGlass);
+
+  // Armored cannon mantlet + tapered 120mm smoothbore barrel + thermal sleeve + bore evacuator!
+  const mantlet = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.62), darkArmorMat);
+  mantlet.position.set(0, 0.42, -1.78);
   turret.add(mantlet);
 
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 4.35, 14), darkArmorMat);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.40, -3.75);
-  barrel.castShadow = true;
-  turret.add(barrel);
+  const barrelRear = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 1.85, 16), armorMat);
+  barrelRear.rotation.x = Math.PI / 2;
+  barrelRear.position.set(0, 0.44, -2.85);
+  barrelRear.castShadow = true;
+  turret.add(barrelRear);
 
-  const boreEvac = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.72, 14), armorMat);
+  const boreEvac = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.78, 16), darkArmorMat);
   boreEvac.rotation.x = Math.PI / 2;
-  boreEvac.position.set(0, 0.40, -3.35);
+  boreEvac.position.set(0, 0.44, -3.72);
   turret.add(boreEvac);
+
+  const barrelFront = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.098, 2.35, 16), darkArmorMat);
+  barrelFront.rotation.x = Math.PI / 2;
+  barrelFront.position.set(0, 0.44, -5.05);
+  barrelFront.castShadow = true;
+  turret.add(barrelFront);
+
+  const muzzleRef = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.092, 0.18, 14), s.steelMat);
+  muzzleRef.rotation.x = Math.PI / 2;
+  muzzleRef.position.set(0, 0.44, -6.22);
+  turret.add(muzzleRef);
 
   root.add(turret);
 
-  root.userData = { wheels, turret };
+  root.userData = { wheels, turret, trackTex };
   return root;
 }
 
 /**
- * Hyper-Realistic Police / Tactical Pursuit Helicopter (Wanted Level 3+):
- * Sleek curved fuselage, tinted cockpit canopy, spinning 4-blade main rotor + tail rotor,
- * flashing red/blue belly strobes, and an overhead sweeping volumetric searchlight!
+ * Hyper-Realistic Tactical Police Aviation Helicopter (Bell 429 / Black Hawk hybrid — Wanted Level 3+):
+ * Lofted sculpted fuselage with riveted brushed aircraft aluminum skin, recessed multi-pane cockpit glass,
+ * twin jet turbine exhausts, chin FLIR thermal gimbal + Nightsun volumetric searchlight,
+ * articulated swashplate 4-blade main rotor + shrouded Fenestron tail rotor & aviation strobes!
  */
 export function createHelicopterUnit() {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0x161d2b,
-    roughness: 0.24,
-    metalness: 0.62,
-    clearcoat: 0.9
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    map: s.heliSkinTex,
+    roughness: 0.26,
+    metalness: 0.68,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12
   });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xeaf0f8, roughness: 0.32, metalness: 0.2 });
+  const darkAirMat = new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.42, metalness: 0.65 });
+  const airPlateMat = new THREE.MeshStandardMaterial({ map: s.airDecalTex, roughness: 0.35 });
 
-  // Sculpted aerodynamic fuselage + nose bubble cockpit
-  const fuselage = new THREE.Mesh(new THREE.SphereGeometry(1.55, 22, 16), bodyMat);
-  fuselage.scale.set(0.92, 0.88, 2.35);
-  root.add(fuselage);
+  // --- 1. LOFTED SCULPTED AIRCRAFT FUSELAGE (True streamlined nose -> cabin -> tapered tail!) ---
+  const heliLen = 6.8;
+  const heliProfile = (u) => {
+    const nose = smoothstep(0.0, 0.24, u);
+    const rearTaper = 1.0 - 0.62 * smoothstep(0.62, 1.0, u);
+    const halfW = (0.36 + 1.02 * nose) * rearTaper;
+    const bottomY = -1.05 + 0.55 * (1 - nose) + 0.82 * smoothstep(0.62, 1.0, u);
+    const topY = 0.22 + 0.96 * smoothstep(0.06, 0.34, u) - 0.38 * smoothstep(0.68, 1.0, u);
+    return { bottomY, topY, halfW, crown: 0.14, tumble: 0.18, doorSculpt: 0 };
+  };
+  const fuselageMesh = new THREE.Mesh(
+    createLoftedCarBodyGeometry({ length: heliLen, uSegs: 36, vSegs: 28, profileFn: heliProfile }),
+    skinMat
+  );
+  fuselageMesh.castShadow = true;
+  root.add(fuselageMesh);
 
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.22, 3.6), trimMat);
-  stripe.position.set(0, -0.15, 0.1);
-  root.add(stripe);
+  // Wrap-around recessed tinted armored cockpit windshield & side cabin windows
+  const cockpitGlass = new THREE.Mesh(
+    createCurvedCanopyGeometries({
+      zStart: -2.92,
+      zEnd: -0.35,
+      baseYFn: (u) => -0.18 + 0.14 * u,
+      peakYFn: (u) => 0.32 + 0.86 * smoothstep(0.0, 0.68, u),
+      halfWFn: (u) => 0.74 + 0.56 * smoothstep(0.0, 0.55, u),
+      roofUStart: 0.72,
+      roofUEnd: 0.98
+    }).glassGeo,
+    s.glassMat
+  );
+  root.add(cockpitGlass);
 
-  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(1.38, 18, 14), s.glassMat);
-  cockpit.scale.set(0.92, 0.78, 1.38);
-  cockpit.position.set(0, 0.18, -1.65);
-  root.add(cockpit);
-
-  // Twin rooftop turbine engine cowlings
-  const engineCowling = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.65, 2.85), bodyMat);
-  engineCowling.position.set(0, 1.32, 0.35);
-  root.add(engineCowling);
-
-  // Tapered tail boom, vertical fin & horizontal stabilizer
-  const tailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.48, 6.2, 12), bodyMat);
-  tailBoom.rotation.x = Math.PI / 2;
-  tailBoom.position.set(0, 0.38, 5.4);
-  root.add(tailBoom);
-
-  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 1.15), bodyMat);
-  tailFin.position.set(0, 1.05, 8.2);
-  tailFin.rotation.x = 0.28;
-  root.add(tailFin);
-
-  const horizStab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.10, 0.55), bodyMat);
-  horizStab.position.set(0, 0.42, 6.6);
-  root.add(horizStab);
-
-  // Landing skids + angled struts
+  // Side sliding tactical cabin windows + AIR-1 police aviation door plates + boarding step rails
   for (const side of [-1, 1]) {
-    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 4.4, 8), s.steelMat);
+    const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 1.65), s.glassMat);
+    sideWin.position.set(side * 1.32, 0.36, 0.45);
+    root.add(sideWin);
+
+    const airPlate = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.42), airPlateMat);
+    airPlate.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    airPlate.position.set(side * 1.35, -0.32, 0.55);
+    root.add(airPlate);
+
+    // Twin jet turbine engine cowling pods with metallic intakes & heat-shield exhaust nozzles!
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 2.55, 14), darkAirMat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(side * 0.52, 1.32, 0.55);
+    root.add(pod);
+    const intakeLip = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 8, 16), s.chromeMat);
+    intakeLip.position.set(side * 0.52, 1.32, -0.72);
+    root.add(intakeLip);
+    const exhaustNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.52, 12), s.steelMat);
+    exhaustNozzle.rotation.x = Math.PI / 2;
+    exhaustNozzle.position.set(side * 0.52, 1.32, 2.02);
+    root.add(exhaustNozzle);
+
+    // Heavy tubular landing skids + angled dampers + step bar
+    const skid = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 4.95, 10), s.steelMat);
     skid.rotation.x = Math.PI / 2;
-    skid.position.set(side * 1.45, -1.65, -0.2);
+    skid.position.set(side * 1.56, -1.78, -0.15);
     root.add(skid);
-    for (const sz of [-1.2, 1.1]) {
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.15, 6), s.steelMat);
-      strut.position.set(side * 1.18, -1.15, sz);
+    const skidTip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.68, 8), s.steelMat);
+    skidTip.position.set(side * 1.56, -1.62, -2.85);
+    skidTip.rotation.x = 1.05;
+    root.add(skidTip);
+    for (const sz of [-1.25, 1.05]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 1.25, 8), s.steelMat);
+      strut.position.set(side * 1.24, -1.24, sz);
       strut.rotation.z = side * 0.46;
       root.add(strut);
     }
   }
 
-  // Spinning 4-blade Main Rotor Hub
-  const mainRotor = new THREE.Group();
-  mainRotor.position.set(0, 2.02, 0.15);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.72, 10), s.steelMat);
-  mast.position.y = -0.22;
-  mainRotor.add(mast);
-  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1e222a, roughness: 0.45, metalness: 0.55 });
+  // Tapered tail boom, horizontal stabilizer with endplate winglets & swept vertical tail fin!
+  const tailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.56, 6.2, 14), skinMat);
+  tailBoom.rotation.x = Math.PI / 2;
+  tailBoom.position.set(0, 0.42, 5.85);
+  root.add(tailBoom);
+
+  const horizStab = new THREE.Mesh(new THREE.BoxGeometry(2.85, 0.10, 0.62), darkAirMat);
+  horizStab.position.set(0, 0.46, 7.15);
+  root.add(horizStab);
+  for (const wx of [-1.42, 1.42]) {
+    const winglet = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.56), skinMat);
+    winglet.position.set(wx, 0.52, 7.15);
+    root.add(winglet);
+  }
+
+  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.25, 1.38), skinMat);
+  tailFin.position.set(0, 1.18, 8.85);
+  tailFin.rotation.x = 0.28;
+  root.add(tailFin);
+
+  // Shrouded Fenestron-style tail rotor housing + spinning 4-blade tail rotor!
+  const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.14, 10, 20), darkAirMat);
+  shroud.rotation.y = Math.PI / 2;
+  shroud.position.set(0.02, 0.92, 8.85);
+  root.add(shroud);
+
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.08, 0.92, 8.85);
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.38, metalness: 0.65 });
   for (let i = 0; i < 4; i++) {
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 11.4), bladeMat);
-    blade.rotation.y = (i / 4) * Math.PI * 2;
-    mainRotor.add(blade);
+    const tb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.18, 0.14), bladeMat);
+    tb.rotation.x = (i / 4) * Math.PI * 2;
+    tailRotor.add(tb);
+  }
+  root.add(tailRotor);
+
+  // --- 2. ARTICULATED SWASHPLATE 4-BLADE MAIN ROTOR ---
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0, 2.18, 0.20);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.22, 0.78, 12), s.steelMat);
+  mast.position.y = -0.32;
+  mainRotor.add(mast);
+  const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.24, 14), darkAirMat);
+  mainRotor.add(hubCap);
+
+  const tipWarnMat = new THREE.MeshStandardMaterial({ color: 0xffcf38, emissive: 0x443200, roughness: 0.4 });
+  for (let i = 0; i < 4; i++) {
+    const bladeHolder = new THREE.Group();
+    bladeHolder.rotation.y = (i / 4) * Math.PI * 2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.042, 6.2), bladeMat);
+    blade.position.z = 3.25;
+    bladeHolder.add(blade);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.046, 0.55), tipWarnMat);
+    tip.position.z = 6.08;
+    bladeHolder.add(tip);
+    mainRotor.add(bladeHolder);
   }
   const blurDisc = new THREE.Mesh(
-    new THREE.RingGeometry(0.6, 5.7, 28),
-    new THREE.MeshBasicMaterial({ color: 0x8ea2bd, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.RingGeometry(0.8, 6.35, 32),
+    new THREE.MeshBasicMaterial({ color: 0x9bb2cf, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
   );
   blurDisc.rotation.x = -Math.PI / 2;
   mainRotor.add(blurDisc);
   root.add(mainRotor);
 
-  // Spinning Tail Rotor
-  const tailRotor = new THREE.Group();
-  tailRotor.position.set(0.22, 1.32, 8.35);
-  for (let i = 0; i < 2; i++) {
-    const tb = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.65, 0.16), bladeMat);
-    tb.rotation.x = i * (Math.PI / 2);
-    tailRotor.add(tb);
-  }
-  root.add(tailRotor);
+  // Chin FLIR thermal camera sphere + navigation lights & flashing aviation strobes
+  const flirBall = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), darkAirMat);
+  flirBall.position.set(-0.42, -1.02, -2.55);
+  root.add(flirBall);
+  const flirLens = new THREE.Mesh(
+    new THREE.CircleGeometry(0.14, 12),
+    new THREE.MeshStandardMaterial({ color: 0x142838, metalness: 0.95, roughness: 0.05 })
+  );
+  flirLens.position.set(-0.42, -1.04, -2.90);
+  flirLens.rotation.y = Math.PI;
+  root.add(flirLens);
 
-  // Flashing red/blue belly & tail navigation strobes
   const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6 });
   const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6 });
   const redGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.redGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  redGlow.scale.set(4.5, 4.5, 1);
-  redGlow.position.set(-1.35, -0.65, -0.4);
+  redGlow.scale.set(4.8, 4.8, 1);
+  redGlow.position.set(-1.42, -0.55, -0.3);
   root.add(redGlow);
   const blueGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.blueGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  blueGlow.scale.set(4.5, 4.5, 1);
-  blueGlow.position.set(1.35, -0.65, -0.4);
+  blueGlow.scale.set(4.8, 4.8, 1);
+  blueGlow.position.set(1.42, -0.55, -0.3);
   root.add(blueGlow);
 
-  // Belly gimbal searchlight & translucent volumetric aerial spotlight beam
+  // Nightsun gimbal searchlight & crisp volumetric spotlight beam
   const searchHub = new THREE.Group();
-  searchHub.position.set(0, -1.25, -1.9);
-  const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  searchHub.position.set(0.45, -1.05, -2.35);
+  const lampHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.45, 12), darkAirMat);
+  lampHousing.rotation.x = Math.PI / 2;
+  searchHub.add(lampHousing);
+  const lampOrb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  lampOrb.position.z = 0.22;
   searchHub.add(lampOrb);
 
-  const coneGeo = new THREE.ConeGeometry(4.8, 24, 18, 1, true);
-  coneGeo.translate(0, -12, 0);
-  coneGeo.rotateX(Math.PI / 2); // Align cone axis along +Z so lookAt aims the beam straight at the player car!
+  const coneGeo = new THREE.ConeGeometry(4.4, 28, 20, 1, true);
+  coneGeo.translate(0, -14, 0);
+  coneGeo.rotateX(Math.PI / 2);
   const searchCone = new THREE.Mesh(
     coneGeo,
     new THREE.MeshBasicMaterial({
-      color: 0xe4f4ff,
+      color: 0xe6f5ff,
       transparent: true,
-      opacity: 0.13,
+      opacity: 0.16,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false
@@ -2309,14 +2507,14 @@ export function createHelicopterUnit() {
   searchHub.add(searchCone);
   root.add(searchHub);
 
-  // Ground searchlight splash disc (added to scene directly by HighwayGame to glide cleanly on asphalt!)
+  // Bright ground searchlight disc tracking the getaway car on the asphalt
   const groundSpot = new THREE.Mesh(
     new THREE.PlaneGeometry(11.5, 11.5),
     new THREE.MeshBasicMaterial({
       map: s.whiteGlowTex,
-      color: 0xdff2ff,
+      color: 0xe0f4ff,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.38,
       blending: THREE.AdditiveBlending,
       depthWrite: false
     })
@@ -2339,55 +2537,74 @@ export function createHelicopterUnit() {
 }
 
 /**
- * Hyper-Realistic FBI Tactical Matte-Black Armored SUV (Wanted Level 4+):
- * Tall muscular lofted SUV body, bulletproof tinted glass, heavy front push-bar,
- * flush mirrors & headlights, crisp golden FBI badges, and hidden red/blue grille/visor strobes!
+ * Hyper-Realistic FBI Tactical Matte-Black Armored SUV (Suburban/Escalade Interceptor — Wanted Level 4+):
+ * Taut lofted armored SUV hull, flared wheel arches, slatted front grille, heavy tubular PIT push-bumper,
+ * flush recessed headlights & side mirrors, roof comm rails + federal antennas, US-GOV plate & hidden LED strobes!
  */
 export function createFbiSuvUnit() {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
   const matteBlackMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0d1016,
-    roughness: 0.42,
-    metalness: 0.48,
-    clearcoat: 0.35
+    color: 0x0b0e14,
+    roughness: 0.36,
+    metalness: 0.56,
+    clearcoat: 0.48,
+    clearcoatRoughness: 0.22
   });
-  const fbiPlateMat = new THREE.MeshStandardMaterial({ map: s.fbiDecalTex, roughness: 0.35, metalness: 0.35 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x1b202b, roughness: 0.45, metalness: 0.65 });
+  const fbiPlateMat = new THREE.MeshStandardMaterial({ map: s.fbiDecalTex, roughness: 0.32, metalness: 0.38 });
 
-  root.add(createContactShadow(3.1, 5.7, 0.90));
+  root.add(createContactShadow(3.2, 5.8, 0.90));
 
-  const suvLength = 5.05;
+  const suvLength = 5.08;
   const suvProfileFn = (u) => {
     const noseTaper = smoothstep(0.0, 0.09, u);
     const tailTaper = 1.0 - 0.04 * smoothstep(0.92, 1.0, u);
-    const archF = 0.045 * gaussian(u, 0.20, 0.08);
-    const archR = 0.05 * gaussian(u, 0.78, 0.09);
+    const archF = 0.05 * gaussian(u, 0.20, 0.08);
+    const archR = 0.055 * gaussian(u, 0.78, 0.09);
     const halfW = (0.94 + 0.11 * noseTaper + archF + archR) * tailTaper;
 
     const bottomY = 0.34;
     const hoodRise = 0.34 * smoothstep(0.0, 0.16, u);
     const topY = 0.78 + hoodRise;
-    return { bottomY, topY, halfW, crown: 0.025, tumble: 0.06, doorSculpt: 0.015 * gaussian(u, 0.5, 0.16) };
+    return { bottomY, topY, halfW, crown: 0.025, tumble: 0.06, doorSculpt: 0.018 * gaussian(u, 0.5, 0.16) };
   };
 
   const bodyMesh = new THREE.Mesh(
-    createLoftedCarBodyGeometry({ length: suvLength, uSegs: 44, vSegs: 32, profileFn: suvProfileFn }),
+    createLoftedCarBodyGeometry({ length: suvLength, uSegs: 46, vSegs: 34, profileFn: suvProfileFn }),
     matteBlackMat
   );
   bodyMesh.castShadow = true;
   bodyMesh.receiveShadow = true;
   root.add(bodyMesh);
 
-  // Full-length tall SUV greenhouse canopy & flat armored roof
+  // Sculpted fender wheel-arch flares & side running boards
+  for (const [fx, fz] of [
+    [-1.06, -1.52],
+    [1.06, -1.52],
+    [-1.07, 1.48],
+    [1.07, 1.48]
+  ]) {
+    const lip = createWheelArchLip(0.47, 0.048, trimMat);
+    lip.position.set(fx, 0.44, fz);
+    root.add(lip);
+  }
+  for (const side of [-1, 1]) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.07, 2.25), trimMat);
+    board.position.set(side * 1.06, 0.32, 0.0);
+    root.add(board);
+  }
+
+  // Tall armored SUV greenhouse canopy, flat roof, tactical roof rails & federal comm whip antennas
   const { glassGeo, roofGeo } = createCurvedCanopyGeometries({
     zStart: -1.05,
-    zEnd: 2.30,
+    zEnd: 2.34,
     baseYFn: () => 1.08,
     peakYFn: (u) => {
       const rise = smoothstep(0.0, 0.22, u);
       const fall = 1.0 - smoothstep(0.86, 1.0, u);
-      return 1.08 + 0.74 * rise * fall + 0.03 * Math.sin(u * Math.PI);
+      return 1.08 + 0.76 * rise * fall + 0.03 * Math.sin(u * Math.PI);
     },
     halfWFn: (u) => 0.93 * Math.pow(Math.sin(u * Math.PI), 0.22) + 0.05,
     roofUStart: 0.18,
@@ -2398,7 +2615,22 @@ export function createFbiSuvUnit() {
   roof.castShadow = true;
   root.add(roof);
 
-  // Flush side mirrors & flush LED headlights (ZERO floating!)
+  for (const rx of [-0.66, 0.66]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 2.25), s.darkMetalMat);
+    rail.position.set(rx, 1.88, 0.75);
+    root.add(rail);
+  }
+  for (const [ax, az, h] of [
+    [0, 1.45, 0.95],
+    [-0.38, 1.78, 0.72]
+  ]) {
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.018, h, 6), s.steelMat);
+    ant.position.set(ax, 1.85 + h * 0.5, az);
+    root.add(ant);
+  }
+
+  // Flush mirrors, recessed LED headlights with dark bezels & FBI door markings
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeaf4ff, emissiveIntensity: 5.2 });
   for (const side of [-1, 1]) {
     const mirror = createCurvedSideMirror(side, matteBlackMat);
     mirror.position.copy(sampleLoftedBodyPoint(suvLength, suvProfileFn, 0.36, side > 0 ? Math.PI * 0.68 : Math.PI * 1.32, 0.03));
@@ -2409,26 +2641,58 @@ export function createFbiSuvUnit() {
       sampleLoftedBodyPoint(suvLength, suvProfileFn, 0.052, side > 0 ? Math.PI * 0.68 : Math.PI * 1.32, 0.010),
       sampleLoftedBodyPoint(suvLength, suvProfileFn, 0.090, side > 0 ? Math.PI * 0.60 : Math.PI * 1.40, 0.010)
     ]);
-    root.add(new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 10, 0.044, 8, false), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f3ff, emissiveIntensity: 4.8 })));
+    const bezel = new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 10, 0.062, 8, false), s.darkMetalMat);
+    bezel.position.z += 0.016;
+    root.add(bezel);
+    root.add(new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 10, 0.042, 8, false), hlMat));
 
-    // Crisp gold-on-black FBI door emblem flush on both flanks
     const doorBadge = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 0.48), fbiPlateMat);
     doorBadge.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    doorBadge.position.set(side * 1.045, 0.82, 0.1);
+    doorBadge.position.set(side * 1.045, 0.84, 0.12);
     root.add(doorBadge);
   }
 
-  // Heavy FBI tactical bullbar + rear FBI badge & taillight bar
-  const bullbar = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.42, 0.16), s.darkMetalMat);
-  bullbar.position.set(0, 0.72, -2.56);
-  root.add(bullbar);
-  const rearBadge = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.36), fbiPlateMat);
-  rearBadge.position.set(0, 0.88, 2.54);
-  root.add(rearBadge);
+  // Blacked-out horizontal slatted SUV grille + heavy tubular steel PIT-maneuver push-bumper!
+  for (let g = 0; g < 4; g++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.045, 0.08), s.darkMetalMat);
+    slat.position.set(0, 0.66 + g * 0.09, -2.53);
+    root.add(slat);
+  }
+  for (const by of [0.58, 0.92]) {
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 1.56, 10), s.darkMetalMat);
+    bar.rotation.z = Math.PI / 2;
+    bar.position.set(0, by, -2.65);
+    root.add(bar);
+  }
+  for (const bx of [-0.48, 0.48]) {
+    const upright = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.66, 0.18), s.darkMetalMat);
+    upright.position.set(bx, 0.74, -2.62);
+    root.add(upright);
+  }
 
-  // Hidden flashing FBI red/blue visor & grille LED strobes
-  const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6 });
-  const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6 });
+  // Rear FBI emblem, US-GOV license plate, glowing red LED taillight blade & quad exhaust tips!
+  const rearBadge = new THREE.Mesh(new THREE.PlaneGeometry(1.12, 0.34), fbiPlateMat);
+  rearBadge.position.set(0, 0.96, 2.55);
+  root.add(rearBadge);
+  const fbiPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.21), new THREE.MeshStandardMaterial({ map: s.fbiPlateTex, roughness: 0.4 }));
+  fbiPlate.position.set(0, 0.64, 2.55);
+  root.add(fbiPlate);
+  const tailBar = new THREE.Mesh(
+    new THREE.BoxGeometry(1.76, 0.12, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0xff1932, emissive: 0xff162e, emissiveIntensity: 3.8 })
+  );
+  tailBar.position.set(0, 1.18, 2.52);
+  root.add(tailBar);
+  for (const ex of [-0.66, -0.52, 0.52, 0.66]) {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.20, 10), s.chromeMat);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.set(ex, 0.36, 2.52);
+    root.add(pipe);
+  }
+
+  // Hidden flashing FBI red/blue windshield visor & grille LED strobes
+  const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6.5 });
+  const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6.5 });
   const visorRed = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 0.10), redBeaconMat);
   visorRed.position.set(-0.34, 1.72, -0.58);
   root.add(visorRed);
@@ -2436,23 +2700,23 @@ export function createFbiSuvUnit() {
   visorBlue.position.set(0.34, 1.72, -0.58);
   root.add(visorBlue);
   const gRed = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.08), redBeaconMat);
-  gRed.position.set(-0.32, 0.84, -2.58);
+  gRed.position.set(-0.28, 0.88, -2.69);
   root.add(gRed);
   const gBlue = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.08), blueBeaconMat);
-  gBlue.position.set(0.32, 0.84, -2.58);
+  gBlue.position.set(0.28, 0.88, -2.69);
   root.add(gBlue);
 
   const redGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.redGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  redGlow.scale.set(3.4, 3.4, 1);
+  redGlow.scale.set(3.6, 3.6, 1);
   redGlow.position.set(-0.36, 1.82, -0.62);
   root.add(redGlow);
   const blueGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.blueGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  blueGlow.scale.set(3.4, 3.4, 1);
+  blueGlow.scale.set(3.6, 3.6, 1);
   blueGlow.position.set(0.36, 1.82, -0.62);
   root.add(blueGlow);
 
-  // Heavy blacked-out SUV tactical wheels
-  const darkRim = new THREE.MeshStandardMaterial({ color: 0x222732, roughness: 0.25, metalness: 0.85 });
+  // Heavy blacked-out tactical SUV alloy wheels
+  const darkRim = new THREE.MeshStandardMaterial({ color: 0x222732, roughness: 0.22, metalness: 0.88 });
   const wheels = [];
   for (const [wx, wz, isLeft] of [
     [-1.05, -1.52, true],
@@ -2471,84 +2735,158 @@ export function createFbiSuvUnit() {
 }
 
 /**
- * Hyper-Realistic Armored SWAT BearCat Tactical Truck (Wanted Level 5 MAX HEAT!):
- * Matte-navy angled ballistic steel armor, viewport slits, roof turret hatch, heavy ram bumper & strobes!
+ * Hyper-Realistic Lenco BearCat Armored SWAT Tactical Truck (Wanted Level 5 MAX HEAT!):
+ * Faceted ballistic-steel ExtrudeGeometry APC silhouette, riveted navy armor texture,
+ * framed bulletproof windshield + armored gunport slits, roof 360-degree gunner turret shield,
+ * steel running boards, wedge battering-ram bumper & heavy deep-tread armored tires!
  */
 export function createSwatTruckUnit() {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
-  const swatMat = new THREE.MeshStandardMaterial({ color: 0x131d33, roughness: 0.56, metalness: 0.42 });
-  const swatPlateMat = new THREE.MeshStandardMaterial({ map: s.swatDecalTex, roughness: 0.4 });
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f3ff, emissiveIntensity: 4.8 });
+  const swatMat = new THREE.MeshStandardMaterial({
+    map: s.swatArmorTex,
+    roughness: 0.56,
+    metalness: 0.46
+  });
+  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1a202b, roughness: 0.48, metalness: 0.72 });
+  const swatPlateMat = new THREE.MeshStandardMaterial({ map: s.swatDecalTex, roughness: 0.38 });
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xe6f3ff, emissiveIntensity: 5.2 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: 0xff1e30, emissive: 0xff1428, emissiveIntensity: 3.6 });
 
-  root.add(createContactShadow(3.4, 6.2, 0.92));
+  root.add(createContactShadow(3.5, 6.4, 0.92));
 
-  // Armored main troop carrier hull + sloped ballistic hood
-  const mainBody = new THREE.Mesh(new THREE.BoxGeometry(2.38, 1.72, 4.35), swatMat);
-  mainBody.position.set(0, 1.38, 0.52);
-  mainBody.castShadow = true;
-  mainBody.receiveShadow = true;
-  root.add(mainBody);
+  // Faceted Lenco BearCat armored side silhouette (sloped hood -> angled windshield -> flat roof!)
+  const apcShape = new THREE.Shape();
+  apcShape.moveTo(-2.98, 0.58); // Lower front skid nose
+  apcShape.lineTo(-3.04, 1.18); // Vertical front grille face
+  apcShape.lineTo(-1.72, 1.48); // Sloped armored engine hood
+  apcShape.lineTo(-1.26, 2.34); // Angled ballistic windshield pillar
+  apcShape.lineTo(2.74, 2.34);  // Flat armored troop roof
+  apcShape.lineTo(2.86, 0.58);  // Rear vertical troop doors
+  apcShape.closePath();
 
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.96, 1.55), swatMat);
-  hood.position.set(0, 0.98, -2.18);
-  hood.castShadow = true;
-  root.add(hood);
+  const apcGeo = new THREE.ExtrudeGeometry(apcShape, {
+    depth: 2.32,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2
+  });
+  apcGeo.translate(0, 0, -1.16);
+  apcGeo.rotateY(-Math.PI / 2);
+  const apcBody = new THREE.Mesh(apcGeo, swatMat);
+  apcBody.castShadow = true;
+  apcBody.receiveShadow = true;
+  root.add(apcBody);
 
-  // Armored ballistic windshield & side viewport slits
-  const windshield = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.52, 0.14), s.glassMat);
-  windshield.position.set(0, 1.78, -1.68);
-  windshield.rotation.x = -0.22;
+  // Armored recessed ballistic split windshield + steel divider mullion
+  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.62, 0.14), darkSteelMat);
+  winFrame.position.set(0, 1.92, -1.52);
+  winFrame.rotation.x = -0.49;
+  root.add(winFrame);
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.48, 0.16), s.glassMat);
+  windshield.position.set(0, 1.92, -1.53);
+  windshield.rotation.x = -0.49;
   root.add(windshield);
+  const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.52, 0.18), darkSteelMat);
+  mullion.position.set(0, 1.92, -1.54);
+  mullion.rotation.x = -0.49;
+  root.add(mullion);
 
-  // Heavy steel front ram bumper + flush headlights
-  const ram = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.44, 0.36), s.darkMetalMat);
-  ram.position.set(0, 0.64, -2.98);
+  // Heavy wedge battering-ram front bumper, tow hooks, slotted armored grille & brush-guarded headlights
+  const ram = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.48, 0.42), darkSteelMat);
+  ram.position.set(0, 0.72, -3.14);
   root.add(ram);
-  for (const hx of [-0.84, 0.84]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.06), hlMat);
-    hl.position.set(hx, 1.04, -2.97);
+  for (let g = 0; g < 4; g++) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.05, 0.08), darkSteelMat);
+    bar.position.set(0, 0.92 + g * 0.09, -3.09);
+    root.add(bar);
+  }
+  for (const hx of [-0.90, 0.90]) {
+    const hlBezel = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.08), darkSteelMat);
+    hlBezel.position.set(hx, 1.06, -3.08);
+    root.add(hlBezel);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.04), hlMat);
+    hl.position.set(hx, 1.06, -3.13);
     root.add(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.08), tailMat);
+    tl.position.set(hx, 1.12, 2.92);
+    root.add(tl);
   }
 
-  // Side SWAT lettering panels + armored roof hatch & tactical blue/red strobes
+  // Side ballistic viewport windows, gunports, steel running boards, grab rails & SWAT livery!
   for (const side of [-1, 1]) {
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.68), swatPlateMat);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.15, 0.68), swatPlateMat);
     plate.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    plate.position.set(side * 1.20, 1.35, 0.65);
+    plate.position.set(side * 1.23, 1.24, 0.72);
     root.add(plate);
-  }
-  const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.54, 0.24, 12), s.darkMetalMat);
-  hatch.position.set(0, 2.34, 0.45);
-  root.add(hatch);
 
-  const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6 });
-  const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6 });
-  const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.24), redBeaconMat);
-  barRed.position.set(-0.46, 2.32, -1.12);
+    // 3 recessed armored ballistic side windows + circular steel gunports underneath
+    for (const wz of [-0.65, 0.45, 1.55]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.62), s.glassMat);
+      sw.position.set(side * 1.21, 1.92, wz);
+      root.add(sw);
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 8), darkSteelMat);
+      port.rotation.z = Math.PI / 2;
+      port.position.set(side * 1.23, 1.62, wz);
+      root.add(port);
+    }
+
+    // Steel tactical troop running board + vertical grab handles
+    const step = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 2.65), darkSteelMat);
+    step.position.set(side * 1.32, 0.56, 0.25);
+    root.add(step);
+
+    // Flush armored side mirror
+    const mir = createCurvedSideMirror(side, darkSteelMat);
+    mir.position.set(side * 1.20, 1.65, -1.15);
+    root.add(mir);
+  }
+
+  // Rear SWAT door sign & roof armored 360-degree gunner hatch + ballistic shield!
+  const rearSwat = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.46), swatPlateMat);
+  rearSwat.position.set(0, 1.75, 2.93);
+  root.add(rearSwat);
+
+  const hatchRing = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.62, 0.22, 16), darkSteelMat);
+  hatchRing.position.set(0, 2.48, 0.45);
+  root.add(hatchRing);
+  const shieldFront = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.48, 0.09), swatMat);
+  shieldFront.position.set(0, 2.74, -0.08);
+  shieldFront.rotation.x = -0.22;
+  root.add(shieldFront);
+
+  // Full-width LED tactical lightbar & flashing glow sprites
+  const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6.5 });
+  const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6.5 });
+  const barHousing = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.12, 0.26), darkSteelMat);
+  barHousing.position.set(0, 2.44, -1.06);
+  root.add(barHousing);
+  const barRed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.28), redBeaconMat);
+  barRed.position.set(-0.48, 2.46, -1.06);
   root.add(barRed);
-  const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.24), blueBeaconMat);
-  barBlue.position.set(0.46, 2.32, -1.12);
+  const barBlue = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.28), blueBeaconMat);
+  barBlue.position.set(0.48, 2.46, -1.06);
   root.add(barBlue);
 
   const redGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.redGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  redGlow.scale.set(3.8, 3.8, 1);
-  redGlow.position.set(-0.46, 2.42, -1.12);
+  redGlow.scale.set(4.0, 4.0, 1);
+  redGlow.position.set(-0.50, 2.58, -1.06);
   root.add(redGlow);
   const blueGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.blueGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-  blueGlow.scale.set(3.8, 3.8, 1);
-  blueGlow.position.set(0.46, 2.42, -1.12);
+  blueGlow.scale.set(4.0, 4.0, 1);
+  blueGlow.position.set(0.50, 2.58, -1.06);
   root.add(blueGlow);
 
-  // Heavy tactical armored tires
-  const darkRim = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.35, metalness: 0.78 });
+  // Heavy deep-tread off-road armored tires
+  const darkRim = new THREE.MeshStandardMaterial({ color: 0x262d38, roughness: 0.32, metalness: 0.82 });
   const wheels = [];
   for (const [wx, wz, isLeft] of [
-    [-1.24, -1.85, true],
-    [1.24, -1.85, false],
-    [-1.24, 1.55, true],
-    [1.24, 1.55, false]
+    [-1.24, -1.86, true],
+    [1.24, -1.86, false],
+    [-1.24, 1.56, true],
+    [1.24, 1.56, false]
   ]) {
     const w = createRealisticWheel(0.48, 0.36, isLeft, darkRim, s.caliperMat);
     w.position.set(wx, 0.48, wz);

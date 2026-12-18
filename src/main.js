@@ -91,6 +91,7 @@ function drawMinimap(ms, targetCanvas = minimapCanvas, targetCtx = minimapCtx) {
     [ms.cop1X, ms.cop1Z, '#ff2a4b'],
     [ms.cop2X, ms.cop2Z, '#2288ff']
   ]) {
+    if (cx == null || cz == null) continue;
     ctx.fillStyle = col;
     ctx.beginPath();
     ctx.arc(toMap(cx), toMap(cz), 3.6, 0, Math.PI * 2);
@@ -424,24 +425,9 @@ function closeSpectate() {
   game.setSpectateMode(false);
   spectateHud.classList.add('hidden');
   document.body.classList.remove('spectating', 'dragging');
-
-  if (spectateReturnScreen === 'playing') {
-    hud.classList.remove('hidden');
-  } else if (spectateReturnScreen === 'gameover') {
-    gameoverScreen.classList.remove('hidden');
-  } else {
-    startScreen.classList.remove('hidden');
-  }
+  // Since spectate resets the world cleanly, return straight to the clean Title screen
+  startScreen.classList.remove('hidden');
 }
-
-const SPECTATE_JUMPS = {
-  fountain: [0, 20, 48, 0, -0.32],
-  overview: [0, 155, 195, 0, -0.68],
-  bank: [-108, 22, -55, 0, -0.25],
-  hospital: [0, 22, 60, Math.PI, -0.22],
-  tech: [65, 22, 22, -1.15, -0.24],
-  parking: [60, 20, 72, -2.35, -0.24]
-};
 
 // Initialize initial saved coin count on title screen
 syncCoinBadges();
@@ -482,16 +468,6 @@ document.getElementById('btn-go-spectate').addEventListener('click', () => {
 document.getElementById('btn-exit-spectate').addEventListener('click', () => {
   closeSpectate();
 });
-
-for (const btn of document.querySelectorAll('.spec-jump-btn')) {
-  btn.addEventListener('click', () => {
-    const preset = SPECTATE_JUMPS[btn.dataset.jump];
-    if (preset) {
-      game.teleportSpectate(...preset);
-    }
-    btn.blur();
-  });
-}
 
 // Mouse drag look + scroll speed control while in Free-Fly Spectate Mode
 let specDragging = false;

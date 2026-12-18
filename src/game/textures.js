@@ -2082,3 +2082,246 @@ export function createAgencyDecalTexture(title, subtitle = '', bg = '#0c1018', f
   tex.anisotropy = 4;
   return tex;
 }
+
+/**
+ * Hyper-realistic military composite Tank Armor Albedo & Bump PBR maps
+ * (welded steel hull plates, bolted ERA reactive armor tiles, rivets & field grime).
+ */
+export function createTankArmorPBRMaps() {
+  const size = 512;
+  const rand = mulberry32(61209);
+  const aCan = document.createElement('canvas');
+  aCan.width = size;
+  aCan.height = size;
+  const actx = aCan.getContext('2d');
+
+  const bCan = document.createElement('canvas');
+  bCan.width = size;
+  bCan.height = size;
+  const bctx = bCan.getContext('2d');
+
+  // Olive-drab CARC military composite base
+  actx.fillStyle = '#47513b';
+  actx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  // Subtle weathered dust & battle-grime variation
+  for (let i = 0; i < 45; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 24 + rand() * 80;
+    const g = actx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, rand() > 0.5 ? 'rgba(34, 38, 28, 0.25)' : 'rgba(98, 96, 72, 0.18)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    actx.fillStyle = g;
+    actx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Fine matte sandblasted steel texture grain
+  for (let i = 0; i < 9000; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    const d = Math.floor((rand() - 0.5) * 26);
+    actx.fillStyle = `rgb(${71 + d}, ${81 + d}, ${59 + d})`;
+    actx.fillRect(x, y, 2, 2);
+    const bv = 128 + d * 2;
+    bctx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+    bctx.fillRect(x, y, 2, 2);
+  }
+
+  // Welded armor plate grid seams & recessed bevel lines
+  const step = 128;
+  actx.strokeStyle = 'rgba(20, 24, 16, 0.72)';
+  actx.lineWidth = 3;
+  bctx.strokeStyle = '#303030';
+  bctx.lineWidth = 4;
+  for (let p = 0; p <= size; p += step) {
+    actx.beginPath();
+    actx.moveTo(p, 0);
+    actx.lineTo(p, size);
+    actx.moveTo(0, p);
+    actx.lineTo(size, p);
+    actx.stroke();
+
+    bctx.beginPath();
+    bctx.moveTo(p, 0);
+    bctx.lineTo(p, size);
+    bctx.moveTo(0, p);
+    bctx.lineTo(size, p);
+    bctx.stroke();
+  }
+
+  // Heavy hex armor bolts lining every panel edge
+  for (let gy = 0; gy < size; gy += step) {
+    for (let gx = 0; gx < size; gx += step) {
+      for (let k = 16; k < step; k += 24) {
+        for (const [bx, by] of [
+          [gx + k, gy + 10],
+          [gx + k, gy + step - 10],
+          [gx + 10, gy + k],
+          [gx + step - 10, gy + k]
+        ]) {
+          actx.fillStyle = '#2c3324';
+          actx.beginPath();
+          actx.arc(bx, by, 3, 0, Math.PI * 2);
+          actx.fill();
+          actx.fillStyle = 'rgba(170, 180, 148, 0.45)';
+          actx.beginPath();
+          actx.arc(bx - 1, by - 1, 1.5, 0, Math.PI * 2);
+          actx.fill();
+
+          bctx.fillStyle = '#e8e8e8';
+          bctx.beginPath();
+          bctx.arc(bx, by, 3, 0, Math.PI * 2);
+          bctx.fill();
+        }
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(aCan);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const bumpMap = new THREE.CanvasTexture(bCan);
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.anisotropy = 4;
+
+  return { map, bumpMap };
+}
+
+/**
+ * Articulated steel & rubber caterpillar tank track link tread texture
+ */
+export function createTankTrackTexture() {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#181a1e';
+  ctx.fillRect(0, 0, w, h);
+
+  // Heavy articulated rubber track blocks + steel grouser bars
+  for (let y = 0; y < h; y += 32) {
+    ctx.fillStyle = '#2d3138';
+    ctx.fillRect(6, y + 4, 48, 22);
+    ctx.fillRect(74, y + 4, 48, 22);
+    ctx.fillStyle = '#474c56';
+    ctx.fillRect(0, y + 26, w, 4);
+    // Center guide horn metal tooth
+    ctx.fillStyle = '#5c626e';
+    ctx.fillRect(58, y + 8, 12, 16);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Matte tactical navy ballistic armor plating texture for the SWAT BearCat truck
+ */
+export function createSwatArmorTexture() {
+  const size = 512;
+  const rand = mulberry32(83421);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#141e33';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 6500; i++) {
+    const v = Math.floor((rand() - 0.5) * 18);
+    ctx.fillStyle = `rgb(${20 + v}, ${30 + v}, ${51 + v})`;
+    ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2, 2);
+  }
+
+  // Ballistic armor panel seams & rivets
+  ctx.strokeStyle = 'rgba(6, 10, 18, 0.8)';
+  ctx.lineWidth = 3;
+  for (let p = 0; p <= size; p += 128) {
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, size);
+    ctx.moveTo(0, p);
+    ctx.lineTo(size, p);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy < size; gy += 128) {
+    for (let gx = 0; gx < size; gx += 128) {
+      for (let k = 18; k < 128; k += 28) {
+        ctx.fillStyle = '#2d3b59';
+        ctx.fillRect(gx + k, gy + 8, 4, 4);
+        ctx.fillRect(gx + k, gy + 116, 4, 4);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Brushed dark-slate aircraft aluminum fuselage texture with rivets & tactical stripe for Helicopter
+ */
+export function createHeliFuselageTexture() {
+  const size = 512;
+  const rand = mulberry32(55109);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#192130';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle brushed aluminum grain
+  for (let y = 0; y < size; y += 2) {
+    const d = Math.floor((rand() - 0.5) * 14);
+    ctx.fillStyle = `rgb(${25 + d}, ${33 + d}, ${48 + d})`;
+    ctx.fillRect(0, y, size, 2);
+  }
+
+  // Aircraft aluminum panel lines & flush rivets
+  ctx.strokeStyle = 'rgba(8, 12, 20, 0.72)';
+  ctx.lineWidth = 2;
+  for (let x = 64; x < size; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, size);
+    ctx.stroke();
+  }
+  for (let y = 64; y < size; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  // Crisp tactical white + gold police aviation livery cheatline band
+  ctx.fillStyle = '#eef3fa';
+  ctx.fillRect(0, size * 0.44, size, 26);
+  ctx.fillStyle = '#e8b638';
+  ctx.fillRect(0, size * 0.44 + 26, size, 9);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
