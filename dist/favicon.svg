@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ff4b36"/>
+      <stop offset="55%" stop-color="#e3192b"/>
+      <stop offset="100%" stop-color="#9e0c1b"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#69b8ff"/>
+      <stop offset="100%" stop-color="#142848"/>
+    </linearGradient>
+  </defs>
+  <!-- Sleek Curved Sports Car Side Silhouette -->
+  <path d="M5 42 C4 35 7 31 14 29 L23 18 C27 14 35 13 43 15 L52 25 C58 26 62 30 62 37 L62 43 C62 46 59 48 56 48 L8 48 C5 48 5 45 5 42 Z" fill="url(#body)" stroke="#4a070e" stroke-width="2" stroke-linejoin="round"/>
+  <!-- Rear Spoiler -->
+  <path d="M6 28 L13 28 L15 31 L6 31 Z" fill="#8c0c19"/>
+  <!-- Tinted Side Windows -->
+  <path d="M24 27 L29 19 C32 17 37 17 42 18 L48 27 Z" fill="url(#glass)" stroke="#101c30" stroke-width="1.5" stroke-linejoin="round"/>
+  <line x1="35" y1="17" x2="34" y2="27" stroke="#0d1626" stroke-width="2.2"/>
+  <!-- Gloss Highlight Stripe -->
+  <path d="M12 34 L54 33" stroke="#ff9a8c" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+  <!-- Glowing Headlight & Taillight -->
+  <ellipse cx="59" cy="35" rx="3" ry="2.2" fill="#fff6bd"/>
+  <rect x="4.5" y="33" width="4.5" height="4.5" rx="1.5" fill="#ff7357"/>
+  <!-- Front & Rear Tires + Silver Rims -->
+  <circle cx="18" cy="48" r="9.5" fill="#141820" stroke="#07090d" stroke-width="2"/>
+  <circle cx="18" cy="48" r="4.8" fill="#cbd5e1"/>
+  <circle cx="18" cy="48" r="1.8" fill="#334155"/>
+  <circle cx="48" cy="48" r="9.5" fill="#141820" stroke="#07090d" stroke-width="2"/>
+  <circle cx="48" cy="48" r="4.8" fill="#cbd5e1"/>
+  <circle cx="48" cy="48" r="1.8" fill="#334155"/>
+</svg>
