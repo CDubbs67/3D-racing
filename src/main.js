@@ -1,3 +1,4 @@
+import { AVENUE_COORDS, MAP_LANDMARKS } from './game/cityMap.js';
 import { HighwayGame } from './game/HighwayGame.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -18,8 +19,132 @@ const hudCopBar = document.getElementById('hud-cop-bar');
 const hudCopMarker = document.getElementById('hud-cop-marker');
 const hudCopDistance = document.getElementById('hud-cop-distance');
 const hudChaseStatus = document.getElementById('hud-chase-status');
+const hudWantedStars = document.getElementById('hud-wanted-stars');
 const hudBest = document.getElementById('hud-best');
 const btnSound = document.getElementById('btn-sound');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
+const spectateHud = document.getElementById('spectate-hud');
+const specCoords = document.getElementById('spec-coords');
+const specSpeed = document.getElementById('spec-speed');
+const specMinimapCanvas = document.getElementById('spec-minimap-canvas');
+const specMinimapCtx = specMinimapCanvas ? specMinimapCanvas.getContext('2d') : null;
+
+function drawMinimap(ms, targetCanvas = minimapCanvas, targetCtx = minimapCtx) {
+  if (!targetCtx || !ms) return;
+  const ctx = targetCtx;
+  const sz = targetCanvas.width;
+  const pad = 14;
+  const span = 360; // -180..+180
+  const toMap = (v) => pad + ((v + 180) / span) * (sz - pad * 2);
+
+  // Dark radar background
+  ctx.fillStyle = '#0c111d';
+  ctx.fillRect(0, 0, sz, sz);
+
+  // Draw 9 handcrafted landmark blocks
+  const blkPx = (90 / span) * (sz - pad * 2);
+  for (const lm of MAP_LANDMARKS) {
+    const cx = toMap(lm.bx);
+    const cy = toMap(lm.bz);
+    ctx.fillStyle = lm.isFountain ? 'rgba(20, 68, 72, 0.92)' : 'rgba(28, 36, 54, 0.92)';
+    ctx.fillRect(cx - blkPx * 0.5, cy - blkPx * 0.5, blkPx, blkPx);
+
+    if (lm.isFountain) {
+      // Glowing cyan water fountain circle right in the middle of the map!
+      ctx.fillStyle = '#2de2ff';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d8f8ff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = lm.color;
+      ctx.font = 'bold 7px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lm.label, cx, cy);
+    }
+  }
+
+  // Draw 4x4 city street grid
+  ctx.strokeStyle = '#525f7a';
+  ctx.lineWidth = 4.5;
+  const minP = toMap(-162);
+  const maxP = toMap(162);
+  for (const c of AVENUE_COORDS) {
+    const p = toMap(c);
+    ctx.beginPath();
+    ctx.moveTo(p, minP);
+    ctx.lineTo(p, maxP);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(minP, p);
+    ctx.lineTo(maxP, p);
+    ctx.stroke();
+  }
+
+  // Draw pursuing police cruisers & escalating units (Tank, FBI, SWAT, Helicopter)
+  for (const [cx, cz, col] of [
+    [ms.cop1X, ms.cop1Z, '#ff2a4b'],
+    [ms.cop2X, ms.cop2Z, '#2288ff']
+  ]) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(toMap(cx), toMap(cz), 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (ms.tank) {
+    ctx.fillStyle = '#89b050';
+    ctx.fillRect(toMap(ms.tank.x) - 4, toMap(ms.tank.z) - 4, 8, 8);
+  }
+  if (ms.fbi) {
+    ctx.fillStyle = '#111622';
+    ctx.strokeStyle = '#ffd24d';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(toMap(ms.fbi.x), toMap(ms.fbi.z), 4.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  if (ms.swat) {
+    ctx.fillStyle = '#3b82f6';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(toMap(ms.swat.x) - 4, toMap(ms.swat.z) - 4, 8, 8);
+    ctx.strokeRect(toMap(ms.swat.x) - 4, toMap(ms.swat.z) - 4, 8, 8);
+  }
+  if (ms.heli) {
+    const hx = toMap(ms.heli.x);
+    const hz = toMap(ms.heli.z);
+    ctx.strokeStyle = '#2de2ff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(hx - 5, hz);
+    ctx.lineTo(hx + 5, hz);
+    ctx.moveTo(hx, hz - 5);
+    ctx.lineTo(hx, hz + 5);
+    ctx.stroke();
+  }
+
+  // Draw player car directional arrow
+  const px = toMap(ms.x);
+  const pz = toMap(ms.z);
+  ctx.save();
+  ctx.translate(px, pz);
+  ctx.rotate(-ms.yaw);
+  ctx.fillStyle = '#ffbe2e';
+  ctx.beginPath();
+  ctx.moveTo(0, -6.5);
+  ctx.lineTo(4.5, 5);
+  ctx.lineTo(0, 2.5);
+  ctx.lineTo(-4.5, 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 
 // Title & Game Over coin labels
 const titleCoins = document.getElementById('title-coins');
@@ -48,6 +173,7 @@ const btnGarageNext = document.getElementById('btn-garage-next');
 
 let lastSirenState = null;
 let garageReturnScreen = 'title'; // 'title' | 'gameover'
+let spectateReturnScreen = 'title'; // 'title' | 'playing' | 'gameover'
 let previewedCarId = null;
 let activeGarageFilter = 'All';
 
@@ -57,8 +183,14 @@ const game = new HighwayGame(canvas, {
       startScreen.classList.add('hidden');
       gameoverScreen.classList.add('hidden');
       garageScreen.classList.add('hidden');
+      spectateHud.classList.add('hidden');
       hud.classList.remove('hidden');
     }
+  },
+  onSpectateUpdate(info) {
+    specCoords.textContent = `X: ${info.x} • Y: ${info.y} • Z: ${info.z}`;
+    specSpeed.textContent = `SPEED: ${info.speed} m/s`;
+    drawMinimap(info.mapState, specMinimapCanvas, specMinimapCtx);
   },
   onHudUpdate(data) {
     hudScore.textContent = data.score.toLocaleString();
@@ -75,9 +207,22 @@ const game = new HighwayGame(canvas, {
     hudCopDistance.textContent = data.copDistance > 0
       ? `COPS: ${data.copDistance}m BEHIND`
       : 'COPS RIGHT ON YOU!';
-    hudChaseStatus.textContent = data.copCloseness > 0.72
-      ? 'WARNING: COPS CLOSING IN!'
-      : 'POLICE IN PURSUIT';
+    const wl = data.wantedLevel || 1;
+    if (hudWantedStars) {
+      hudWantedStars.textContent = '★'.repeat(wl) + '☆'.repeat(5 - wl);
+    }
+    const heatTitles = [
+      'POLICE IN PURSUIT',
+      'TANK DEPLOYED!',
+      'CHOPPER OVERHEAD!',
+      'FBI JOINED CHASE!',
+      'MAX HEAT • SWAT CONVOY!'
+    ];
+    hudChaseStatus.textContent = data.copCloseness > 0.78
+      ? 'WARNING: CLOSING IN!'
+      : heatTitles[wl - 1] || 'POLICE IN PURSUIT';
+
+    drawMinimap(data.mapState);
   },
   onSirenFlash(isRed, closeness) {
     const bucket = closeness < 0.15 ? 0 : isRed ? 1 : 2;
@@ -259,6 +404,45 @@ function closeGarage() {
   }
 }
 
+// --- Temporary Free-Fly Spectate Mode ---
+function openSpectate(fromScreen) {
+  spectateReturnScreen = fromScreen;
+  if (!garageScreen.classList.contains('hidden')) {
+    game.setGarageOpen(false);
+    garageScreen.classList.add('hidden');
+  }
+  startScreen.classList.add('hidden');
+  gameoverScreen.classList.add('hidden');
+  hud.classList.add('hidden');
+  spectateHud.classList.remove('hidden');
+  document.body.classList.add('spectating');
+  game.setSpectateMode(true);
+}
+
+function closeSpectate() {
+  if (!game.spectateActive) return;
+  game.setSpectateMode(false);
+  spectateHud.classList.add('hidden');
+  document.body.classList.remove('spectating', 'dragging');
+
+  if (spectateReturnScreen === 'playing') {
+    hud.classList.remove('hidden');
+  } else if (spectateReturnScreen === 'gameover') {
+    gameoverScreen.classList.remove('hidden');
+  } else {
+    startScreen.classList.remove('hidden');
+  }
+}
+
+const SPECTATE_JUMPS = {
+  fountain: [0, 20, 48, 0, -0.32],
+  overview: [0, 155, 195, 0, -0.68],
+  bank: [-108, 22, -55, 0, -0.25],
+  hospital: [0, 22, 60, Math.PI, -0.22],
+  tech: [65, 22, 22, -1.15, -0.24],
+  parking: [60, 20, 72, -2.35, -0.24]
+};
+
 // Initialize initial saved coin count on title screen
 syncCoinBadges();
 
@@ -282,6 +466,66 @@ document.getElementById('btn-go-garage').addEventListener('click', () => {
 document.getElementById('btn-close-garage').addEventListener('click', () => {
   closeGarage();
 });
+
+document.getElementById('btn-title-spectate').addEventListener('click', () => {
+  openSpectate('title');
+});
+
+document.getElementById('btn-hud-spectate').addEventListener('click', () => {
+  openSpectate('playing');
+});
+
+document.getElementById('btn-go-spectate').addEventListener('click', () => {
+  openSpectate('gameover');
+});
+
+document.getElementById('btn-exit-spectate').addEventListener('click', () => {
+  closeSpectate();
+});
+
+for (const btn of document.querySelectorAll('.spec-jump-btn')) {
+  btn.addEventListener('click', () => {
+    const preset = SPECTATE_JUMPS[btn.dataset.jump];
+    if (preset) {
+      game.teleportSpectate(...preset);
+    }
+    btn.blur();
+  });
+}
+
+// Mouse drag look + scroll speed control while in Free-Fly Spectate Mode
+let specDragging = false;
+let specLastX = 0;
+let specLastY = 0;
+
+canvas.addEventListener('mousedown', (e) => {
+  if (!game.spectateActive) return;
+  specDragging = true;
+  specLastX = e.clientX;
+  specLastY = e.clientY;
+  document.body.classList.add('dragging');
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!specDragging || !game.spectateActive) return;
+  const dx = e.clientX - specLastX;
+  const dy = e.clientY - specLastY;
+  specLastX = e.clientX;
+  specLastY = e.clientY;
+  game.rotateSpectateCamera(-dx * 0.0042, -dy * 0.0036);
+});
+
+window.addEventListener('mouseup', () => {
+  if (!specDragging) return;
+  specDragging = false;
+  document.body.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', (e) => {
+  if (!game.spectateActive) return;
+  e.preventDefault();
+  game.adjustSpectateSpeed(e.deltaY < 0 ? 8 : -8);
+}, { passive: false });
 
 btnGarageAction.addEventListener('click', () => {
   if (!previewedCarId) return;
@@ -323,7 +567,39 @@ const keyMap = {
   ShiftRight: 'nitro'
 };
 
+const spectateKeyMap = {
+  KeyW: 'forward',
+  KeyS: 'back',
+  KeyA: 'left',
+  KeyD: 'right',
+  Space: 'up',
+  KeyE: 'up',
+  KeyQ: 'down',
+  KeyC: 'down',
+  ControlLeft: 'down',
+  ControlRight: 'down',
+  ShiftLeft: 'fast',
+  ShiftRight: 'fast',
+  ArrowLeft: 'lookLeft',
+  ArrowRight: 'lookRight',
+  ArrowUp: 'lookUp',
+  ArrowDown: 'lookDown'
+};
+
 window.addEventListener('keydown', (e) => {
+  if (game.spectateActive) {
+    if (e.code === 'Escape' || (e.code === 'KeyF' && !e.repeat)) {
+      e.preventDefault();
+      closeSpectate();
+      return;
+    }
+    if (e.code in spectateKeyMap) {
+      e.preventDefault();
+      game.setSpectateKey(spectateKeyMap[e.code], true);
+    }
+    return;
+  }
+
   const inGarage = !garageScreen.classList.contains('hidden');
   if (inGarage) {
     if (e.code === 'Escape') {
@@ -335,6 +611,13 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       stepGarageCar(1);
     }
+    return;
+  }
+
+  if (e.code === 'KeyF' && !e.repeat) {
+    e.preventDefault();
+    const from = game.state === 'playing' ? 'playing' : game.state === 'gameover' ? 'gameover' : 'title';
+    openSpectate(from);
     return;
   }
 
@@ -360,6 +643,9 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
+  if (e.code in spectateKeyMap) {
+    game.setSpectateKey(spectateKeyMap[e.code], false);
+  }
   if (e.code in keyMap) {
     game.setInput(keyMap[e.code], false);
   }

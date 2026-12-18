@@ -1,0 +1,1325 @@
+import * as THREE from 'three';
+import {
+  createBarkTexture,
+  createBillboardTexture,
+  createBuildingFacadeTextures,
+  createCafeAwningTexture,
+  createCivicStoneFacadeTexture,
+  createConcreteTexture,
+  createContactShadowTexture,
+  createFountainWaterTexture,
+  createGlowTexture,
+  createHedgeTexture,
+  createHelipadTexture,
+  createHospitalFacadeTexture,
+  createHyperGrassPBRMaps,
+  createHyperLeafFoliageTexture,
+  createLandmarkSignTexture,
+  createMarbleStoneTexture,
+  createPalmFrondTexture,
+  createPlazaStoneTexture,
+  createRoadPBRMaps,
+  createSidewalkTexture,
+  createStockTickerTexture,
+  createWaterMistTexture,
+  createWoodGrainTexture
+} from './textures.js';
+
+export const BLOCK_SIZE = 108;
+export const ROAD_WIDTH = 14.8;
+export const INTERSECTION_HALF = 8.4;
+
+// 4 NS Avenues and 4 EW Avenues forming a 3x3 handcrafted downtown city map!
+// Grid indices 0..3 map cleanly to world coordinates: -162, -54, +54, +162
+export const GRID_MIN = 0;
+export const GRID_MAX = 3;
+export const AVENUE_COORDS = [-162, -54, 54, 162];
+
+export function gridIndexToWorld(idx) {
+  return (idx - 1.5) * BLOCK_SIZE;
+}
+
+export function worldToNearestGridIndex(coord) {
+  return THREE.MathUtils.clamp(Math.round(coord / BLOCK_SIZE + 1.5), GRID_MIN, GRID_MAX);
+}
+
+// Metadata for the HUD Mini-Map radar
+export const MAP_LANDMARKS = [
+  { bx: 0, bz: 0, label: 'FOUNTAIN', color: '#2de2ff', isFountain: true },
+  { bx: -108, bz: -108, label: 'NAT BANK', color: '#ffd24d' },
+  { bx: 0, bz: -108, label: 'OFFICES', color: '#78b8ff' },
+  { bx: 108, bz: -108, label: 'POLICE HQ', color: '#ff4d6d' },
+  { bx: -108, bz: 0, label: 'METRO BANK', color: '#ffd24d' },
+  { bx: 108, bz: 0, label: 'TECH HUB', color: '#44ffd2' },
+  { bx: -108, bz: 108, label: 'HOTEL', color: '#ff8fab' },
+  { bx: 0, bz: 108, label: 'HOSPITAL', color: '#ff595e' },
+  { bx: 108, bz: 108, label: 'WORK LOFTS', color: '#c4b5fd' }
+];
+
+/**
+ * ONE Handcrafted, Hyper-Realistic Downtown City Map:
+ * - Center (0, 0): Grand Animated Marble Water Fountain Plaza with arcing water jets, mist spray, park trees & lamps
+ * - 8 Distinct Named Surrounding Blocks: First National Bank, Metro Investment Bank (with scrolling stock ticker!),
+ *   Apex Corporate Work Towers (with skybridge & helipad), Police HQ, Tech Work Campus & Coffee Corner,
+ *   Grand Hotel & Mall, Metro Hospital & Domed City Hall, Downtown Work Lofts & Multi-Level Parking Garage
+ * - Outer InstancedMesh metropolis skyline encircling all 4 edges (zero empty plains!)
+ * - Built ONCE at startup with fast InstancedMesh batches for locked 60 FPS!
+ */
+export class CityMap {
+  constructor(scene) {
+    this.scene = scene;
+    this._dummy = new THREE.Object3D();
+    this.stockTickerTex = null;
+    this.fountainWaterTex = null;
+    this.fountainClock = 0;
+
+    this._initMaterials();
+    this._buildRoadNetwork();
+    this._buildCentralFountainPlaza();
+    this._buildLandmarkDistricts();
+    this._buildOuterSkylineBackdrop();
+  }
+
+  _initMaterials() {
+    this.roadMaps = createRoadPBRMaps();
+    for (const tex of [this.roadMaps.map, this.roadMaps.bumpMap, this.roadMaps.roughnessMap]) {
+      tex.repeat.set(1, 6.2);
+    }
+    this.roadMat = new THREE.MeshStandardMaterial({
+      map: this.roadMaps.map,
+      bumpMap: this.roadMaps.bumpMap,
+      bumpScale: 0.08,
+      roughnessMap: this.roadMaps.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.14
+    });
+
+    this.interMat = new THREE.MeshStandardMaterial({
+      map: this._createIntersectionTexture(),
+      roughness: 0.68,
+      metalness: 0.12
+    });
+
+    this.sidewalkTex = createSidewalkTexture();
+    this.sidewalkTex.repeat.set(6, 6);
+    this.sidewalkMat = new THREE.MeshStandardMaterial({ map: this.sidewalkTex, roughness: 0.86, metalness: 0.05 });
+
+    this.concreteTex = createConcreteTexture();
+    this.concreteTex.repeat.set(8, 1);
+    this.concreteMat = new THREE.MeshStandardMaterial({ map: this.concreteTex, roughness: 0.88, metalness: 0.05 });
+
+    this.marbleTex = createMarbleStoneTexture('#ded8cc');
+    this.marbleMat = new THREE.MeshStandardMaterial({
+      map: this.marbleTex,
+      bumpMap: this.marbleTex,
+      bumpScale: 0.06,
+      roughness: 0.38,
+      metalness: 0.08
+    });
+    this.darkMarbleMat = new THREE.MeshStandardMaterial({ color: 0x343740, roughness: 0.30, metalness: 0.25 });
+
+    this.civicStoneTex = createCivicStoneFacadeTexture();
+    this.civicStoneMat = new THREE.MeshStandardMaterial({
+      map: this.civicStoneTex,
+      bumpMap: this.marbleTex,
+      bumpScale: 0.05,
+      roughness: 0.52,
+      metalness: 0.06
+    });
+
+    this.hospitalTex = createHospitalFacadeTexture();
+    this.hospitalMat = new THREE.MeshStandardMaterial({
+      map: this.hospitalTex,
+      roughness: 0.32,
+      metalness: 0.22
+    });
+
+    this.cafeAwningMat = new THREE.MeshStandardMaterial({
+      map: createCafeAwningTexture(),
+      roughness: 0.72
+    });
+
+    this.plazaStoneTex = createPlazaStoneTexture();
+    this.plazaStoneMat = new THREE.MeshStandardMaterial({
+      map: this.plazaStoneTex,
+      bumpMap: this.plazaStoneTex,
+      bumpScale: 0.06,
+      roughness: 0.76,
+      metalness: 0.06
+    });
+
+    const grassMaps = createHyperGrassPBRMaps();
+    this.grassMat = new THREE.MeshStandardMaterial({
+      map: grassMaps.map,
+      bumpMap: grassMaps.bumpMap,
+      bumpScale: 0.14,
+      roughness: 0.94
+    });
+
+    this.hedgeMat = new THREE.MeshStandardMaterial({
+      map: createHedgeTexture(),
+      roughness: 0.90
+    });
+
+    this.oakBarkMat = new THREE.MeshStandardMaterial({
+      map: createBarkTexture(false),
+      roughness: 0.95,
+      metalness: 0.02
+    });
+    this.palmBarkMat = new THREE.MeshStandardMaterial({
+      map: createBarkTexture(true),
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    this.leafCanopyMat = new THREE.MeshStandardMaterial({
+      map: createHyperLeafFoliageTexture(),
+      alphaTest: 0.36,
+      roughness: 0.82,
+      side: THREE.DoubleSide
+    });
+    this.palmFrondMat = new THREE.MeshStandardMaterial({
+      map: createPalmFrondTexture(),
+      alphaTest: 0.34,
+      roughness: 0.72,
+      side: THREE.DoubleSide
+    });
+    this.woodMat = new THREE.MeshStandardMaterial({
+      map: createWoodGrainTexture(),
+      roughness: 0.78
+    });
+    this.bronzeMat = new THREE.MeshPhysicalMaterial({
+      color: 0x9e7a3c,
+      roughness: 0.26,
+      metalness: 0.88,
+      clearcoat: 0.6
+    });
+    this.shadowPlaneMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false
+    });
+    this.waterMistTex = createWaterMistTexture();
+
+    this.goldMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6b83e,
+      roughness: 0.18,
+      metalness: 0.92,
+      clearcoat: 0.8
+    });
+    this.steelMat = new THREE.MeshStandardMaterial({ color: 0x566072, roughness: 0.36, metalness: 0.80 });
+    this.darkMat = new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.45, metalness: 0.5 });
+    this.whiteMat = new THREE.MeshStandardMaterial({ color: 0xeaf0f8, roughness: 0.45, metalness: 0.12 });
+    this.glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x1a3554,
+      roughness: 0.06,
+      metalness: 0.68,
+      clearcoat: 1.0,
+      reflectivity: 1.0
+    });
+    this.warmWindowMat = new THREE.MeshStandardMaterial({
+      color: 0xffe4a8,
+      emissive: 0xffb854,
+      emissiveIntensity: 0.9,
+      roughness: 0.2
+    });
+    this.bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe4b0 });
+    this.greenLampMat = new THREE.MeshBasicMaterial({ color: 0x22ff88 });
+    this.redLampMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
+    this.cyanAccentMat = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
+
+    // Shared arched feathered palm frond geometry (wider for pinnate alpha-cutout leaflets)
+    this.palmFrondGeo = new THREE.PlaneGeometry(2.15, 4.3, 3, 6);
+    this.palmFrondGeo.translate(0, 2.15, 0);
+    const fPos = this.palmFrondGeo.attributes.position;
+    for (let i = 0; i < fPos.count; i++) {
+      const fx = fPos.getX(i);
+      const fy = fPos.getY(i);
+      const ft = fy / 4.3;
+      fPos.setZ(i, Math.sin(ft * Math.PI * 0.85) * 0.96 - ft * ft * 1.48 - Math.abs(fx) * 0.14);
+    }
+    this.palmFrondGeo.computeVertexNormals();
+    this.leafCardGeo = new THREE.PlaneGeometry(1, 1);
+
+    this.amberGlowTex = createGlowTexture('rgba(255,186,62,1)', 'rgba(255,186,62,0)');
+    this.poolMat = new THREE.MeshBasicMaterial({
+      map: this.amberGlowTex,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    this.facadeTexs = createBuildingFacadeTextures();
+    this.facadeMats = this.facadeTexs.map((tex, idx) =>
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: idx < 2 ? 0.18 : 0.72,
+        metalness: idx < 2 ? 0.74 : 0.10
+      })
+    );
+  }
+
+  _createIntersectionTexture() {
+    const size = 512;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#22262e';
+    ctx.fillRect(0, 0, size, size);
+
+    let s = 1337;
+    const rand = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = 0; i < 12000; i++) {
+      const v = 26 + Math.floor(rand() * 32);
+      ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
+      ctx.fillRect(Math.floor(rand() * size), Math.floor(rand() * size), 2, 2);
+    }
+
+    ctx.fillStyle = 'rgba(232, 237, 245, 0.88)';
+    for (let p = 68; p < size - 68; p += 40) {
+      ctx.fillRect(p, 14, 20, 42);
+      ctx.fillRect(p, size - 56, 20, 42);
+      ctx.fillRect(14, p, 42, 20);
+      ctx.fillRect(size - 56, p, 42, 20);
+    }
+
+    ctx.fillStyle = 'rgba(240, 244, 250, 0.72)';
+    ctx.fillRect(62, 62, size - 124, 5);
+    ctx.fillRect(62, size - 67, size - 124, 5);
+    ctx.fillRect(62, 62, 5, size - 124);
+    ctx.fillRect(size - 67, 62, 5, size - 124);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  _addSign(parent, title, subtitle, w, h, x, y, z, ry = 0, bg = '#101828', accent = '#ffcf48', textCol = '#ffffff') {
+    const tex = createLandmarkSignTexture(title, subtitle, bg, accent, textCol);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: 0xffffff,
+      emissiveIntensity: 0.42,
+      roughness: 0.3
+    });
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, h + 0.35, 0.25), this.darkMat);
+    frame.position.set(x, y, z);
+    frame.rotation.y = ry;
+    parent.add(frame);
+
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    face.position.set(0, 0, 0.14);
+    frame.add(face);
+    return frame;
+  }
+
+  /**
+   * Builds all 4x4 avenues, 16 intersections, Jersey barriers, traffic lights & streetlamps using InstancedMesh!
+   */
+  _buildRoadNetwork() {
+    // Ground urban asphalt slab under entire map so zero seams ever appear
+    const baseGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(900, 900),
+      new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.94 })
+    );
+    baseGround.rotation.x = -Math.PI / 2;
+    baseGround.position.y = -0.05;
+    baseGround.receiveShadow = true;
+    this.scene.add(baseGround);
+
+    const segLen = BLOCK_SIZE - ROAD_WIDTH; // 93.2m
+    const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, segLen);
+    roadGeo.rotateX(-Math.PI / 2);
+
+    const interGeo = new THREE.PlaneGeometry(ROAD_WIDTH + 0.4, ROAD_WIDTH + 0.4);
+    interGeo.rotateX(-Math.PI / 2);
+
+    const barrierLen = BLOCK_SIZE - INTERSECTION_HALF * 2 - 2.0;
+    const jShape = new THREE.Shape();
+    jShape.moveTo(-0.34, 0);
+    jShape.lineTo(0.34, 0);
+    jShape.lineTo(0.24, 0.34);
+    jShape.lineTo(0.14, 0.94);
+    jShape.lineTo(-0.14, 0.94);
+    jShape.lineTo(-0.24, 0.34);
+    jShape.closePath();
+    const barrierGeo = new THREE.ExtrudeGeometry(jShape, { depth: barrierLen, bevelEnabled: false });
+    barrierGeo.translate(0, 0, -barrierLen * 0.5);
+
+    const poleGeo = new THREE.CylinderGeometry(0.10, 0.15, 8.0, 6);
+    const armGeo = new THREE.BoxGeometry(2.6, 0.12, 0.14);
+    const bulbGeo = new THREE.BoxGeometry(0.54, 0.08, 0.24);
+    const poolGeo = new THREE.PlaneGeometry(8.2, 10.5);
+    poolGeo.rotateX(-Math.PI / 2);
+    const sigBoxGeo = new THREE.BoxGeometry(0.42, 1.0, 0.36);
+    const sigLampGeo = new THREE.BoxGeometry(0.20, 0.20, 0.40);
+
+    const makeInst = (geo, mat, max, recv = false) => {
+      const m = new THREE.InstancedMesh(geo, mat, max);
+      m.count = 0;
+      m.frustumCulled = false;
+      m.receiveShadow = recv;
+      this.scene.add(m);
+      return m;
+    };
+
+    const instRoad = makeInst(roadGeo, this.roadMat, 24, true);
+    const instInter = makeInst(interGeo, this.interMat, 16, true);
+    const instBarrier = makeInst(barrierGeo, this.concreteMat, 64, false);
+    const instPole = makeInst(poleGeo, this.steelMat, 140, false);
+    const instArm = makeInst(armGeo, this.steelMat, 140, false);
+    const instBulb = makeInst(bulbGeo, this.bulbMat, 120, false);
+    const instPool = makeInst(poolGeo, this.poolMat, 120, false);
+    const instSig = makeInst(sigBoxGeo, this.darkMat, 32, false);
+    const instSigLamp = makeInst(sigLampGeo, this.greenLampMat, 32, false);
+
+    const push = (inst, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+      if (inst.count >= inst.instanceMatrix.count) return;
+      this._dummy.position.set(x, y, z);
+      this._dummy.rotation.set(rx, ry, rz);
+      this._dummy.scale.set(sx, sy, sz);
+      this._dummy.updateMatrix();
+      inst.setMatrixAt(inst.count++, this._dummy.matrix);
+    };
+
+    // 16 Intersections
+    for (let ix = 0; ix <= 3; ix++) {
+      for (let iz = 0; iz <= 3; iz++) {
+        const x = AVENUE_COORDS[ix];
+        const z = AVENUE_COORDS[iz];
+        push(instInter, x, 0.01, z);
+
+        // Corner traffic signals
+        for (const [cx, cz] of [
+          [-8.3, -8.3],
+          [8.3, 8.3]
+        ]) {
+          push(instPole, x + cx, 3.1, z + cz, 0, 0, 0, 1, 0.78, 1);
+          push(instArm, x + cx - Math.sign(cx) * 1.4, 5.9, z + cz);
+          push(instSig, x + cx - Math.sign(cx) * 2.5, 5.5, z + cz);
+          push(instSigLamp, x + cx - Math.sign(cx) * 2.5, 5.25, z + cz);
+        }
+      }
+    }
+
+    // 12 North-South road segments (4 avenues x 3 block spans)
+    for (let ix = 0; ix <= 3; ix++) {
+      const x = AVENUE_COORDS[ix];
+      for (let seg = 0; seg < 3; seg++) {
+        const cz = (AVENUE_COORDS[seg] + AVENUE_COORDS[seg + 1]) * 0.5;
+        push(instRoad, x, 0, cz);
+        for (const side of [-1, 1]) {
+          push(instBarrier, x + side * 7.72, 0, cz);
+          for (const dz of [-26, 26]) {
+            push(instPole, x + side * 8.45, 4.0, cz + dz);
+            push(instArm, x + side * 7.15, 7.95, cz + dz);
+            push(instBulb, x + side * 5.95, 7.86, cz + dz);
+            push(instPool, x + side * 5.6, 0.025, cz + dz);
+          }
+        }
+      }
+    }
+
+    // 12 East-West road segments (4 streets x 3 block spans)
+    for (let iz = 0; iz <= 3; iz++) {
+      const z = AVENUE_COORDS[iz];
+      for (let seg = 0; seg < 3; seg++) {
+        const cx = (AVENUE_COORDS[seg] + AVENUE_COORDS[seg + 1]) * 0.5;
+        push(instRoad, cx, 0, z, 0, Math.PI * 0.5, 0);
+        for (const side of [-1, 1]) {
+          push(instBarrier, cx, 0, z + side * 7.72, 0, Math.PI * 0.5, 0);
+          for (const dx of [-26, 26]) {
+            push(instPole, cx + dx, 4.0, z + side * 8.45);
+            push(instArm, cx + dx, 7.95, z + side * 7.15, 0, Math.PI * 0.5, 0);
+            push(instBulb, cx + dx, 7.86, z + side * 5.95, 0, Math.PI * 0.5, 0);
+            push(instPool, cx + dx, 0.025, z + side * 5.6);
+          }
+        }
+      }
+    }
+
+    // Solid outer perimeter concrete curb/barriers blocking the dead ends cleanly outside the Ring Boulevard!
+    const capGeo = new THREE.BoxGeometry(15.6, 1.0, 0.8);
+    for (let i = 0; i <= 3; i++) {
+      const c = AVENUE_COORDS[i];
+      // North & South outer road ends (z = -170.5 and +170.5)
+      for (const ez of [-170.5, 170.5]) {
+        const cap = new THREE.Mesh(capGeo, this.concreteMat);
+        cap.position.set(c, 0.5, ez);
+        this.scene.add(cap);
+      }
+      // West & East outer road ends (x = -170.5 and +170.5)
+      for (const ex of [-170.5, 170.5]) {
+        const cap = new THREE.Mesh(capGeo, this.concreteMat);
+        cap.rotation.y = Math.PI * 0.5;
+        cap.position.set(ex, 0.5, c);
+        this.scene.add(cap);
+      }
+    }
+
+    for (const m of [instRoad, instInter, instBarrier, instPole, instArm, instBulb, instPool, instSig, instSigLamp]) {
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  /**
+   * Hyper-realistic branching Oak/Maple park tree (textured flared bark trunk + diverging limbs + 512px alpha-cutout leaf cards + shadow!)
+   */
+  _createHyperOakTree(scale = 1.0) {
+    const group = new THREE.Group();
+
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 5.6), this.shadowPlaneMat);
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.y = 0.03;
+    group.add(sh);
+
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.38, 4.4, 9), this.oakBarkMat);
+    trunk.position.y = 2.2;
+    group.add(trunk);
+
+    const limbs = [
+      [-0.85, 4.1, 0.35, 0.52, 0.32],
+      [0.88, 4.2, -0.35, -0.50, -0.34],
+      [0.15, 4.5, 0.82, 0.14, -0.52],
+      [-0.25, 4.4, -0.80, -0.18, 0.48]
+    ];
+    for (const [bx, by, bz, rz, rx] of limbs) {
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.14, 2.3, 6), this.oakBarkMat);
+      limb.position.set(bx * 0.55, by - 0.55, bz * 0.55);
+      limb.rotation.set(rx, 0, rz);
+      group.add(limb);
+    }
+
+    const clusters = [
+      [0, 5.7, 0, 4.8],
+      [-1.6, 4.9, 0.65, 3.6],
+      [1.6, 5.0, -0.55, 3.7],
+      [0.3, 5.1, 1.5, 3.4],
+      [-0.35, 5.15, -1.45, 3.4],
+      [0.1, 6.9, 0.1, 3.3]
+    ];
+    for (const [cx, cy, cz, sz] of clusters) {
+      for (let k = 0; k < 3; k++) {
+        const card = new THREE.Mesh(this.leafCardGeo, this.leafCanopyMat);
+        card.scale.set(sz, sz, 1);
+        card.position.set(cx, cy, cz);
+        card.rotation.set((k - 1) * 0.32, (k / 3) * Math.PI + cx * 0.4, (k - 1) * 0.2);
+        group.add(card);
+      }
+    }
+
+    group.scale.setScalar(scale);
+    return group;
+  }
+
+  /**
+   * Hyper-realistic California Highway Palm Tree (curved ringed bark trunk + 10 arched pinnate fronds!)
+   */
+  _createHyperPalmTree(height = 10.5) {
+    const group = new THREE.Group();
+    const leanX = 0.75;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(leanX * 0.35, height * 0.42, 0.2),
+      new THREE.Vector3(leanX, height, 0.35)
+    ]);
+    const trunk = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.22, 7, false), this.palmBarkMat);
+    group.add(trunk);
+
+    const crown = new THREE.Group();
+    crown.position.set(leanX, height, 0.35);
+    for (let i = 0; i < 10; i++) {
+      const frond = new THREE.Mesh(this.palmFrondGeo, this.palmFrondMat);
+      frond.rotation.y = (i / 10) * Math.PI * 2;
+      frond.rotation.x = 0.56 + (i % 3) * 0.22;
+      crown.add(frond);
+    }
+    group.add(crown);
+    return group;
+  }
+
+  /**
+   * Wooden slat & wrought-iron park bench for Central Fountain Plaza
+   */
+  _createParkBench() {
+    const g = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.08, 0.56), this.woodMat);
+    seat.position.set(0, 0.52, 0);
+    g.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.42, 0.07), this.woodMat);
+    back.position.set(0, 0.80, -0.26);
+    back.rotation.x = -0.18;
+    g.add(back);
+    for (const lx of [-0.95, 0.95]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.52, 0.58), this.darkMat);
+      leg.position.set(lx, 0.26, 0);
+      g.add(leg);
+    }
+    return g;
+  }
+
+  /**
+   * CENTER BLOCK (0, 0): GRAND MARBLE WATER FOUNTAIN PLAZA!
+   * Hyper-realistic branching oaks, palms, mowed grass lawns, leafy hedges, wooden benches,
+   * cascading water curtains, and soft misty water spray!
+   */
+  _buildCentralFountainPlaza() {
+    const plaza = new THREE.Group();
+    plaza.position.set(0, 0.04, 0);
+
+    // Warm granite travertine cobblestone square
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(93.2, 93.2), this.plazaStoneMat);
+    base.rotation.x = -Math.PI / 2;
+    base.receiveShadow = true;
+    plaza.add(base);
+
+    // Subtle dark granite circular drive promenade inlay around the Central Water Fountain (r = 22.0..29.6m)
+    const ringMat = new THREE.MeshStandardMaterial({
+      color: 0x3b404c,
+      bumpMap: this.plazaStoneTex,
+      bumpScale: 0.05,
+      roughness: 0.72,
+      metalness: 0.08
+    });
+    const driveRing = new THREE.Mesh(new THREE.RingGeometry(22.0, 29.6, 56), ringMat);
+    driveRing.rotation.x = -Math.PI / 2;
+    driveRing.position.y = 0.025;
+    driveRing.receiveShadow = true;
+    plaza.add(driveRing);
+
+    const ringInnerCurb = new THREE.Mesh(new THREE.RingGeometry(21.6, 22.05, 56), this.marbleMat);
+    ringInnerCurb.rotation.x = -Math.PI / 2;
+    ringInnerCurb.position.y = 0.032;
+    plaza.add(ringInnerCurb);
+
+    const ringOuterCurb = new THREE.Mesh(new THREE.RingGeometry(29.55, 30.05, 56), this.marbleMat);
+    ringOuterCurb.rotation.x = -Math.PI / 2;
+    ringOuterCurb.position.y = 0.032;
+    plaza.add(ringOuterCurb);
+
+    // 4 Manicured PBR mowed park lawn quadrants cleanly outside the circular fountain promenade (inner corner at r = 33.4m!)
+    for (const [qx, qz] of [
+      [-34.2, -34.2],
+      [34.2, -34.2],
+      [-34.2, 34.2],
+      [34.2, 34.2]
+    ]) {
+      const border = new THREE.Mesh(new THREE.BoxGeometry(21.2, 0.34, 21.2), this.marbleMat);
+      border.position.set(qx, 0.14, qz);
+      plaza.add(border);
+
+      const lawn = new THREE.Mesh(new THREE.BoxGeometry(19.8, 0.36, 19.8), this.grassMat);
+      lawn.position.set(qx, 0.18, qz);
+      lawn.receiveShadow = true;
+      plaza.add(lawn);
+
+      // Low trimmed leafy boxwood hedges framing the lawn edges facing the fountain
+      const hInX = qx > 0 ? -9.6 : 9.6;
+      const hInZ = qz > 0 ? -9.6 : 9.6;
+      const hedge1 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.82, 16.0), this.hedgeMat);
+      hedge1.position.set(qx + hInX, 0.72, qz);
+      plaza.add(hedge1);
+      const hedge2 = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.82, 0.92), this.hedgeMat);
+      hedge2.position.set(qx, 0.72, qz + hInZ);
+      plaza.add(hedge2);
+
+      // Hyper-realistic branching Oak trees with 512px alpha-cutout leaves
+      for (const [tx, tz, sc] of [
+        [-4.8, -4.6, 1.12],
+        [4.8, 4.6, 1.02],
+        [-4.6, 4.8, 0.94]
+      ]) {
+        const oak = this._createHyperOakTree(sc);
+        oak.position.set(qx + tx, 0.36, qz + tz);
+        plaza.add(oak);
+      }
+
+      // Corner graceful California Palm Tree greeting traffic at each plaza corner
+      const palm = this._createHyperPalmTree(11.0);
+      palm.position.set(qx + (qx > 0 ? 7.2 : -7.2), 0.36, qz + (qz > 0 ? 7.2 : -7.2));
+      palm.rotation.y = Math.atan2(qx, qz);
+      plaza.add(palm);
+    }
+
+    // --- GRAND 3-TIER MARBLE WATER FOUNTAIN AT (0, 0) ---
+    const step1 = new THREE.Mesh(new THREE.CylinderGeometry(18.8, 19.6, 0.46, 32), this.marbleMat);
+    step1.position.y = 0.23;
+    plaza.add(step1);
+
+    const basinWall = new THREE.Mesh(new THREE.TorusGeometry(17.6, 0.98, 12, 32), this.marbleMat);
+    basinWall.rotation.x = Math.PI / 2;
+    basinWall.position.y = 1.08;
+    plaza.add(basinWall);
+
+    const basinBase = new THREE.Mesh(new THREE.CylinderGeometry(18.0, 18.5, 1.04, 32), this.marbleMat);
+    basinBase.position.y = 0.56;
+    plaza.add(basinBase);
+
+    // Shimmering illuminated turquoise water pool!
+    this.fountainWaterTex = createFountainWaterTexture();
+    const waterMat = new THREE.MeshPhysicalMaterial({
+      map: this.fountainWaterTex,
+      color: 0x3be4ff,
+      emissive: 0x0b5878,
+      emissiveIntensity: 0.65,
+      roughness: 0.06,
+      metalness: 0.16,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      transparent: true,
+      opacity: 0.92
+    });
+    const waterDisc = new THREE.Mesh(new THREE.CylinderGeometry(17.2, 17.2, 0.2, 32), waterMat);
+    waterDisc.position.y = 1.16;
+    plaza.add(waterDisc);
+
+    // 3 Tiered carved marble pedestals, bowls & translucent cascading water curtains!
+    const cascadeMat = new THREE.MeshBasicMaterial({
+      color: 0xcff8ff,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const ped1 = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 3.2, 16), this.marbleMat);
+    ped1.position.y = 2.6;
+    plaza.add(ped1);
+    const bowl1 = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 3.2, 1.2, 24), this.marbleMat);
+    bowl1.position.y = 4.4;
+    plaza.add(bowl1);
+    const bowlWater1 = new THREE.Mesh(new THREE.CylinderGeometry(7.7, 7.7, 0.15, 24), waterMat);
+    bowlWater1.position.y = 4.98;
+    plaza.add(bowlWater1);
+    const curtain1 = new THREE.Mesh(new THREE.CylinderGeometry(8.15, 8.65, 3.8, 24, 1, true), cascadeMat);
+    curtain1.position.y = 3.05;
+    plaza.add(curtain1);
+
+    const ped2 = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.1, 3.0, 14), this.marbleMat);
+    ped2.position.y = 6.2;
+    plaza.add(ped2);
+    const bowl2 = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 1.8, 0.95, 20), this.marbleMat);
+    bowl2.position.y = 7.9;
+    plaza.add(bowl2);
+    const bowlWater2 = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.0, 0.15, 20), waterMat);
+    bowlWater2.position.y = 8.36;
+    plaza.add(bowlWater2);
+    const curtain2 = new THREE.Mesh(new THREE.CylinderGeometry(4.35, 4.75, 3.3, 20, 1, true), cascadeMat);
+    curtain2.position.y = 6.65;
+    plaza.add(curtain2);
+
+    // Sculpted Neoclassical Bronze Civic Urn & Finial (smooth LatheGeometry!)
+    const crownPed = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.15, 2.5, 14), this.marbleMat);
+    crownPed.position.y = 9.45;
+    plaza.add(crownPed);
+
+    const finialPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.85, 0.12),
+      new THREE.Vector2(0.55, 0.42),
+      new THREE.Vector2(1.05, 1.05),
+      new THREE.Vector2(0.92, 1.62),
+      new THREE.Vector2(0.38, 2.05),
+      new THREE.Vector2(0.52, 2.38),
+      new THREE.Vector2(0.14, 2.85),
+      new THREE.Vector2(0.0, 3.15)
+    ];
+    const bronzeFinial = new THREE.Mesh(new THREE.LatheGeometry(finialPts, 18), this.bronzeMat);
+    bronzeFinial.position.y = 10.6;
+    plaza.add(bronzeFinial);
+
+    // 16 Graceful Arcing Water Jet Streams + Foaming Splash Rings on the Pool!
+    const jetMat = new THREE.MeshBasicMaterial({
+      color: 0xd8faff,
+      transparent: true,
+      opacity: 0.56,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    const splashMat = new THREE.MeshBasicMaterial({
+      map: this.waterMistTex,
+      transparent: true,
+      opacity: 0.52,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const jetCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(ca * 14.5, 1.25, sa * 14.5),
+        new THREE.Vector3(ca * 10.2, 6.5, sa * 10.2),
+        new THREE.Vector3(ca * 5.8, 4.9, sa * 5.8)
+      ]);
+      plaza.add(new THREE.Mesh(new THREE.TubeGeometry(jetCurve, 14, 0.13, 6, false), jetMat));
+
+      // White foaming water splash ring at jet nozzle/landing
+      const foam = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), splashMat);
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.set(ca * 14.5, 1.28, sa * 14.5);
+      plaza.add(foam);
+    }
+
+    const fountainLight = new THREE.PointLight(0x38e4ff, 44, 52, 1.4);
+    fountainLight.position.set(0, 6.8, 0);
+    plaza.add(fountainLight);
+
+    // Soft Misty Water-Spray Sprites (replaces hard opaque balls with realistic sparkling fountain mist!)
+    this.fountainMistSprites = [];
+    const mistCount = 44;
+    for (let i = 0; i < mistCount; i++) {
+      const isCenter = i < 18;
+      const mat = new THREE.SpriteMaterial({
+        map: this.waterMistTex,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      plaza.add(sprite);
+      this.fountainMistSprites.push({
+        sprite,
+        isCenter,
+        angle: (i / (isCenter ? 18 : 26)) * Math.PI * 2 + Math.random() * 0.4,
+        phase: Math.random(),
+        speed: isCenter ? 0.58 + Math.random() * 0.32 : 0.44 + Math.random() * 0.28
+      });
+    }
+
+    // Vintage Plaza Globe Lamps (with warm glow halos!) & Wooden Park Benches neatly lining the inner fountain rim (r = 20.8m)
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const lx = Math.cos(a) * 21.0;
+      const lz = Math.sin(a) * 21.0;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 4.6, 8), this.darkMat);
+      post.position.set(lx, 2.3, lz);
+      plaza.add(post);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), this.bulbMat);
+      globe.position.set(lx, 4.75, lz);
+      plaza.add(globe);
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      halo.scale.set(2.8, 2.8, 1);
+      halo.position.set(lx, 4.75, lz);
+      plaza.add(halo);
+
+      // Wooden park bench facing the fountain right between lamps!
+      const ba = a + Math.PI / 8;
+      const bench = this._createParkBench();
+      bench.position.set(Math.cos(ba) * 20.6, 0, Math.sin(ba) * 20.6);
+      bench.rotation.y = Math.atan2(-Math.cos(ba), -Math.sin(ba));
+      plaza.add(bench);
+    }
+
+    this.scene.add(plaza);
+  }
+
+  /**
+   * Builds all 8 handcrafted named city blocks surrounding Central Fountain Plaza!
+   */
+  _buildLandmarkDistricts() {
+    const makeBlockBase = (bx, bz) => {
+      const g = new THREE.Group();
+      g.position.set(bx, 0.04, bz);
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(93.2, 93.2), this.sidewalkMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.receiveShadow = true;
+      g.add(pad);
+      this.scene.add(g);
+      return g;
+    };
+
+    const addOfficeBuilding = (parent, x, z, w, h, d, facadeIdx = 0, setback = true) => {
+      const isGlass = facadeIdx < 2;
+      const podiumH = Math.min(4.2, h * 0.2);
+      const podium = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, podiumH, d * 1.04), this.darkMarbleMat);
+      podium.position.set(x, podiumH * 0.5, z);
+      parent.add(podium);
+
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(w, h - podiumH, d), this.facadeMats[facadeIdx]);
+      shaft.position.set(x, podiumH + (h - podiumH) * 0.5, z);
+      parent.add(shaft);
+
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.6, d * 1.05), isGlass ? this.steelMat : this.marbleMat);
+      cornice.position.set(x, h + 0.2, z);
+      parent.add(cornice);
+
+      let topY = h + 0.5;
+      if (setback && h > 24) {
+        const th = 6.5;
+        const tier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, th, d * 0.72), this.facadeMats[facadeIdx]);
+        tier.position.set(x, topY + th * 0.5, z);
+        parent.add(tier);
+        topY += th;
+      }
+      const mech = new THREE.Mesh(new THREE.BoxGeometry(w * 0.38, 2.2, d * 0.38), this.darkMat);
+      mech.position.set(x, topY + 1.1, z);
+      parent.add(mech);
+      return topY;
+    };
+
+    // =====================================================================
+    // 1. NORTH-WEST (-108, -108): FIRST NATIONAL BANK (Classical Columns!)
+    // =====================================================================
+    {
+      const blk = makeBlockBase(-108, -108);
+
+      // Grand stepped classical marble platform
+      const steps = new THREE.Mesh(new THREE.BoxGeometry(44, 1.8, 36), this.marbleMat);
+      steps.position.set(12, 0.9, 12);
+      blk.add(steps);
+
+      // Main classical Bank Hall with carved Beaux-Arts arched window stone facade!
+      const bankHall = new THREE.Mesh(new THREE.BoxGeometry(36, 17, 26), this.civicStoneMat);
+      bankHall.position.set(12, 10.3, 8);
+      blk.add(bankHall);
+
+      // Recessed glowing bronze grand bank lobby doorway
+      const bankDoor = new THREE.Mesh(new THREE.BoxGeometry(6.2, 7.2, 0.5), this.bronzeMat);
+      bankDoor.position.set(12, 5.4, 21.1);
+      blk.add(bankDoor);
+      const bankGlow = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 5.8), this.warmWindowMat);
+      bankGlow.position.set(12, 5.4, 21.4);
+      blk.add(bankGlow);
+
+      // 6 Towering Fluted Classical Bank Columns along the grand portico facing South (+Z)!
+      for (let i = 0; i < 6; i++) {
+        const cx = 12 - 15 + i * 6;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.88, 15.5, 12), this.marbleMat);
+        col.position.set(cx, 9.6, 26.2);
+        blk.add(col);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 2.1), this.marbleMat);
+        cap.position.set(cx, 17.5, 26.2);
+        blk.add(cap);
+      }
+
+      // Classical Triangular Marble Pediment Gable facing straight South (+Z) over the columns & sign!
+      const architrave = new THREE.Mesh(new THREE.BoxGeometry(38, 2.4, 31), this.marbleMat);
+      architrave.position.set(12, 19.2, 13);
+      blk.add(architrave);
+
+      const pedShape = new THREE.Shape();
+      pedShape.moveTo(-19.4, 0);
+      pedShape.lineTo(19.4, 0);
+      pedShape.lineTo(0, 6.4);
+      pedShape.closePath();
+      const pedGeo = new THREE.ExtrudeGeometry(pedShape, {
+        depth: 3.8,
+        bevelEnabled: true,
+        bevelThickness: 0.28,
+        bevelSize: 0.24,
+        bevelSegments: 2
+      });
+      const pediment = new THREE.Mesh(pedGeo, this.marbleMat);
+      pediment.position.set(12, 20.4, 24.4);
+      blk.add(pediment);
+
+      // Recessed dark-stone tympanum detail inside the front pediment triangle
+      const tympShape = new THREE.Shape();
+      tympShape.moveTo(-15.5, 0.55);
+      tympShape.lineTo(15.5, 0.55);
+      tympShape.lineTo(0, 5.1);
+      tympShape.closePath();
+      const tympanum = new THREE.Mesh(new THREE.ShapeGeometry(tympShape), this.darkMarbleMat);
+      tympanum.position.set(12, 20.4, 28.52);
+      blk.add(tympanum);
+
+      const bankDome = new THREE.Mesh(new THREE.SphereGeometry(8.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), this.goldMat);
+      bankDome.position.set(12, 20.3, 8);
+      blk.add(bankDome);
+
+      this._addSign(blk, 'FIRST NATIONAL BANK', 'FEDERAL RESERVE VAULT', 18, 4.4, 12, 20.0, 29.0, 0, '#102418', '#ffd24d');
+      this._addSign(blk, 'FIRST NATIONAL BANK', 'EST. 1924', 16, 4.0, 31.4, 16.5, 12, Math.PI / 2, '#102418', '#ffd24d');
+
+      // Adjacent Reserve Office Annex & Vault Tower
+      addOfficeBuilding(blk, -24, -18, 26, 34, 28, 0);
+      addOfficeBuilding(blk, -24, 20, 22, 20, 22, 2, false);
+
+      // Framed marble street planters with realistic Oak trees flanking the Bank steps
+      for (const [px, pz] of [
+        [36, 34],
+        [-10, 36]
+      ]) {
+        const planter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.65, 3.4), this.marbleMat);
+        planter.position.set(px, 0.32, pz);
+        blk.add(planter);
+        const tree = this._createHyperOakTree(0.92);
+        tree.position.set(px, 0.62, pz);
+        blk.add(tree);
+      }
+    }
+
+    // =====================================================================
+    // 2. NORTH (0, -108): APEX CORPORATE WORK TOWERS (Skybridge & Helipad!)
+    // =====================================================================
+    {
+      const blk = makeBlockBase(0, -108);
+
+      const topLeft = addOfficeBuilding(blk, -20, 4, 26, 46, 28, 0, true);
+      const topRight = addOfficeBuilding(blk, 22, 4, 26, 38, 28, 1, true);
+
+      // Iconic Illuminated Glass Skybridge linking the twin corporate work towers!
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(20, 4.2, 6.5), this.glassMat);
+      bridge.position.set(1, 22, 4);
+      blk.add(bridge);
+      const bridgeTrim = new THREE.Mesh(new THREE.BoxGeometry(20.4, 0.45, 7.0), this.cyanAccentMat);
+      bridgeTrim.position.set(1, 19.9, 4);
+      blk.add(bridgeTrim);
+
+      // Rooftop Helipad ("H") on the taller work tower!
+      const heliPad = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 14),
+        new THREE.MeshStandardMaterial({ map: createHelipadTexture(), roughness: 0.7 })
+      );
+      heliPad.rotation.x = -Math.PI / 2;
+      heliPad.position.set(-20, topLeft + 2.3, 4);
+      blk.add(heliPad);
+
+      this._addSign(blk, 'APEX CORP', 'CORPORATE WORK TOWERS', 18, 4.6, 1, 26.5, 8.2, 0, '#0a182e', '#00e5ff');
+      this._addSign(blk, 'WORLD TRADE OFFICES', 'EXECUTIVE CENTER', 16, 4.0, 22, 16, 18.6, 0, '#0e1726', '#ffd24d');
+
+      // Rear office annex
+      addOfficeBuilding(blk, 0, -28, 52, 26, 20, 3, false);
+      void topRight;
+    }
+
+    // =====================================================================
+    // 3. NORTH-EAST (+108, -108): METRO POLICE HQ & CIVIC COURTHOUSE
+    // =====================================================================
+    {
+      const blk = makeBlockBase(108, -108);
+
+      // Imposing Granite & Blue-Glass Police HQ
+      addOfficeBuilding(blk, -16, 14, 34, 28, 28, 0, true);
+      this._addSign(blk, 'METRO POLICE HQ', 'HIGHWAY PATROL PRECINCT 01', 18, 4.8, -16, 16.5, 28.6, 0, '#0c1c3b', '#3b9eff');
+      this._addSign(blk, 'POLICE HQ', 'DISPATCH CENTER', 15, 4.2, -33.6, 16.5, 14, -Math.PI / 2, '#0c1c3b', '#ff3b5c');
+
+      // Rooftop steel radio communications mast with glowing red beacon
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.85, 22, 6), this.steelMat);
+      mast.position.set(-16, 44, 14);
+      blk.add(mast);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), this.redLampMat);
+      beacon.position.set(-16, 55.2, 14);
+      blk.add(beacon);
+
+      // Civic Courthouse & Precinct Tower
+      addOfficeBuilding(blk, 22, -16, 28, 34, 32, 3, true);
+      addOfficeBuilding(blk, -18, -24, 26, 22, 20, 2, false);
+    }
+
+    // =====================================================================
+    // 4. WEST (-108, 0): METRO INVESTMENT BANK & STOCK EXCHANGE (LED Ticker!)
+    // =====================================================================
+    {
+      const blk = makeBlockBase(-108, 0);
+
+      // Sleek Obsidian & Gold Investment Bank Tower facing East toward Central Fountain Plaza!
+      addOfficeBuilding(blk, 14, -8, 30, 50, 30, 1, true);
+
+      // Live scrolling glowing LED financial stock ticker wrapping the bank podium!
+      this.stockTickerTex = createStockTickerTexture();
+      const tickerMat = new THREE.MeshBasicMaterial({ map: this.stockTickerTex });
+      const tickerEast = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 3.0), tickerMat);
+      tickerEast.rotation.y = Math.PI / 2;
+      tickerEast.position.set(29.8, 7.2, -8);
+      blk.add(tickerEast);
+
+      const tickerSouth = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 3.0), tickerMat);
+      tickerSouth.position.set(14, 7.2, 7.8);
+      blk.add(tickerSouth);
+
+      this._addSign(blk, 'METRO BANK', 'GLOBAL INVESTMENT TOWER', 18, 4.8, 29.8, 17, -8, Math.PI / 2, '#0b101d', '#ffd24d');
+      this._addSign(blk, 'STOCK EXCHANGE', 'WALL PLAZA', 15, 3.8, 14, 15, 7.8, 0, '#0b101d', '#24ff88');
+
+      // Adjacent Brick Law & Accounting Work Buildings
+      addOfficeBuilding(blk, -22, 18, 28, 24, 28, 2, false);
+      addOfficeBuilding(blk, -22, -22, 26, 32, 26, 0, true);
+      addOfficeBuilding(blk, 18, 26, 24, 18, 22, 3, false);
+    }
+
+    // =====================================================================
+    // 5. EAST (+108, 0): TECH WORK CAMPUS & 24H COFFEE CORNER
+    // =====================================================================
+    {
+      const blk = makeBlockBase(108, 0);
+
+      // Futuristic Stepped Glass Tech Hub with glowing cyan architectural LED ribs!
+      addOfficeBuilding(blk, 8, -10, 34, 42, 32, 0, true);
+      for (const cy of [12, 24, 36]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(34.6, 0.45, 32.6), this.cyanAccentMat);
+        band.position.set(8, cy, -10);
+        blk.add(band);
+      }
+      this._addSign(blk, 'TECH HUB', 'INNOVATION WORK CAMPUS', 18, 4.6, -9.4, 18, -10, -Math.PI / 2, '#081b26', '#00e5ff');
+
+      // Cozy Corner 24H Metro Coffee & Work Café with striped awning & outdoor bistro umbrellas!
+      const cafe = new THREE.Mesh(new THREE.BoxGeometry(20, 9.5, 20), this.facadeMats[2]);
+      cafe.position.set(-24, 4.75, 24);
+      blk.add(cafe);
+      const awning = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.45, 3.6), this.cafeAwningMat);
+      awning.position.set(-24, 4.3, 34.8);
+      awning.rotation.x = 0.28;
+      blk.add(awning);
+      const cafeGlow = new THREE.Mesh(new THREE.PlaneGeometry(16, 3.2), this.warmWindowMat);
+      cafeGlow.position.set(-24, 2.2, 34.08);
+      blk.add(cafeGlow);
+      this._addSign(blk, '24H COFFEE', 'METRO BISTRO', 12, 3.2, -34.3, 7.2, 24, -Math.PI / 2, '#2b1610', '#ffcf70');
+
+      const cafePalm = this._createHyperPalmTree(9.5);
+      cafePalm.position.set(-37, 0, 37);
+      blk.add(cafePalm);
+
+      // Rear Office Tower
+      addOfficeBuilding(blk, 16, 26, 26, 28, 24, 1, true);
+      addOfficeBuilding(blk, -24, -24, 22, 22, 22, 3, false);
+    }
+
+    // =====================================================================
+    // 6. SOUTH-WEST (-108, +108): GRAND HOTEL & SHOPPING GALLERIA
+    // =====================================================================
+    {
+      const blk = makeBlockBase(-108, 108);
+
+      // Luxury Art-Deco Grand Hotel Tower
+      addOfficeBuilding(blk, 14, -14, 30, 44, 28, 2, true);
+      const marquee = new THREE.Mesh(
+        new THREE.BoxGeometry(16, 1.4, 6),
+        new THREE.MeshStandardMaterial({ color: 0x8a1024, roughness: 0.35 })
+      );
+      marquee.position.set(14, 5.2, -30.5);
+      blk.add(marquee);
+      this._addSign(blk, 'GRAND HOTEL', '★★★★★ LUXURY SUITES', 16, 4.4, 14, 14, -28.6, Math.PI, '#380914', '#ffd24d');
+      this._addSign(blk, 'GRAND HOTEL', 'DOWNTOWN', 15, 4.0, 29.6, 16, -14, Math.PI / 2, '#380914', '#ffd24d');
+
+      // Glass-Domed City Shopping Galleria
+      const mall = new THREE.Mesh(new THREE.BoxGeometry(36, 13, 30), this.facadeMats[3]);
+      mall.position.set(-20, 6.5, 16);
+      blk.add(mall);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(12, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), this.glassMat);
+      dome.position.set(-20, 13, 16);
+      blk.add(dome);
+      this._addSign(blk, 'CITY GALLERIA', 'SHOPPING & DINING', 16, 3.8, -20, 11, 0.5, Math.PI, '#122238', '#ff8fab');
+
+      // Palms & oaks framing the Luxury Grand Hotel porte-cochère entrance
+      for (const [px, pz] of [
+        [32, -35],
+        [-4, -35]
+      ]) {
+        const palm = this._createHyperPalmTree(10.5);
+        palm.position.set(px, 0, pz);
+        blk.add(palm);
+      }
+    }
+
+    // =====================================================================
+    // 7. SOUTH (0, +108): METRO GENERAL HOSPITAL & DOMED CITY HALL
+    // =====================================================================
+    {
+      const blk = makeBlockBase(0, 108);
+
+      // Crisp Modern Precast White & Glass Metro Hospital with ambulance bay canopy!
+      const hosp = new THREE.Mesh(new THREE.BoxGeometry(32, 24, 26), this.hospitalMat);
+      hosp.position.set(20, 12, 8);
+      blk.add(hosp);
+      const ambCanopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 7), this.steelMat);
+      ambCanopy.position.set(20, 4.6, -8.5);
+      blk.add(ambCanopy);
+      for (const sx of [14, 26]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.6, 8), this.steelMat);
+        post.position.set(sx, 2.3, -11.5);
+        blk.add(post);
+      }
+      // Glowing Red Medical Cross on facade
+      const crossH = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.0, 0.5), this.redLampMat);
+      crossH.position.set(20, 19, -5.2);
+      blk.add(crossH);
+      const crossV = new THREE.Mesh(new THREE.BoxGeometry(2.0, 6.5, 0.5), this.redLampMat);
+      crossV.position.set(20, 19, -5.2);
+      blk.add(crossV);
+      this._addSign(blk, 'METRO HOSPITAL', '24H EMERGENCY CENTER', 16, 4.0, 20, 11.5, -5.3, Math.PI, '#ffffff', '#e61c2e', '#101828');
+
+      // Neoclassical Domed City Hall with carved Beaux-Arts stone facade & portico columns!
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 16, 26), this.civicStoneMat);
+      hall.position.set(-20, 8, -12);
+      blk.add(hall);
+      for (let c = 0; c < 4; c++) {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 14, 10), this.marbleMat);
+        col.position.set(-29 + c * 6, 7, -26.2);
+        blk.add(col);
+      }
+      const hallDome = new THREE.Mesh(new THREE.SphereGeometry(9.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), this.marbleMat);
+      hallDome.position.set(-20, 16, -12);
+      blk.add(hallDome);
+      const cupola = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 3.2, 10), this.warmWindowMat);
+      cupola.position.set(-20, 25.5, -12);
+      blk.add(cupola);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.55, 5.5, 8), this.goldMat);
+      spire.position.set(-20, 29.8, -12);
+      blk.add(spire);
+      this._addSign(blk, 'CITY HALL', 'CIVIC PLAZA SOUTH', 16, 4.0, -20, 13.5, -26.8, Math.PI, '#182232', '#ffd24d');
+
+      addOfficeBuilding(blk, -18, 24, 26, 22, 20, 3, false);
+
+      // Civic plaza oaks flanking City Hall & Hospital approach facing the Fountain
+      for (const [px, pz] of [
+        [-38, -34],
+        [4, -34],
+        [36, -34]
+      ]) {
+        const planter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.6, 3.2), this.marbleMat);
+        planter.position.set(px, 0.3, pz);
+        blk.add(planter);
+        const oak = this._createHyperOakTree(0.88);
+        oak.position.set(px, 0.58, pz);
+        blk.add(oak);
+      }
+    }
+
+    // =====================================================================
+    // 8. SOUTH-EAST (+108, +108): MULTI-LEVEL PARKING GARAGE & WORK LOFTS
+    // =====================================================================
+    {
+      const blk = makeBlockBase(108, 108);
+
+      // Realistic Open Multi-Level Concrete Parking Garage with interior fluorescent deck lighting!
+      const deckW = 34;
+      const deckD = 28;
+      for (let f = 0; f < 5; f++) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(deckW, 0.7, deckD), this.concreteMat);
+        slab.position.set(-16, f * 3.6 + 0.35, -14);
+        blk.add(slab);
+        const wallF = new THREE.Mesh(new THREE.BoxGeometry(deckW, 1.15, 0.45), this.concreteMat);
+        wallF.position.set(-16, f * 3.6 + 1.0, -14 - deckD * 0.5 + 0.25);
+        blk.add(wallF);
+        const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, deckD), this.concreteMat);
+        wallL.position.set(-16 - deckW * 0.5 + 0.25, f * 3.6 + 1.0, -14);
+        blk.add(wallL);
+        if (f < 4) {
+          // Warm glowing interior garage light strip visible between decks
+          const deckLight = new THREE.Mesh(new THREE.BoxGeometry(24, 0.22, 1.2), this.bulbMat);
+          deckLight.position.set(-16, f * 3.6 + 3.2, -24);
+          blk.add(deckLight);
+        }
+      }
+      // Corner concrete columns of the parking deck
+      for (const px of [-32, -16, 0]) {
+        for (const pz of [-27, -1]) {
+          const col = new THREE.Mesh(new THREE.BoxGeometry(1.1, 16, 1.1), this.concreteMat);
+          col.position.set(px, 8, pz);
+          blk.add(col);
+        }
+      }
+      this._addSign(blk, 'P  PARKING', 'PUBLIC GARAGE • OPEN', 15, 4.0, -33.4, 12.5, -14, -Math.PI / 2, '#0c3b8a', '#ffffff');
+
+      // Brick Work Lofts & Business Center
+      addOfficeBuilding(blk, 22, -10, 26, 30, 32, 2, true);
+      addOfficeBuilding(blk, 14, 26, 34, 24, 22, 0, false);
+      addOfficeBuilding(blk, -22, 24, 24, 20, 24, 3, false);
+
+      // Straight-facing Metro Billboard on the work loft roof
+      const bbTex = createBillboardTexture(0);
+      const bb = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 7),
+        new THREE.MeshStandardMaterial({ map: bbTex, emissiveMap: bbTex, emissive: 0xffffff, emissiveIntensity: 0.45 })
+      );
+      bb.position.set(22, 36, -26.2);
+      bb.rotation.y = Math.PI;
+      blk.add(bb);
+    }
+  }
+
+  /**
+   * Dense outer skyline ring encircling the entire 4x4 downtown map in ONLY 4 InstancedMesh draw calls!
+   */
+  _buildOuterSkylineBackdrop() {
+    const unitBox = new THREE.BoxGeometry(1, 1, 1);
+    const ringCoords = [];
+
+    // Perimeter outer blocks outside +/- 172m on all 4 sides
+    for (let x = -310; x <= 310; x += 36) {
+      for (const z of [-210, -265, 210, 265]) {
+        ringCoords.push([x, z]);
+      }
+    }
+    for (let z = -175; z <= 175; z += 36) {
+      for (const x of [-210, -265, 210, 265]) {
+        ringCoords.push([x, z]);
+      }
+    }
+
+    const insts = this.facadeMats.map((mat) => {
+      const m = new THREE.InstancedMesh(unitBox, mat, ringCoords.length);
+      m.count = 0;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      return m;
+    });
+
+    ringCoords.forEach(([x, z], idx) => {
+      const mIdx = idx % insts.length;
+      const w = 22 + ((idx * 37) % 12);
+      const d = 22 + ((idx * 53) % 12);
+      const h = 26 + ((idx * 71) % 44);
+      this._dummy.position.set(x, h * 0.5, z);
+      this._dummy.rotation.set(0, 0, 0);
+      this._dummy.scale.set(w, h, d);
+      this._dummy.updateMatrix();
+      insts[mIdx].setMatrixAt(insts[mIdx].count++, this._dummy.matrix);
+    });
+
+    for (const m of insts) m.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Smoothly animates the Central Water Fountain jets/ripples & scrolls the Bank LED Stock Ticker (< 0.1ms/frame!)
+   */
+  update(dt) {
+    this.fountainClock += dt;
+
+    if (this.fountainWaterTex) {
+      this.fountainWaterTex.rotation = this.fountainClock * 0.18;
+      this.fountainWaterTex.center.set(0.5, 0.5);
+    }
+
+    if (this.stockTickerTex) {
+      this.stockTickerTex.offset.x += dt * 0.16;
+    }
+
+    if (this.fountainMistSprites) {
+      for (let i = 0; i < this.fountainMistSprites.length; i++) {
+        const p = this.fountainMistSprites[i];
+        p.phase = (p.phase + dt * p.speed) % 1;
+        const t = p.phase;
+        const ca = Math.cos(p.angle);
+        const sa = Math.sin(p.angle);
+
+        if (p.isCenter) {
+          const r = 0.25 + t * 3.6;
+          const y = 11.4 + Math.sin(t * Math.PI) * 7.6 - t * 3.2;
+          p.sprite.position.set(ca * r, y, sa * r);
+          const sc = 1.4 + Math.sin(t * Math.PI) * 2.4;
+          p.sprite.scale.set(sc, sc, 1);
+          p.sprite.material.opacity = Math.sin(t * Math.PI) * 0.68;
+        } else {
+          const r = THREE.MathUtils.lerp(14.5, 5.6, t);
+          const y = 1.35 + Math.sin(t * Math.PI) * 6.0 + t * 3.5;
+          p.sprite.position.set(ca * r, y, sa * r);
+          const sc = 1.1 + Math.sin(t * Math.PI) * 1.9;
+          p.sprite.scale.set(sc, sc, 1);
+          p.sprite.material.opacity = Math.sin(t * Math.PI) * 0.58;
+        }
+      }
+    }
+  }
+}

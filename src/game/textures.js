@@ -467,6 +467,110 @@ export function createPoliceDoorTexture() {
   return tex;
 }
 
+/**
+ * Photorealistic feathered pinnate Palm Frond alpha-cutout texture
+ * with woody central rachis spine and 56 serrated sunlit leaflets.
+ */
+export function createPalmFrondTexture() {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(44921);
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Woody central stem / rachis tapering from base (bottom) to tip (top)
+  const stemGrad = ctx.createLinearGradient(0, h, 0, 0);
+  stemGrad.addColorStop(0, '#5a5328');
+  stemGrad.addColorStop(0.5, '#466828');
+  stemGrad.addColorStop(1, '#688a34');
+  ctx.fillStyle = stemGrad;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5 - 6, h);
+  ctx.lineTo(w * 0.5 + 6, h);
+  ctx.lineTo(w * 0.5 + 1.5, 16);
+  ctx.lineTo(w * 0.5 - 1.5, 16);
+  ctx.closePath();
+  ctx.fill();
+
+  // Individual feathered pinnate leaflets radiating cleanly off both sides
+  const pairs = 28;
+  for (let i = 0; i < pairs; i++) {
+    const t = i / (pairs - 1); // 0 at base, 1 at tip
+    const y = h - 36 - t * (h - 56);
+    const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.94 + 0.14);
+    const len = 18 + env * (w * 0.45);
+
+    for (const side of [-1, 1]) {
+      const droop = 10 + (1 - t) * 14 + (rand() - 0.5) * 6;
+      const tipX = w * 0.5 + side * len;
+      const tipY = y - droop;
+      const midX = w * 0.5 + side * len * 0.52;
+      const midY = y - droop * 0.45 - 6;
+
+      const g = Math.floor(72 + t * 34 + rand() * 24);
+      const r = Math.floor(32 + t * 24 + rand() * 14);
+      const b = Math.floor(24 + rand() * 12);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, y + 3);
+      ctx.quadraticCurveTo(midX, midY - 4, tipX, tipY);
+      ctx.quadraticCurveTo(midX, midY + 5, w * 0.5, y - 3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle sunlit upper vein highlight on leaflet
+      ctx.strokeStyle = `rgba(170, 206, 86, ${0.18 + t * 0.16})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, y);
+      ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Weathered teak/cedar wood plank texture for park benches and outdoor fixtures
+ */
+export function createWoodGrainTexture() {
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(99103);
+
+  ctx.fillStyle = '#6c472a';
+  ctx.fillRect(0, 0, w, h);
+
+  // Horizontal wood grain fibers
+  for (let y = 0; y < h; y += 2) {
+    const shade = Math.floor((rand() - 0.5) * 26);
+    ctx.fillStyle = `rgb(${108 + shade}, ${71 + Math.floor(shade * 0.7)}, ${42 + Math.floor(shade * 0.5)})`;
+    ctx.fillRect(0, y, w, 2);
+  }
+  // Plank slat seams
+  ctx.fillStyle = 'rgba(20, 12, 6, 0.55)';
+  for (let y = 32; y < h; y += 32) {
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createLicensePlateTexture(text = 'OUTLAW') {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
@@ -1094,6 +1198,340 @@ export function createBuildingTexture() {
   return tex;
 }
 
+/**
+ * Hyper-realistic mowed park lawn grass PBR textures (Albedo + Bump) for Central Fountain Plaza
+ */
+export function createHyperGrassPBRMaps() {
+  const size = 512;
+  const rand = mulberry32(8381);
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cctx = colorCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d');
+
+  cctx.fillStyle = '#244524';
+  cctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  // Subtle mowed park lawn stripes
+  for (let x = 0; x < size; x += 64) {
+    cctx.fillStyle = (x / 64) % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+    cctx.fillRect(x, 0, 64, size);
+  }
+
+  // Organic grass blade & clover variation
+  for (let i = 0; i < 42000; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    const g = 48 + Math.floor(rand() * 48);
+    const r = Math.floor(g * (0.52 + rand() * 0.16));
+    const b = Math.floor(g * (0.36 + rand() * 0.12));
+    cctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    cctx.fillRect(x, y, 2, 3);
+
+    const bv = 55 + Math.floor(rand() * 145);
+    bctx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+    bctx.fillRect(x, y, 2, 3);
+  }
+
+  const make = (canvas, isColor) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(3, 3);
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  return { map: make(colorCanvas, true), bumpMap: make(bumpCanvas, false) };
+}
+
+/**
+ * High-res 512x512 hyper-realistic botanical leaf cluster texture with twigs & sunlit depth
+ */
+export function createHyperLeafFoliageTexture() {
+  const size = 512;
+  const rand = mulberry32(9491);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, size, size);
+
+  // Fine dark woody inner twigs branching outward
+  ctx.strokeStyle = '#36261a';
+  ctx.lineCap = 'round';
+  for (let b = 0; b < 14; b++) {
+    const a = (b / 14) * Math.PI * 2 + (rand() - 0.5) * 0.3;
+    const len = 110 + rand() * 90;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(256, 256);
+    ctx.quadraticCurveTo(
+      256 + Math.cos(a + 0.2) * len * 0.5,
+      256 + Math.sin(a + 0.2) * len * 0.5,
+      256 + Math.cos(a) * len,
+      256 + Math.sin(a) * len
+    );
+    ctx.stroke();
+  }
+
+  // 420 overlapping realistic organic leaves (deep shadow core -> mid emerald -> golden-hour backlit edge leaves!)
+  for (let i = 0; i < 420; i++) {
+    const angle = rand() * Math.PI * 2;
+    const r = Math.pow(rand(), 0.62) * 208;
+    const cx = 256 + Math.cos(angle) * r;
+    const cy = 256 + Math.sin(angle) * r;
+    const rot = angle + (rand() - 0.5) * 1.6;
+    const lw = 14 + rand() * 18;
+    const lh = 26 + rand() * 26;
+
+    const edgeFactor = r / 208;
+    const shade = rand();
+    let col;
+    if (edgeFactor < 0.45 && shade < 0.6) {
+      col = '#112516'; // deep interior canopy shadow
+    } else if (shade < 0.45) {
+      col = '#1d3c21';
+    } else if (shade < 0.80) {
+      col = '#2d572a';
+    } else if (shade < 0.94) {
+      col = '#447032';
+    } else {
+      col = '#6b853a'; // warm golden-hour sunset rim leaf
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(0, -lh * 0.5);
+    ctx.quadraticCurveTo(lw * 0.65, 0, 0, lh * 0.5);
+    ctx.quadraticCurveTo(-lw * 0.65, 0, 0, -lh * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle central leaf vein highlight
+    ctx.strokeStyle = 'rgba(255, 255, 220, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, -lh * 0.4);
+    ctx.lineTo(0, lh * 0.4);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Dense trimmed boxwood hedge leafy texture for plaza borders
+ */
+export function createHedgeTexture() {
+  const size = 256;
+  const rand = mulberry32(4141);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#142d18';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 3200; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const g = 38 + Math.floor(rand() * 54);
+    ctx.fillStyle = `rgb(${Math.floor(g * 0.45)}, ${g}, ${Math.floor(g * 0.38)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 4 + rand() * 3, 2.5 + rand() * 2, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Soft glowing water mist / spray puff texture for realistic fountain cascades & splashes
+ */
+export function createWaterMistTexture() {
+  const size = 128;
+  const rand = mulberry32(7878);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, size, size);
+  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 58);
+  g.addColorStop(0.0, 'rgba(235, 252, 255, 0.92)');
+  g.addColorStop(0.35, 'rgba(170, 238, 255, 0.52)');
+  g.addColorStop(0.7, 'rgba(110, 215, 250, 0.16)');
+  g.addColorStop(1.0, 'rgba(80, 195, 240, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Sparkling water droplet specks inside the mist
+  for (let i = 0; i < 24; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = rand() * 44;
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.35 + rand() * 0.5})`;
+    ctx.beginPath();
+    ctx.arc(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 1.4 + rand() * 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Realistic Metro General Hospital facade texture (precast white architectural concrete + lit clinical ribbon windows)
+ */
+export function createHospitalFacadeTexture() {
+  const w = 256;
+  const h = 256;
+  const rand = mulberry32(5151);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#dde3ec';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle architectural precast panel seams
+  ctx.strokeStyle = 'rgba(120, 132, 148, 0.35)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x < w; x += 32) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+
+  // Horizontal clinical ribbon windows with warm/cool lit hospital rooms
+  for (let r = 0; r < 7; r++) {
+    const y = 18 + r * 34;
+    ctx.fillStyle = '#1e3044';
+    ctx.fillRect(10, y, w - 20, 17);
+    for (let c = 0; c < 8; c++) {
+      const wx = 14 + c * 29;
+      const lit = rand() > 0.34;
+      ctx.fillStyle = lit
+        ? (rand() > 0.35 ? 'rgba(230, 246, 255, 0.85)' : 'rgba(255, 234, 192, 0.78)')
+        : 'rgba(42, 74, 108, 0.85)';
+      ctx.fillRect(wx, y + 2, 23, 13);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Realistic Neoclassical Stone & Arched Window Facade for First National Bank & City Hall
+ */
+export function createCivicStoneFacadeTexture() {
+  const w = 256;
+  const h = 256;
+  const rand = mulberry32(6262);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#d6cfc2';
+  ctx.fillRect(0, 0, w, h);
+
+  // Ashlar cut limestone block courses
+  ctx.strokeStyle = 'rgba(84, 76, 66, 0.25)';
+  ctx.lineWidth = 1.5;
+  for (let y = 0; y < h; y += 20) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+    const offset = (y / 20) % 2 === 0 ? 0 : 20;
+    for (let x = offset; x < w; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 20);
+      ctx.stroke();
+    }
+  }
+
+  // Arched Beaux-Arts windows glowing warmly at dusk
+  for (let r = 0; r < 3; r++) {
+    const wy = 24 + r * 78;
+    for (let c = 0; c < 4; c++) {
+      const wx = 20 + c * 58;
+      // Recessed stone frame
+      ctx.fillStyle = '#5c554c';
+      ctx.fillRect(wx - 3, wy + 12, 34, 46);
+      ctx.beginPath();
+      ctx.arc(wx + 14, wy + 14, 17, Math.PI, 0);
+      ctx.fill();
+
+      // Warm lit window glass + mullions
+      const lit = rand() > 0.22;
+      ctx.fillStyle = lit ? '#ffd98c' : '#2a3648';
+      ctx.fillRect(wx, wy + 14, 28, 42);
+      ctx.beginPath();
+      ctx.arc(wx + 14, wy + 14, 14, Math.PI, 0);
+      ctx.fill();
+
+      ctx.strokeStyle = '#3b352e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(wx + 14, wy);
+      ctx.lineTo(wx + 14, wy + 56);
+      ctx.moveTo(wx, wy + 34);
+      ctx.lineTo(wx + 28, wy + 34);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Red-and-cream striped café awning fabric texture
+ */
+export function createCafeAwningTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  for (let x = 0; x < 256; x += 32) {
+    ctx.fillStyle = (x / 32) % 2 === 0 ? '#a81c2e' : '#f2ece1';
+    ctx.fillRect(x, 0, 32, 128);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+
 export function createGlowTexture(innerColor = '#ffffff', outerColor = 'rgba(255,255,255,0)') {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -1387,5 +1825,260 @@ export function createDashboardClusterTexture() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Crisp illuminated architectural landmark signage (Banks, Office Towers, Police HQ, Hotel, Hospital, Parking)
+ */
+export function createLandmarkSignTexture(title, subtitle = '', bg = '#101828', accent = '#ffcf48', textColor = '#ffffff') {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 512, 160);
+
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, 492, 140);
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = textColor;
+  if (subtitle) {
+    drawFittedText(ctx, title, 256, 62, 444, '900', 50);
+    ctx.fillStyle = accent;
+    drawFittedText(ctx, subtitle, 256, 118, 444, '800', 28);
+  } else {
+    drawFittedText(ctx, title, 256, 82, 444, '900', 58);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Glowing LED financial stock ticker wrap for the Metro Investment Bank
+ */
+export function createStockTickerTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#080e1a';
+  ctx.fillRect(0, 0, 1024, 96);
+  ctx.fillStyle = '#142642';
+  ctx.fillRect(0, 0, 1024, 6);
+  ctx.fillRect(0, 90, 1024, 6);
+
+  ctx.font = '900 36px monospace';
+  ctx.textBaseline = 'middle';
+  const items = [
+    ['METRO +4.8%', '#24ff88'],
+    ['GOLD $2,840', '#ffd24d'],
+    ['APEX +9.2%', '#24ff88'],
+    ['BANK +3.1%', '#44ccff'],
+    ['DOW +214', '#24ff88']
+  ];
+  let x = 22;
+  for (const [txt, col] of items) {
+    ctx.fillStyle = col;
+    ctx.fillText(txt, x, 48);
+    x += ctx.measureText(txt).width + 36;
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Veined classical travertine marble texture for the Central Fountain, First National Bank & City Hall
+ */
+export function createMarbleStoneTexture(baseHex = '#d8d2c6') {
+  const size = 256;
+  const rand = mulberry32(6041);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+
+  // Fine mineral grain
+  for (let i = 0; i < 6000; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(60,55,48,0.08)';
+    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+  }
+
+  // Subtle carved stone masonry joints & marble veins
+  ctx.strokeStyle = 'rgba(72, 66, 58, 0.24)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < size; y += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 6; i++) {
+    ctx.strokeStyle = 'rgba(120, 112, 102, 0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    let vx = rand() * size;
+    let vy = 0;
+    ctx.moveTo(vx, vy);
+    for (let s = 0; s < 8; s++) {
+      vx += (rand() - 0.5) * 34;
+      vy += 32;
+      ctx.lineTo(vx, vy);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Warm granite plaza cobblestone paving texture for Central Fountain Plaza
+ */
+export function createPlazaStoneTexture() {
+  const size = 256;
+  const rand = mulberry32(2277);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#7c7872';
+  ctx.fillRect(0, 0, size, size);
+
+  const tile = 32;
+  for (let y = 0; y < size; y += tile) {
+    for (let x = 0; x < size; x += tile) {
+      const shade = 112 + Math.floor(rand() * 26);
+      ctx.fillStyle = `rgb(${shade + 6}, ${shade + 2}, ${shade - 4})`;
+      ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(10, 10);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Shimmering turquoise water caustics texture for the Central Water Fountain basin
+ */
+export function createFountainWaterTexture() {
+  const size = 256;
+  const rand = mulberry32(9182);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 128);
+  grad.addColorStop(0, '#3be8ff');
+  grad.addColorStop(0.55, '#1396c4');
+  grad.addColorStop(1, '#094f75');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Concentric sunlit ripple rings & bright caustic sparkles
+  ctx.strokeStyle = 'rgba(205, 252, 255, 0.28)';
+  ctx.lineWidth = 2;
+  for (let r = 18; r < 120; r += 16) {
+    ctx.beginPath();
+    ctx.arc(128, 128, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 220; i++) {
+    ctx.fillStyle = `rgba(220, 255, 255, ${0.15 + rand() * 0.35})`;
+    ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 5, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Concrete rooftop helipad decal texture for Apex Corporate Office Tower
+ */
+export function createHelipadTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#323842';
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = '#ffcb38';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(128, 128, 96, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 132px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('H', 128, 134);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Crisp high-contrast agency emblem/side plate texture (FBI, SWAT, ARMY, etc.)
+ */
+export function createAgencyDecalTexture(title, subtitle = '', bg = '#0c1018', fg = '#ffd24d', accent = '#ffd24d') {
+  const w = 512;
+  const h = 192;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillRect(0, h - 10, w, 10);
+
+  ctx.fillStyle = fg;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 96px "Arial Black", "Segoe UI", sans-serif';
+  ctx.fillText(title, w * 0.5, subtitle ? h * 0.44 : h * 0.52);
+
+  if (subtitle) {
+    ctx.fillStyle = '#dbe7ff';
+    ctx.font = '800 24px "Segoe UI", sans-serif';
+    ctx.fillText(subtitle, w * 0.5, h * 0.80);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }

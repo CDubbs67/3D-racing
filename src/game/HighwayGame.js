@@ -1,9 +1,18 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { CAR_CATALOG, getCarSpec } from './cars.js';
-import { BLOCK_SIZE, CityGridStreamer } from './cityGrid.js';
+import { AVENUE_COORDS, CityMap, GRID_MAX, GRID_MIN, gridIndexToWorld, worldToNearestGridIndex } from './cityMap.js';
 import { EffectsManager } from './effects.js';
-import { createCoinMesh, createObstacle, createPlayerCar, createPoliceCar } from './models.js';
+import {
+  createCoinMesh,
+  createFbiSuvUnit,
+  createHelicopterUnit,
+  createObstacle,
+  createPlayerCar,
+  createPoliceCar,
+  createSwatTruckUnit,
+  createTankUnit
+} from './models.js';
 import { createRealisticSkyTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
@@ -74,12 +83,13 @@ export class HighwayGame {
     this.nitro = 100;
     this.nitroActive = false;
 
-    // True 2D World-Space Position & Grid Heading (ZERO teleporting!)
+    // True 2D World-Space Position & Grid Heading on the ONE handcrafted 4x4 downtown city map!
+    // Start on East Civic Ave (ix = 2 => x = +54), heading North right past the Central Water Fountain (0, 0)!
     this.headingIdx = 0; // 0=N, 1=E, 2=S, 3=W
-    this.roadGridIdx = 0; // Grid index of current street centerline (gx for NS, gz for EW)
-    this.worldX = LANES[1];
-    this.worldZ = -20;
+    this.roadGridIdx = 2; // Avenue index 0..3 => [-162, -54, +54, +162]
     this.laneX = LANES[1];
+    this.worldX = gridIndexToWorld(2) + this.laneX;
+    this.worldZ = 42;
     this.laneVX = 0;
     this.carYaw = 0;
     this.playerRoll = 0;
@@ -94,8 +104,9 @@ export class HighwayGame {
     this.turning = null;
     this.lastTurnInterKey = '';
 
-    // Police pursuit state & breadcrumb trail so cops physically follow around corners!
+    // Police pursuit state & escalating Wanted Level (1: Cops -> 2: Tank -> 3: Helicopter -> 4: FBI -> 5: SWAT!)
     this.copDistance = 16;
+    this.wantedLevel = 1;
     this.sirenClock = 0;
     this.playerTrail = [];
     this.lastTrailX = 0;
@@ -115,12 +126,37 @@ export class HighwayGame {
     this.spawnDistAccum = 0;
     this.coinSpawnAccum = 0;
     this.garageOpen = false;
+    this.garageLoopDist = 28;
+
+    // Temporary Free-Fly Spectate Mode (explore anywhere in the map to inspect for issues!)
+    this.spectateActive = false;
+    this.spectateHudAccum = 0;
+    this.spectate = {
+      x: 0,
+      y: 22,
+      z: 56,
+      yaw: 0,
+      pitch: -0.32,
+      speed: 44,
+      keys: {
+        forward: false,
+        back: false,
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        fast: false,
+        lookLeft: false,
+        lookRight: false,
+        lookUp: false,
+        lookDown: false
+      }
+    };
 
     this._initRenderer();
     this._initScene();
     this.fx = new EffectsManager(this.scene);
-    this.city = new CityGridStreamer(this.scene);
-    this.city.update(this.worldX, this.worldZ);
+    this.city = new CityMap(this.scene);
     this._initVehicles();
 
     this.clock = new THREE.Clock();
@@ -238,6 +274,9 @@ export class HighwayGame {
   setGarageOpen(isOpen) {
     this.garageOpen = isOpen;
     if (isOpen) {
+      if (this.spectateActive) {
+        this.setSpectateMode(false);
+      }
       // Reset any crashed wreck, fire, smoke & obstacles so the Garage always showcases a clean moving car!
       this.fx.clear();
       this.crashOnFire = false;
@@ -246,31 +285,109 @@ export class HighwayGame {
       for (const coin of this.coins) this.scene.remove(coin);
       this.coins = [];
 
+      // Place car & both pursuing police cruisers cleanly on the 4 avenues encircling the Central Water Fountain!
+      this.garageLoopDist = 28;
       this.headingIdx = 0;
-      this.roadGridIdx = 0;
+      this.roadGridIdx = 2;
       this.laneX = 0;
-      this.worldX = 0;
-      this.worldZ = -22;
-      this.carYaw = 0;
-      this.cameraYaw = 0;
       this.playerRoll = 0;
       this.playerPitch = 0;
       this.playerSpinVel = 0;
 
-      this._swapPlayerCarMesh(this.selectedCarId);
-      this.playerCar.position.set(this.worldX, 0, this.worldZ);
-      this.playerCar.rotation.set(0, 0, 0);
+      const pPose = this._sampleFountainRoadLoop(this.garageLoopDist, 0);
+      this.worldX = pPose.x;
+      this.worldZ = pPose.z;
+      this.carYaw = pPose.yaw;
+      this.cameraYaw = pPose.yaw;
 
-      // Keep police cruisers neatly cruising well behind during showroom preview
-      this.copLead.position.set(-2.4, 0, this.worldZ + 18);
-      this.copLead.rotation.set(0, 0, 0);
-      this.copWing.position.set(2.4, 0, this.worldZ + 18);
-      this.copWing.rotation.set(0, 0, 0);
-      this.city.update(this.worldX, this.worldZ);
+      this._swapPlayerCarMesh(this.selectedCarId);
+      this.playerCar.position.set(pPose.x, 0, pPose.z);
+      this.playerCar.rotation.set(0, pPose.yaw, pPose.roll);
+
+      // Keep BOTH flashing police cruisers chasing smoothly behind you around the fountain avenues!
+      this.copLead.visible = true;
+      this.copWing.visible = true;
+      this._hideEscalationUnits();
+      const c1 = this._sampleFountainRoadLoop(this.garageLoopDist - 7.8, -2.0);
+      const c2 = this._sampleFountainRoadLoop(this.garageLoopDist - 7.8, 2.0);
+      this.copLead.position.set(c1.x, 0, c1.z);
+      this.copLead.rotation.set(0, c1.yaw, c1.roll);
+      this.copWing.position.set(c2.x, 0, c2.z);
+      this.copWing.rotation.set(0, c2.yaw, c2.roll);
     } else {
-      // Restore equipped car when closing garage
+      // Restore equipped car cleanly when closing garage
+      this.copLead.visible = true;
+      this.copWing.visible = true;
       this._swapPlayerCarMesh(this.selectedCarId);
     }
+  }
+
+  /**
+   * Temporary Free-Fly Spectate Mode so the player can fly anywhere around the map to inspect for problems.
+   */
+  setSpectateMode(active) {
+    this.spectateActive = active;
+    for (const k of Object.keys(this.spectate.keys)) {
+      this.spectate.keys[k] = false;
+    }
+
+    if (active) {
+      // Start camera right above current viewpoint (or looking at the Central Fountain from title/garage)
+      const startX = this.camera.position.x;
+      const startY = Math.max(8, this.camera.position.y + 4);
+      const startZ = this.camera.position.z;
+      this.spectate.x = Number.isFinite(startX) ? startX : 0;
+      this.spectate.y = Number.isFinite(startY) ? startY : 24;
+      this.spectate.z = Number.isFinite(startZ) ? startZ : 58;
+
+      // Aim smoothly toward the Central Water Fountain (0, 6, 0) from title/garage, or current car if mid-chase
+      const lookX = this.state === 'playing' || this.state === 'gameover' ? this.worldX : 0;
+      const lookY = this.state === 'playing' || this.state === 'gameover' ? 2 : 6;
+      const lookZ = this.state === 'playing' || this.state === 'gameover' ? this.worldZ : 0;
+      const dx = lookX - this.spectate.x;
+      const dy = lookY - this.spectate.y;
+      const dz = lookZ - this.spectate.z;
+      const horiz = Math.hypot(dx, dz) || 1;
+      this.spectate.yaw = Math.atan2(-dx, -dz);
+      this.spectate.pitch = THREE.MathUtils.clamp(Math.atan2(dy, horiz), -1.48, 1.48);
+
+      // Expand view range & soften aerial fog so the entire handcrafted city is crystal clear from above
+      this.camera.far = 950;
+      this.camera.fov = 68;
+      this.camera.updateProjectionMatrix();
+      this.scene.fog.density = 0.0022;
+      this.sound.update(0.016, { active: false, speedRatio: 0, copCloseness: 0, steerIntensity: 0, nitroActive: false, busted: false });
+    } else {
+      // Restore normal gameplay camera range & atmospheric dusk fog
+      this.camera.far = 300;
+      this.camera.fov = 64;
+      this.camera.updateProjectionMatrix();
+      this.scene.fog.density = 0.0086;
+    }
+  }
+
+  setSpectateKey(action, pressed) {
+    if (action in this.spectate.keys) {
+      this.spectate.keys[action] = pressed;
+    }
+  }
+
+  rotateSpectateCamera(deltaYaw, deltaPitch) {
+    if (!this.spectateActive) return;
+    this.spectate.yaw += deltaYaw;
+    this.spectate.pitch = THREE.MathUtils.clamp(this.spectate.pitch + deltaPitch, -1.52, 1.52);
+  }
+
+  adjustSpectateSpeed(delta) {
+    this.spectate.speed = THREE.MathUtils.clamp(this.spectate.speed + delta, 8, 180);
+  }
+
+  teleportSpectate(x, y, z, yaw = 0, pitch = -0.35) {
+    this.spectate.x = x;
+    this.spectate.y = y;
+    this.spectate.z = z;
+    this.spectate.yaw = yaw;
+    this.spectate.pitch = pitch;
   }
 
   previewCar(carId) {
@@ -329,6 +446,33 @@ export class HighwayGame {
     this.copWing = createPoliceCar(false);
     this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.6);
     this.scene.add(this.copWing);
+
+    // Pre-build escalating pursuit reinforcements ONCE at startup (hidden until Wanted Level rises -> zero lag!)
+    this.tankUnit = createTankUnit();
+    this.tankUnit.visible = false;
+    this.scene.add(this.tankUnit);
+
+    this.heliUnit = createHelicopterUnit();
+    this.heliUnit.visible = false;
+    this.scene.add(this.heliUnit);
+    this.heliSpot = this.heliUnit.userData.groundSpot;
+    this.scene.add(this.heliSpot);
+
+    this.fbiUnit = createFbiSuvUnit();
+    this.fbiUnit.visible = false;
+    this.scene.add(this.fbiUnit);
+
+    this.swatUnit = createSwatTruckUnit();
+    this.swatUnit.visible = false;
+    this.scene.add(this.swatUnit);
+  }
+
+  _hideEscalationUnits() {
+    if (this.tankUnit) this.tankUnit.visible = false;
+    if (this.heliUnit) this.heliUnit.visible = false;
+    if (this.heliSpot) this.heliSpot.visible = false;
+    if (this.fbiUnit) this.fbiUnit.visible = false;
+    if (this.swatUnit) this.swatUnit.visible = false;
   }
 
   setInput(action, pressed) {
@@ -384,13 +528,13 @@ export class HighwayGame {
     this.nitro = 100;
     this.nitroActive = false;
 
-    // Start cleanly mid-block heading North (-Z) toward the first 4-way intersection at z = -108
+    // Start on East Civic Ave (x = +54) driving North right past the Central Water Fountain Plaza (0, 0)!
     this.headingIdx = 0;
-    this.roadGridIdx = 0;
+    this.roadGridIdx = 2;
     this.laneX = LANES[1];
     this.laneVX = 0;
-    this.worldX = this.laneX;
-    this.worldZ = -22;
+    this.worldX = gridIndexToWorld(2) + this.laneX;
+    this.worldZ = 44;
     this.carYaw = 0;
     this.cameraYaw = 0;
     this.playerRoll = 0;
@@ -406,6 +550,10 @@ export class HighwayGame {
 
     // Seed clean pursuit trail & cop positions evenly side-by-side right behind player
     this.copDistance = 17;
+    this.wantedLevel = 1;
+    this._hideEscalationUnits();
+    this.copLead.visible = true;
+    this.copWing.visible = true;
     this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.8);
     this.copLead.rotation.set(0, 0, 0);
     this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.8);
@@ -424,18 +572,27 @@ export class HighwayGame {
     this.spawnDistAccum = 0;
     this.coinSpawnAccum = 0;
 
-    this.city.update(this.worldX, this.worldZ);
-
-    // Spawn initial obstacles & golden coin trails cleanly on the road!
+    // Spawn initial obstacles & golden coin trails along Civic Ave beside the Central Fountain!
+    this._spawnCoinRowAhead(26, 4);
     this._spawnObstacleAhead(58, 1, 'cone');
-    this._spawnCoinRowAhead(34, 4);
     this._spawnObstacleAhead(132, 1, 'low_stoplight');
-    this._spawnCoinRowAhead(86, 5);
-    this._spawnObstacleAhead(168, 1, 'trash');
+    this._spawnCoinRowAhead(116, 4);
+    this._spawnObstacleAhead(172, 1, 'trash');
 
     if (this.callbacks.onStateChange) {
       this.callbacks.onStateChange('playing');
     }
+  }
+
+  _isInsideMap(x, z) {
+    return x >= -166 && x <= 166 && z >= -166 && z <= 166;
+  }
+
+  _isNearAnyIntersection(alongCoord) {
+    for (let i = 0; i < AVENUE_COORDS.length; i++) {
+      if (Math.abs(alongCoord - AVENUE_COORDS[i]) < 16.5) return true;
+    }
+    return false;
   }
 
   /**
@@ -443,11 +600,10 @@ export class HighwayGame {
    */
   _spawnCoinRowAhead(distAhead = 110, count = 4) {
     const h = HEADINGS[this.headingIdx];
-    const center = this.roadGridIdx * BLOCK_SIZE;
+    const center = gridIndexToWorld(this.roadGridIdx);
     const baseX = h.axis === 'ns' ? center : this.worldX;
     const baseZ = h.axis === 'ew' ? center : this.worldZ;
 
-    // Pick a lane that isn't directly blocked by an obstacle near distAhead
     const candidateLanes = [0, 1, 2, 3];
     for (let i = candidateLanes.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -474,8 +630,8 @@ export class HighwayGame {
       const d = distAhead + i * 5.2;
       const cx = baseX + h.fx * d + h.rx * chosenLane;
       const cz = baseZ + h.fz * d + h.rz * chosenLane;
+      if (!this._isInsideMap(cx, cz)) continue;
 
-      // Skip placing a coin right inside an obstacle
       const hitsObs = this.obstacles.some((o) => {
         const dx = o.position.x - cx;
         const dz = o.position.z - cz;
@@ -494,11 +650,11 @@ export class HighwayGame {
 
   /**
    * Spawns a fair obstacle wave `distAhead` meters along the player's current street,
-   * automatically skipping intersection boxes so every 4-way corner stays clean for turning!
+   * staying strictly inside the handcrafted city map and skipping intersection boxes!
    */
   _spawnObstacleAhead(distAhead = 128, forcedCount = null, forcedType = null) {
     const h = HEADINGS[this.headingIdx];
-    const center = this.roadGridIdx * BLOCK_SIZE;
+    const center = gridIndexToWorld(this.roadGridIdx);
 
     const baseX = h.axis === 'ns' ? center : this.worldX;
     const baseZ = h.axis === 'ew' ? center : this.worldZ;
@@ -506,12 +662,10 @@ export class HighwayGame {
     const spawnX = baseX + h.fx * distAhead;
     const spawnZ = baseZ + h.fz * distAhead;
 
-    // Never spawn inside a 4-way intersection (+/- 16m around every integer grid line!)
+    if (!this._isInsideMap(spawnX, spawnZ)) return;
+
     const alongCoord = h.axis === 'ns' ? spawnZ : spawnX;
-    const nearestInter = Math.round(alongCoord / BLOCK_SIZE) * BLOCK_SIZE;
-    if (Math.abs(alongCoord - nearestInter) < 16.5) {
-      return;
-    }
+    if (this._isNearAnyIntersection(alongCoord)) return;
 
     const difficulty = Math.min(1, this.distance / 2600);
     let count = forcedCount;
@@ -590,22 +744,28 @@ export class HighwayGame {
    * Guarantees police cruisers NEVER phase through each other and NEVER phase through your car!
    */
   _resolveCarCollisions(clampCopsToRoad = true) {
-    const cars = [this.playerCar, this.copLead, this.copWing];
-    // Use generous solid OBB-approximated 2-circle / capsule collision along each car's front & rear halves!
-    const getCircles = (car) => {
+    const activePursuers = [
+      { mesh: this.copLead, r: 1.18, half: 1.15 },
+      { mesh: this.copWing, r: 1.18, half: 1.15 }
+    ];
+    if (this.tankUnit && this.tankUnit.visible) activePursuers.push({ mesh: this.tankUnit, r: 1.58, half: 1.65 });
+    if (this.fbiUnit && this.fbiUnit.visible) activePursuers.push({ mesh: this.fbiUnit, r: 1.22, half: 1.32 });
+    if (this.swatUnit && this.swatUnit.visible) activePursuers.push({ mesh: this.swatUnit, r: 1.30, half: 1.48 });
+
+    const getCircles = (car, r = 1.22, half = 1.15) => {
       const fx = -Math.sin(car.rotation.y);
       const fz = -Math.cos(car.rotation.y);
       return [
-        { x: car.position.x + fx * 1.15, z: car.position.z + fz * 1.15, r: 1.24 },
-        { x: car.position.x - fx * 1.15, z: car.position.z - fz * 1.15, r: 1.24 }
+        { x: car.position.x + fx * half, z: car.position.z + fz * half, r },
+        { x: car.position.x - fx * half, z: car.position.z - fz * half, r }
       ];
     };
 
     for (let iter = 0; iter < 4; iter++) {
-      // 1. Keep BOTH police cruisers strictly outside the player car's solid 2-circle body!
-      const pCircles = getCircles(this.playerCar);
-      for (const cop of [this.copLead, this.copWing]) {
-        const cCircles = getCircles(cop);
+      // 1. Keep EVERY active pursuit unit strictly outside the player car's solid 2-circle body!
+      const pCircles = getCircles(this.playerCar, 1.20, 1.15);
+      for (const unit of activePursuers) {
+        const cCircles = getCircles(unit.mesh, unit.r, unit.half);
         for (const pc of pCircles) {
           for (const cc of cCircles) {
             const dx = cc.x - pc.x;
@@ -615,56 +775,73 @@ export class HighwayGame {
             if (distSq < minDist * minDist) {
               const dist = Math.sqrt(distSq) || 0.001;
               const overlap = minDist - dist + 0.05;
-              cop.position.x += (dx / dist) * overlap;
-              cop.position.z += (dz / dist) * overlap;
+              unit.mesh.position.x += (dx / dist) * overlap;
+              unit.mesh.position.z += (dz / dist) * overlap;
             }
           }
         }
       }
 
-      // 2. Keep Lead Cop & Wingman Cop strictly separated from EACH OTHER!
-      const c1Circles = getCircles(this.copLead);
-      const c2Circles = getCircles(this.copWing);
-      for (const a of c1Circles) {
-        for (const b of c2Circles) {
-          const dx = b.x - a.x;
-          const dz = b.z - a.z;
-          const distSq = dx * dx + dz * dz;
-          const minDist = a.r + b.r + 0.15;
-          if (distSq < minDist * minDist) {
-            const dist = Math.sqrt(distSq) || 0.001;
-            const overlap = (minDist - dist) * 0.55;
-            this.copLead.position.x -= (dx / dist) * overlap;
-            this.copLead.position.z -= (dz / dist) * overlap;
-            this.copWing.position.x += (dx / dist) * overlap;
-            this.copWing.position.z += (dz / dist) * overlap;
+      // 2. Keep ALL active pursuit vehicles strictly separated from EACH OTHER (ZERO phasing!)
+      for (let i = 0; i < activePursuers.length; i++) {
+        for (let j = i + 1; j < activePursuers.length; j++) {
+          const uA = activePursuers[i];
+          const uB = activePursuers[j];
+          const aCircles = getCircles(uA.mesh, uA.r, uA.half);
+          const bCircles = getCircles(uB.mesh, uB.r, uB.half);
+          for (const a of aCircles) {
+            for (const b of bCircles) {
+              const dx = b.x - a.x;
+              const dz = b.z - a.z;
+              const distSq = dx * dx + dz * dz;
+              const minDist = a.r + b.r + 0.14;
+              if (distSq < minDist * minDist) {
+                const dist = Math.sqrt(distSq) || 0.001;
+                const overlap = (minDist - dist) * 0.55;
+                uA.mesh.position.x -= (dx / dist) * overlap;
+                uA.mesh.position.z -= (dz / dist) * overlap;
+                uB.mesh.position.x += (dx / dist) * overlap;
+                uB.mesh.position.z += (dz / dist) * overlap;
+              }
+            }
           }
         }
       }
 
-      // Keep cops cleanly inside current street boundaries when not mid-intersection
+      // Keep pursuers cleanly inside current street boundaries when not mid-intersection
       if (clampCopsToRoad) {
         const h = HEADINGS[this.headingIdx];
-        const center = this.roadGridIdx * BLOCK_SIZE;
-        for (const cop of [this.copLead, this.copWing]) {
+        const center = gridIndexToWorld(this.roadGridIdx);
+        for (const unit of activePursuers) {
+          const cop = unit.mesh;
           const along = h.axis === 'ns' ? cop.position.z : cop.position.x;
-          const nearInter = Math.abs(along - Math.round(along / BLOCK_SIZE) * BLOCK_SIZE) < 12;
+          const nearInter = this._isNearAnyIntersection(along);
           if (!nearInter) {
+            const maxOff = ROAD_HALF_WIDTH - (unit.r - 1.15);
             if (h.axis === 'ns') {
-              cop.position.x = THREE.MathUtils.clamp(cop.position.x, center - ROAD_HALF_WIDTH, center + ROAD_HALF_WIDTH);
+              cop.position.x = THREE.MathUtils.clamp(cop.position.x, center - maxOff, center + maxOff);
             } else {
-              cop.position.z = THREE.MathUtils.clamp(cop.position.z, center - ROAD_HALF_WIDTH, center + ROAD_HALF_WIDTH);
+              cop.position.z = THREE.MathUtils.clamp(cop.position.z, center - maxOff, center + maxOff);
             }
           }
         }
       }
     }
-    void cars;
   }
 
   _update(dt) {
     this.sirenClock += dt;
     this._updatePoliceLights();
+
+    if (this.spectateActive) {
+      this._updateSpectate(dt);
+      this.city.update(dt);
+      this.skyDome.position.set(this.spectate.x, 0, this.spectate.z);
+      this.sunLight.position.set(this.spectate.x - 18, 26, this.spectate.z - 65);
+      this.sunLight.target.position.set(this.spectate.x, 0, this.spectate.z);
+      this.fx.update(dt, this.camera);
+      return;
+    }
 
     if (this.garageOpen) {
       this._updateGarageShowcase(dt);
@@ -678,8 +855,8 @@ export class HighwayGame {
       this._updateGameOver(dt);
     }
 
-    // Keep infinite city grid, sky dome, and directional sun centered around player!
-    this.city.update(this.worldX, this.worldZ);
+    // Animate the Central Grand Water Fountain, Bank Stock Ticker, sky dome & sun shadows!
+    this.city.update(dt);
     this.skyDome.position.set(this.worldX, 0, this.worldZ);
     this.sunLight.position.set(this.worldX - 18, 26, this.worldZ - 65);
     this.sunLight.target.position.set(this.worldX, 0, this.worldZ);
@@ -688,17 +865,163 @@ export class HighwayGame {
     this.fx.update(dt, this.camera);
   }
 
-  _updateGarageShowcase(dt) {
-    const cruiseSpeed = 18;
-    this.worldZ -= cruiseSpeed * dt;
-    this.worldX = 0;
-    this.playerCar.position.set(this.worldX, 0, this.worldZ);
-    this.playerCar.rotation.set(0, 0, 0);
+  _updateSpectate(dt) {
+    const sp = this.spectate;
+    const k = sp.keys;
 
-    this.copLead.position.set(-2.4, 0, this.worldZ + 18);
-    this.copLead.rotation.set(0, 0, 0);
-    this.copWing.position.set(2.4, 0, this.worldZ + 18);
-    this.copWing.rotation.set(0, 0, 0);
+    // Smooth keyboard look (Arrow keys) in addition to mouse drag!
+    const lookRate = 1.9;
+    if (k.lookLeft) sp.yaw += lookRate * dt;
+    if (k.lookRight) sp.yaw -= lookRate * dt;
+    if (k.lookUp) sp.pitch = THREE.MathUtils.clamp(sp.pitch + lookRate * 0.85 * dt, -1.52, 1.52);
+    if (k.lookDown) sp.pitch = THREE.MathUtils.clamp(sp.pitch - lookRate * 0.85 * dt, -1.52, 1.52);
+
+    const cosP = Math.cos(sp.pitch);
+    const sinP = Math.sin(sp.pitch);
+    const sinY = Math.sin(sp.yaw);
+    const cosY = Math.cos(sp.yaw);
+
+    // True 3D camera forward & horizontal right vectors
+    const fwdX = -sinY * cosP;
+    const fwdY = sinP;
+    const fwdZ = -cosY * cosP;
+    const rightX = cosY;
+    const rightZ = -sinY;
+
+    const moveFwd = (k.forward ? 1 : 0) - (k.back ? 1 : 0);
+    const moveRight = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    const moveUp = (k.up ? 1 : 0) - (k.down ? 1 : 0);
+
+    let vx = fwdX * moveFwd + rightX * moveRight;
+    let vy = fwdY * moveFwd + moveUp;
+    let vz = fwdZ * moveFwd + rightZ * moveRight;
+
+    const len = Math.hypot(vx, vy, vz);
+    if (len > 0.001) {
+      const spd = sp.speed * (k.fast ? 2.6 : 1.0);
+      vx = (vx / len) * spd;
+      vy = (vy / len) * spd;
+      vz = (vz / len) * spd;
+      sp.x = THREE.MathUtils.clamp(sp.x + vx * dt, -340, 340);
+      sp.y = THREE.MathUtils.clamp(sp.y + vy * dt, 0.55, 260);
+      sp.z = THREE.MathUtils.clamp(sp.z + vz * dt, -340, 340);
+    }
+
+    this.camera.position.set(sp.x, sp.y, sp.z);
+    this.camera.lookAt(sp.x + fwdX * 20, sp.y + fwdY * 20, sp.z + fwdZ * 20);
+
+    // Emit live spectate telemetry + mini-map indicator at ~15 Hz
+    if (this.callbacks.onSpectateUpdate) {
+      this.spectateHudAccum += dt;
+      if (this.spectateHudAccum >= 0.065) {
+        this.spectateHudAccum = 0;
+        this.callbacks.onSpectateUpdate({
+          x: Math.round(sp.x),
+          y: Math.round(sp.y),
+          z: Math.round(sp.z),
+          speed: Math.round(sp.speed * (k.fast ? 2.6 : 1.0)),
+          mapState: {
+            x: sp.x,
+            z: sp.z,
+            yaw: sp.yaw,
+            cop1X: this.copLead.position.x,
+            cop1Z: this.copLead.position.z,
+            cop2X: this.copWing.position.x,
+            cop2Z: this.copWing.position.z
+          }
+        });
+      }
+    }
+  }
+
+  /**
+   * Samples a smooth, continuous rounded-square loop along the 4 real downtown avenues
+   * encircling the Central Water Fountain block (x = +/-54, z = +/-54) with concentric lane offsets!
+   */
+  _sampleFountainRoadLoop(dist, lat = 0) {
+    const halfSide = 54;
+    const cornerR = 6.5;
+    const straightHalf = halfSide - cornerR; // 47.5
+    const L = straightHalf * 2; // 95.0
+    const A = (Math.PI * 0.5) * cornerR; // ~10.21
+    const segLen = L + A;
+    const totalLen = segLen * 4;
+
+    const d = ((dist % totalLen) + totalLen) % totalLen;
+    const side = Math.floor(d / segLen); // 0=E(N), 1=N(W), 2=W(S), 3=S(E)
+    const u = d - side * segLen;
+
+    let x = 0;
+    let z = 0;
+    let yaw = 0;
+    let roll = 0;
+
+    if (u <= L) {
+      // Straight avenue segment
+      if (side === 0) {
+        x = halfSide;
+        z = straightHalf - u;
+        yaw = 0;
+      } else if (side === 1) {
+        x = straightHalf - u;
+        z = -halfSide;
+        yaw = Math.PI * 0.5;
+      } else if (side === 2) {
+        x = -halfSide;
+        z = -straightHalf + u;
+        yaw = Math.PI;
+      } else {
+        x = -straightHalf + u;
+        z = halfSide;
+        yaw = Math.PI * 1.5;
+      }
+    } else {
+      // Smooth 90-degree circular arc strictly inside the paved intersection!
+      const theta = ((u - L) / A) * (Math.PI * 0.5);
+      roll = -0.045 * Math.sin(theta * 2);
+      if (side === 0) {
+        x = straightHalf + cornerR * Math.cos(theta);
+        z = -straightHalf - cornerR * Math.sin(theta);
+        yaw = theta;
+      } else if (side === 1) {
+        x = -straightHalf - cornerR * Math.sin(theta);
+        z = -straightHalf - cornerR * Math.cos(theta);
+        yaw = Math.PI * 0.5 + theta;
+      } else if (side === 2) {
+        x = -straightHalf - cornerR * Math.cos(theta);
+        z = straightHalf + cornerR * Math.sin(theta);
+        yaw = Math.PI + theta;
+      } else {
+        x = straightHalf + cornerR * Math.sin(theta);
+        z = straightHalf + cornerR * Math.cos(theta);
+        yaw = Math.PI * 1.5 + theta;
+      }
+    }
+
+    // Apply lateral lane offset perpendicular to travel heading (concentric around corners!)
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    return { x: x + rx * lat, z: z + rz * lat, yaw, roll };
+  }
+
+  _updateGarageShowcase(dt) {
+    // Continuously drive laps on the 4 avenues encircling the Central Water Fountain with BOTH cops chasing!
+    const cruiseSpeed = 19;
+    this.garageLoopDist += cruiseSpeed * dt;
+
+    const pPose = this._sampleFountainRoadLoop(this.garageLoopDist, 0);
+    this.worldX = pPose.x;
+    this.worldZ = pPose.z;
+    this.carYaw = pPose.yaw;
+    this.playerCar.position.set(pPose.x, 0, pPose.z);
+    this.playerCar.rotation.set(0, pPose.yaw, pPose.roll);
+
+    const c1 = this._sampleFountainRoadLoop(this.garageLoopDist - 7.8, -2.0);
+    const c2 = this._sampleFountainRoadLoop(this.garageLoopDist - 7.8, 2.0);
+    this.copLead.position.set(c1.x, 0, c1.z);
+    this.copLead.rotation.set(0, c1.yaw, c1.roll);
+    this.copWing.position.set(c2.x, 0, c2.z);
+    this.copWing.rotation.set(0, c2.yaw, c2.roll);
 
     this._spinWheels(this.playerCar, cruiseSpeed, dt);
     this._spinWheels(this.copLead, cruiseSpeed, dt);
@@ -708,10 +1031,11 @@ export class HighwayGame {
   }
 
   _updateTitlePreview(dt) {
-    const cruiseSpeed = 24;
+    const cruiseSpeed = 22;
     this.worldZ -= cruiseSpeed * dt;
+    if (this.worldZ < -130) this.worldZ = 130;
     this.laneX = Math.sin(this.sirenClock * 0.55) * 2.5;
-    this.worldX = this.laneX;
+    this.worldX = gridIndexToWorld(2) + this.laneX;
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, Math.cos(this.sirenClock * 0.55) * -0.05, Math.cos(this.sirenClock * 0.55) * -0.035);
 
@@ -776,20 +1100,31 @@ export class HighwayGame {
     this.worldX += h.fx * distDelta;
     this.worldZ += h.fz * distDelta;
 
-    // Find the upcoming 4-way intersection along our current avenue
-    const signedAlong = this.worldX * h.fx + this.worldZ * h.fz;
-    const nextInterSigned = Math.ceil((signedAlong - 4.5) / BLOCK_SIZE) * BLOCK_SIZE;
-    const distToInter = nextInterSigned - signedAlong; // positive = approaching, 0 = dead center of intersection!
+    // Find the next intersection ahead on our 4x4 handcrafted city map (AVENUE_COORDS = [-162, -54, 54, 162])
+    const curAlongCoord = h.axis === 'ns' ? this.worldZ : this.worldX;
+    const forwardSign = h.axis === 'ns' ? h.fz : h.fx; // +1 or -1
+    let nextCrossIdx = forwardSign > 0 ? GRID_MAX : GRID_MIN;
+    let distToInter = 999;
 
-    const interX = h.axis === 'ns' ? this.roadGridIdx * BLOCK_SIZE : nextInterSigned * h.fx;
-    const interZ = h.axis === 'ew' ? this.roadGridIdx * BLOCK_SIZE : nextInterSigned * h.fz;
-    const interKey = `${Math.round(interX / BLOCK_SIZE)},${Math.round(interZ / BLOCK_SIZE)}`;
+    for (let i = GRID_MIN; i <= GRID_MAX; i++) {
+      const d = (AVENUE_COORDS[i] - curAlongCoord) * forwardSign;
+      if (d >= -6.0 && d < distToInter) {
+        distToInter = d;
+        nextCrossIdx = i;
+      }
+    }
+
+    const interGX = h.axis === 'ns' ? this.roadGridIdx : nextCrossIdx;
+    const interGZ = h.axis === 'ew' ? this.roadGridIdx : nextCrossIdx;
+    const interX = AVENUE_COORDS[interGX];
+    const interZ = AVENUE_COORDS[interGZ];
+    const interKey = `${interGX},${interGZ}`;
 
     if (distToInter <= -5) {
       this.queuedTurn = 0;
     }
 
-    // Clamp strictly inside the paved 4-lane avenue (IMPOSSIBLE to go off-map or clip a building!)
+    // Clamp strictly inside the paved 4-lane avenue
     let scrapingRail = false;
     const inIntersectionBox = Math.abs(distToInter) < 9.0;
     if (this.laneX < -ROAD_HALF_WIDTH) {
@@ -803,19 +1138,48 @@ export class HighwayGame {
     }
 
     // Update exact perpendicular coordinate from laneX
-    const roadCenter = this.roadGridIdx * BLOCK_SIZE;
+    const roadCenter = gridIndexToWorld(this.roadGridIdx);
     if (h.axis === 'ns') {
       this.worldX = roadCenter + h.rx * this.laneX;
     } else {
       this.worldZ = roadCenter + h.rz * this.laneX;
     }
 
-    // Trigger a REAL 90-degree corner turn ONLY once the car physically reaches the paved intersection crosswalk!
+    // Check which turn directions are valid at this intersection (ZERO dead ends at outer Ring Boulevard!)
+    const canMoveHeading = (testHIdx) => {
+      const th = HEADINGS[testHIdx];
+      const ngx = interGX + th.fx;
+      const ngz = interGZ + th.fz;
+      return ngx >= GRID_MIN && ngx <= GRID_MAX && ngz >= GRID_MIN && ngz <= GRID_MAX;
+    };
+
+    const canStraight = canMoveHeading(this.headingIdx);
+    const leftHIdx = (this.headingIdx + 3) % 4;
+    const rightHIdx = (this.headingIdx + 1) % 4;
+    const canLeft = canMoveHeading(leftHIdx);
+    const canRight = canMoveHeading(rightHIdx);
+
+    // Trigger a REAL 90-degree corner turn strictly on the paved intersection box!
     if (interKey !== this.lastTurnInterKey && distToInter <= 7.8 && distToInter >= -5.5) {
       let desiredDir = this.queuedTurn;
       if (desiredDir === 0) {
         if (this.keys.left && this.laneX < -2.2) desiredDir = -1;
         else if (this.keys.right && this.laneX > 2.2) desiredDir = 1;
+      }
+
+      // Enforce map bounds: cannot turn off the outer perimeter, and if Straight hits the outer Ring Boulevard,
+      // automatically carve cleanly onto an open perpendicular boulevard (ZERO dead ends!)
+      if (desiredDir === -1 && !canLeft) desiredDir = 0;
+      if (desiredDir === 1 && !canRight) desiredDir = 0;
+
+      if (desiredDir === 0 && !canStraight) {
+        if (canLeft && canRight) {
+          desiredDir = this.keys.left ? -1 : this.keys.right ? 1 : (this.laneX < 0 ? -1 : 1);
+        } else if (canLeft) {
+          desiredDir = -1;
+        } else if (canRight) {
+          desiredDir = 1;
+        }
       }
 
       if (desiredDir !== 0) {
@@ -933,7 +1297,7 @@ export class HighwayGame {
     const oldH = HEADINGS[this.headingIdx];
     const newHeadingIdx = (this.headingIdx + dir + 4) % 4;
     const newH = HEADINGS[newHeadingIdx];
-    const newRoadGridIdx = Math.round((newH.axis === 'ns' ? interX : interZ) / BLOCK_SIZE);
+    const newRoadGridIdx = worldToNearestGridIndex(newH.axis === 'ns' ? interX : interZ);
 
     const targetLaneX = dir > 0 ? LANES[2] : LANES[1];
     const exitDist = 8.4;
@@ -1140,14 +1504,23 @@ export class HighwayGame {
   }
 
   _updatePursuingCops(dt) {
-    const t = THREE.MathUtils.clamp(this.copDistance / 28, 0, 1);
-    // Keep BOTH police cruisers tight behind your rear bumper (5.0m..7.4m) so they are ALWAYS clearly visible!
-    const copBack = 5.0 + t * 2.4;
-    const pt = this._sampleTrailBack(copBack);
+    // Escalate Wanted Level as you survive further:
+    // 1★ Cops (0m+) -> 2★ Tank (300m+) -> 3★ Helicopter (650m+) -> 4★ FBI SUV (1000m+) -> 5★ SWAT Truck (1400m+)
+    const prevWanted = this.wantedLevel;
+    let nextWanted = 1;
+    if (this.distance >= 1400) nextWanted = 5;
+    else if (this.distance >= 1000) nextWanted = 4;
+    else if (this.distance >= 650) nextWanted = 3;
+    else if (this.distance >= 300) nextWanted = 2;
+    this.wantedLevel = Math.max(prevWanted, nextWanted);
 
+    const t = THREE.MathUtils.clamp(this.copDistance / 28, 0, 1);
+    // Row 1: BOTH Police Cruisers tight behind your rear bumper (5.0m..7.2m)
+    const copBack = 5.0 + t * 2.2;
+    const pt = this._sampleTrailBack(copBack);
     const rx = Math.cos(pt.yaw);
     const rz = -Math.sin(pt.yaw);
-    const sway = Math.sin(this.sirenClock * 1.2) * 0.45;
+    const sway = Math.sin(this.sirenClock * 1.2) * 0.42;
 
     const leadTargetX = pt.x + rx * (-2.35 + sway);
     const leadTargetZ = pt.z + rz * (-2.35 + sway);
@@ -1168,7 +1541,111 @@ export class HighwayGame {
     this._spinWheels(this.copLead, this.speed, dt);
     this._spinWheels(this.copWing, this.speed, dt);
 
-    // Strictly prevent any phasing between police cars or through the player car!
+    // Row 2: Military Main Battle Tank joins at Wanted Level 2 (300m+)!
+    if (this.wantedLevel >= 2) {
+      const tankPt = this._sampleTrailBack(10.8 + t * 1.6);
+      const tRx = Math.cos(tankPt.yaw);
+      const tRz = -Math.sin(tankPt.yaw);
+      const tankSway = Math.sin(this.sirenClock * 0.7) * 0.45;
+      const tx = tankPt.x + tRx * tankSway;
+      const tz = tankPt.z + tRz * tankSway;
+
+      if (!this.tankUnit.visible) {
+        const spawnPt = this._sampleTrailBack(28);
+        this.tankUnit.position.set(spawnPt.x, 0, spawnPt.z);
+        this.tankUnit.rotation.set(0, spawnPt.yaw, 0);
+        this.tankUnit.visible = true;
+      }
+
+      this.tankUnit.position.x += (tx - this.tankUnit.position.x) * Math.min(1, dt * 3.6);
+      this.tankUnit.position.z += (tz - this.tankUnit.position.z) * Math.min(1, dt * 3.6);
+      this.tankUnit.rotation.y += shortestAngleDelta(this.tankUnit.rotation.y, tankPt.yaw) * Math.min(1, dt * 4.5);
+
+      // Rotate the 120mm cannon turret to track your getaway car!
+      const dxP = this.worldX - this.tankUnit.position.x;
+      const dzP = this.worldZ - this.tankUnit.position.z;
+      const desiredWorldYaw = Math.atan2(-dxP, -dzP);
+      const relTurretYaw = shortestAngleDelta(this.tankUnit.rotation.y, desiredWorldYaw);
+      this.tankUnit.userData.turret.rotation.y += (relTurretYaw - this.tankUnit.userData.turret.rotation.y) * Math.min(1, dt * 4.0);
+
+      this._spinWheels(this.tankUnit, this.speed * 0.85, dt);
+    }
+
+    // Overhead Air Support: Tactical Pursuit Helicopter swoops in at Wanted Level 3 (650m+)!
+    if (this.wantedLevel >= 3) {
+      const h = HEADINGS[this.headingIdx];
+      const sideSway = Math.sin(this.sirenClock * 0.42) * 12.5;
+      const heliTargetX = this.worldX + h.fx * 18 + h.rx * sideSway;
+      const heliTargetZ = this.worldZ + h.fz * 18 + h.rz * sideSway;
+      const heliTargetY = 14.5 + Math.sin(this.sirenClock * 0.9) * 1.4;
+
+      if (!this.heliUnit.visible) {
+        this.heliUnit.position.set(heliTargetX - h.fx * 45, 34, heliTargetZ - h.fz * 45);
+        this.heliUnit.rotation.set(0, this.carYaw, 0);
+        this.heliUnit.visible = true;
+        this.heliSpot.visible = true;
+      }
+
+      this.heliUnit.position.x += (heliTargetX - this.heliUnit.position.x) * Math.min(1, dt * 2.6);
+      this.heliUnit.position.y += (heliTargetY - this.heliUnit.position.y) * Math.min(1, dt * 2.2);
+      this.heliUnit.position.z += (heliTargetZ - this.heliUnit.position.z) * Math.min(1, dt * 2.6);
+      this.heliUnit.rotation.y += shortestAngleDelta(this.heliUnit.rotation.y, this.carYaw) * Math.min(1, dt * 3.2);
+      this.heliUnit.rotation.x = -0.14;
+      this.heliUnit.rotation.z = -Math.cos(this.sirenClock * 0.42) * 0.16;
+
+      this.heliUnit.userData.mainRotor.rotation.y += dt * 34;
+      this.heliUnit.userData.tailRotor.rotation.x += dt * 48;
+
+      // Aim aerial searchlight cone & glowing ground spotlight disc directly onto your getaway car!
+      const spotX = this.worldX + Math.sin(this.sirenClock * 1.9) * 1.3;
+      const spotZ = this.worldZ + Math.cos(this.sirenClock * 1.5) * 1.3;
+      this.heliSpot.position.set(spotX, 0.045, spotZ);
+      this.heliUnit.userData.searchHub.lookAt(spotX, 0.2, spotZ);
+    }
+
+    // Row 2 Left Flank: FBI Tactical Matte-Black Armored SUV joins at Wanted Level 4 (1000m+)!
+    if (this.wantedLevel >= 4) {
+      const fbiPt = this._sampleTrailBack(10.5 + t * 1.5);
+      const fRx = Math.cos(fbiPt.yaw);
+      const fRz = -Math.sin(fbiPt.yaw);
+      const fx = fbiPt.x + fRx * (-4.15 + Math.sin(this.sirenClock * 1.5) * 0.25);
+      const fz = fbiPt.z + fRz * (-4.15 + Math.sin(this.sirenClock * 1.5) * 0.25);
+
+      if (!this.fbiUnit.visible) {
+        const spawnPt = this._sampleTrailBack(32);
+        this.fbiUnit.position.set(spawnPt.x, 0, spawnPt.z);
+        this.fbiUnit.rotation.set(0, spawnPt.yaw, 0);
+        this.fbiUnit.visible = true;
+      }
+
+      this.fbiUnit.position.x += (fx - this.fbiUnit.position.x) * Math.min(1, dt * 5.2);
+      this.fbiUnit.position.z += (fz - this.fbiUnit.position.z) * Math.min(1, dt * 5.2);
+      this.fbiUnit.rotation.y += shortestAngleDelta(this.fbiUnit.rotation.y, fbiPt.yaw) * rotRate;
+      this._spinWheels(this.fbiUnit, this.speed, dt);
+    }
+
+    // Row 2 Right Flank: Armored SWAT BearCat Truck joins at Wanted Level 5 MAX HEAT (1400m+)!
+    if (this.wantedLevel >= 5) {
+      const swatPt = this._sampleTrailBack(11.1 + t * 1.6);
+      const sRx = Math.cos(swatPt.yaw);
+      const sRz = -Math.sin(swatPt.yaw);
+      const sx = swatPt.x + sRx * (4.15 - Math.sin(this.sirenClock * 1.3) * 0.25);
+      const sz = swatPt.z + sRz * (4.15 - Math.sin(this.sirenClock * 1.3) * 0.25);
+
+      if (!this.swatUnit.visible) {
+        const spawnPt = this._sampleTrailBack(36);
+        this.swatUnit.position.set(spawnPt.x, 0, spawnPt.z);
+        this.swatUnit.rotation.set(0, spawnPt.yaw, 0);
+        this.swatUnit.visible = true;
+      }
+
+      this.swatUnit.position.x += (sx - this.swatUnit.position.x) * Math.min(1, dt * 4.4);
+      this.swatUnit.position.z += (sz - this.swatUnit.position.z) * Math.min(1, dt * 4.4);
+      this.swatUnit.rotation.y += shortestAngleDelta(this.swatUnit.rotation.y, swatPt.yaw) * Math.min(1, dt * 5.5);
+      this._spinWheels(this.swatUnit, this.speed, dt);
+    }
+
+    // Strictly prevent any phasing between police cars, tank, FBI, SWAT, or your car!
     this._resolveCarCollisions(!this.turning);
   }
 
@@ -1236,6 +1713,13 @@ export class HighwayGame {
     this.playerCar.rotation.set(0, this.carYaw, 0);
 
     // Keep the smashed front hood actively burning while police box you in!
+    if (this.heliUnit && this.heliUnit.visible) {
+      this.heliUnit.userData.mainRotor.rotation.y += dt * 32;
+      this.heliUnit.userData.tailRotor.rotation.x += dt * 44;
+      this.heliUnit.userData.searchHub.lookAt(this.worldX, 0.5, this.worldZ);
+      this.heliSpot.position.set(this.worldX, 0.045, this.worldZ);
+    }
+
     if (this.crashOnFire) {
       const fx = -Math.sin(this.carYaw);
       const fz = -Math.cos(this.carYaw);
@@ -1347,6 +1831,13 @@ export class HighwayGame {
   }
 
   _updateGameOver(dt) {
+    if (this.heliUnit && this.heliUnit.visible) {
+      this.heliUnit.userData.mainRotor.rotation.y += dt * 32;
+      this.heliUnit.userData.tailRotor.rotation.x += dt * 44;
+      this.heliUnit.userData.searchHub.lookAt(this.worldX, 0.5, this.worldZ);
+      this.heliSpot.position.set(this.worldX, 0.045, this.worldZ);
+    }
+
     if (this.crashOnFire) {
       const fx = -Math.sin(this.carYaw);
       const fz = -Math.cos(this.carYaw);
@@ -1368,7 +1859,8 @@ export class HighwayGame {
     const redIntensity = flash ? 1 : 0.08;
     const blueIntensity = flash ? 0.08 : 1;
 
-    for (const cop of [this.copLead, this.copWing]) {
+    for (const cop of [this.copLead, this.copWing, this.heliUnit, this.fbiUnit, this.swatUnit]) {
+      if (!cop || !cop.userData.redBeaconMat) continue;
       const u = cop.userData;
       u.redBeaconMat.emissiveIntensity = flash ? 7.5 : 0.5;
       u.blueBeaconMat.emissiveIntensity = flash ? 0.5 : 7.5;
@@ -1409,10 +1901,10 @@ export class HighwayGame {
     this.camera.updateProjectionMatrix();
 
     if (this.garageOpen) {
-      // Smooth 360-degree rolling showroom orbit around the clean moving car!
-      const a = this.sirenClock * 0.45;
-      this.camera.position.set(this.worldX + Math.sin(a) * 6.4, 2.25, this.worldZ + Math.cos(a) * 6.4);
-      this.camera.lookAt(this.worldX, 0.78, this.worldZ);
+      // Smooth 360-degree rolling showroom orbit around the car as it circles the Central Water Fountain!
+      const a = this.carYaw + this.sirenClock * 0.42;
+      this.camera.position.set(this.worldX + Math.sin(a) * 6.6, 2.25, this.worldZ + Math.cos(a) * 6.6);
+      this.camera.lookAt(this.worldX, 0.85, this.worldZ);
       return;
     }
 
@@ -1471,7 +1963,21 @@ export class HighwayGame {
       speedMph: mph,
       nitro: Math.round(this.nitro),
       copDistance: Math.max(0, Math.round(this.copDistance)),
-      copCloseness
+      copCloseness,
+      wantedLevel: this.wantedLevel,
+      mapState: {
+        x: this.worldX,
+        z: this.worldZ,
+        yaw: this.carYaw,
+        cop1X: this.copLead.position.x,
+        cop1Z: this.copLead.position.z,
+        cop2X: this.copWing.position.x,
+        cop2Z: this.copWing.position.z,
+        tank: this.tankUnit && this.tankUnit.visible ? { x: this.tankUnit.position.x, z: this.tankUnit.position.z } : null,
+        heli: this.heliUnit && this.heliUnit.visible ? { x: this.heliUnit.position.x, z: this.heliUnit.position.z } : null,
+        fbi: this.fbiUnit && this.fbiUnit.visible ? { x: this.fbiUnit.position.x, z: this.fbiUnit.position.z } : null,
+        swat: this.swatUnit && this.swatUnit.visible ? { x: this.swatUnit.position.x, z: this.swatUnit.position.z } : null
+      }
     });
   }
 

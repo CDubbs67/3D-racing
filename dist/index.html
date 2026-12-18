@@ -12,8 +12,8 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-CiyrWTVE.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BD8jjvSC.css">
+  <script type="module" crossorigin src="./assets/index-BizJoJ2O.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-Dlkx2_sb.css">
 </head>
 <body>
   <div id="game-container">
@@ -48,6 +48,7 @@
           <div class="chase-header">
             <span class="siren-dot red"></span>
             <span id="hud-chase-status" class="chase-title">POLICE IN PURSUIT</span>
+            <span id="hud-wanted-stars" class="wanted-stars">★☆☆☆☆</span>
             <span class="siren-dot blue"></span>
           </div>
           <div class="chase-track">
@@ -63,19 +64,27 @@
 
         <!-- Quick Controls -->
         <div class="hud-controls">
+          <button id="btn-hud-spectate" class="hud-btn hud-spectate-btn" title="Free-Fly Spectate Mode (F)">
+            👁️ FLY
+          </button>
           <button id="btn-sound" class="hud-btn" title="Toggle Sound (M)">
             🔊
           </button>
         </div>
       </div>
 
-      <!-- Bottom HUD: Speedometer & Nitro -->
+      <!-- Bottom HUD: City Mini-Map, Controls & Speedometer -->
       <div class="hud-bottom">
-        <div class="controls-hint">
-          <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
-          <span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>
-          <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
-          <span><kbd>SPACE</kbd> Nitro</span>
+        <div class="hud-bottom-left">
+          <div class="hud-panel minimap-panel">
+            <canvas id="minimap-canvas" width="164" height="164"></canvas>
+          </div>
+          <div class="controls-hint">
+            <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
+            <span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>
+            <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
+            <span><kbd>SPACE</kbd> Nitro</span>
+          </div>
         </div>
 
         <div class="hud-panel speed-panel">
@@ -130,6 +139,7 @@
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
+          <button id="btn-title-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE MAP</button>
         </div>
 
         <div class="key-guide">
@@ -174,6 +184,7 @@
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>
           <button id="btn-go-garage" class="secondary-btn">🚗 GARAGE (<span id="go-total-coins">🪙 0</span>)</button>
+          <button id="btn-go-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE</button>
         </div>
       </div>
     </div>
@@ -221,6 +232,38 @@
 
         <div id="garage-filters" class="garage-filters"></div>
         <div id="garage-cards" class="garage-cards"></div>
+      </div>
+    </div>
+
+    <!-- Temporary Free-Fly Spectate Mode Overlay -->
+    <div id="spectate-hud" class="spectate-hud hidden">
+      <div class="spectate-top">
+        <div class="hud-panel spectate-bar">
+          <span class="spectate-badge">👁️ TEMP SPECTATE / FREE-FLY</span>
+          <span id="spec-coords" class="spec-telemetry">X: 0 • Y: 22 • Z: 56</span>
+          <span id="spec-speed" class="spec-telemetry">SPEED: 44 m/s</span>
+          <div class="spec-jumps">
+            <button class="spec-jump-btn" data-jump="fountain">Fountain</button>
+            <button class="spec-jump-btn" data-jump="overview">Top View</button>
+            <button class="spec-jump-btn" data-jump="bank">Bank</button>
+            <button class="spec-jump-btn" data-jump="hospital">Hospital</button>
+            <button class="spec-jump-btn" data-jump="tech">Tech Hub</button>
+            <button class="spec-jump-btn" data-jump="parking">Parking</button>
+          </div>
+        </div>
+        <button id="btn-exit-spectate" class="primary-btn spec-exit-btn">EXIT SPECTATE (ESC)</button>
+      </div>
+
+      <div class="spectate-bottom">
+        <div class="hud-panel minimap-panel">
+          <canvas id="spec-minimap-canvas" width="164" height="164"></canvas>
+        </div>
+        <div class="hud-panel spectate-controls-guide">
+          <span><strong>Drag Mouse</strong> or <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Look 360°</span>
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly Anywhere</span>
+          <span><kbd>SPACE</kbd>/<kbd>E</kbd> Up • <kbd>Q</kbd>/<kbd>C</kbd> Down</span>
+          <span><kbd>SHIFT</kbd> Turbo • <strong>Scroll</strong> Speed</span>
+        </div>
       </div>
     </div>
   </div>

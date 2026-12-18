@@ -240,6 +240,26 @@ body,
   gap: 16px;
 }
 
+.hud-bottom-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.minimap-panel {
+  padding: 6px;
+  border-radius: 14px;
+  line-height: 0;
+}
+
+#minimap-canvas {
+  width: 152px;
+  height: 152px;
+  border-radius: 10px;
+  display: block;
+}
+
 .controls-hint {
   display: flex;
   flex-wrap: wrap;
@@ -895,4 +915,132 @@ kbd {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+
+/* --- Temporary Free-Fly Spectate Mode --- */
+.hud-spectate-btn {
+  width: auto !important;
+  padding: 0 12px;
+  font-size: 12px !important;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #7ee8ff;
+  border-color: rgba(45, 226, 255, 0.45) !important;
+}
+
+.spectate-btn {
+  color: #9bf2ff;
+  background: rgba(16, 178, 214, 0.2);
+  border-color: rgba(45, 226, 255, 0.5);
+}
+
+.spectate-btn:hover {
+  background: rgba(16, 178, 214, 0.35);
+}
+
+.spectate-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 16px 20px;
+}
+
+.spectate-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.spectate-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+}
+
+.spectate-badge {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #09131f;
+  background: #2de2ff;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.spec-telemetry {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #d7e6ff;
+}
+
+.spec-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spec-jump-btn {
+  pointer-events: auto;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #dcebff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.spec-jump-btn:hover {
+  background: rgba(45, 226, 255, 0.28);
+  border-color: #2de2ff;
+}
+
+.spec-exit-btn {
+  pointer-events: auto;
+  padding: 10px 18px;
+  font-size: 13px;
+}
+
+.spectate-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.spectate-controls-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  font-size: 12px;
+  color: #dbe8ff;
+}
+
+body.spectating #game-canvas {
+  cursor: grab;
+}
+
+body.spectating.dragging #game-canvas {
+  cursor: grabbing;
+}
+
+.wanted-stars {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--accent-gold);
+  text-shadow: 0 0 10px rgba(255, 190, 46, 0.65);
+  margin-left: 6px;
 }
