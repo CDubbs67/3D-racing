@@ -74,6 +74,9 @@ export class CityMap {
     this.fountainWaterTex = null;
     this.fountainClock = 0;
     this.extraInteriorBuildings = [];
+    this.exteriorDoors = [];
+    this.buildingColliders = [];
+    this.worldColliders = [];
 
     this._initMaterials();
     this._buildRoadNetwork();
@@ -86,11 +89,30 @@ export class CityMap {
 
   setInteriorsVisible(visible) {
     if (visible && !this.interiors) {
-      this.interiors = buildCityInteriors(this.scene, this.extraInteriorBuildings);
+      this.interiors = buildCityInteriors(this.scene, this.extraInteriorBuildings, this.exteriorDoors);
     }
     if (this.interiors) {
       this.interiors.visible = !!visible;
     }
+  }
+
+  getInteriorNav() {
+    if (!this.interiors) {
+      this.interiors = buildCityInteriors(this.scene, this.extraInteriorBuildings, this.exteriorDoors);
+    }
+    return this.interiors ? this.interiors.userData.nav : null;
+  }
+
+  _addWorldBox(cx, minY, cz, w, h, d, jumpable = false) {
+    this.worldColliders.push({
+      minX: cx - w * 0.5,
+      maxX: cx + w * 0.5,
+      minY,
+      maxY: minY + h,
+      minZ: cz - d * 0.5,
+      maxZ: cz + d * 0.5,
+      jumpable
+    });
   }
 
   /**
@@ -444,9 +466,13 @@ export class CityMap {
         const cz = (AVENUE_COORDS[seg] + AVENUE_COORDS[seg + 1]) * 0.5;
         push(instRoad, x, 0, cz);
         for (const side of [-1, 1]) {
-          push(instBarrier, x + side * 7.72, 0, cz);
+          const bx = x + side * 7.72;
+          push(instBarrier, bx, 0, cz);
+          // Solid concrete sidewalk barrier wall (0.94m tall -> must JUMP over!)
+          this._addWorldBox(bx, 0, cz, 0.72, 0.94, barrierLen, true);
           for (const dz of [-26, 26]) {
             push(instPole, x + side * 8.45, 4.0, cz + dz);
+            this._addWorldBox(x + side * 8.45, 0, cz + dz, 0.34, 4.0, 0.34, false);
             push(instArm, x + side * 7.15, 7.95, cz + dz);
             push(instBulb, x + side * 5.95, 7.86, cz + dz);
             push(instPool, x + side * 5.6, 0.025, cz + dz);
@@ -462,9 +488,13 @@ export class CityMap {
         const cx = (AVENUE_COORDS[seg] + AVENUE_COORDS[seg + 1]) * 0.5;
         push(instRoad, cx, 0, z, 0, Math.PI * 0.5, 0);
         for (const side of [-1, 1]) {
-          push(instBarrier, cx, 0, z + side * 7.72, 0, Math.PI * 0.5, 0);
+          const bz = z + side * 7.72;
+          push(instBarrier, cx, 0, bz, 0, Math.PI * 0.5, 0);
+          // Solid concrete sidewalk barrier wall (0.94m tall -> must JUMP over!)
+          this._addWorldBox(cx, 0, bz, barrierLen, 0.94, 0.72, true);
           for (const dx of [-26, 26]) {
             push(instPole, cx + dx, 4.0, z + side * 8.45);
+            this._addWorldBox(cx + dx, 0, z + side * 8.45, 0.34, 4.0, 0.34, false);
             push(instArm, cx + dx, 7.95, z + side * 7.15, 0, Math.PI * 0.5, 0);
             push(instBulb, cx + dx, 7.86, z + side * 5.95, 0, Math.PI * 0.5, 0);
             push(instPool, cx + dx, 0.025, z + side * 5.6);
@@ -482,6 +512,7 @@ export class CityMap {
         const cap = new THREE.Mesh(capGeo, this.concreteMat);
         cap.position.set(c, 0.5, ez);
         this.scene.add(cap);
+        this._addWorldBox(c, 0, ez, 15.6, 1.0, 0.85, true);
       }
       // West & East outer road ends (x = -170.5 and +170.5)
       for (const ex of [-170.5, 170.5]) {
@@ -489,6 +520,7 @@ export class CityMap {
         cap.rotation.y = Math.PI * 0.5;
         cap.position.set(ex, 0.5, c);
         this.scene.add(cap);
+        this._addWorldBox(ex, 0, c, 0.85, 1.0, 15.6, true);
       }
     }
 
@@ -654,9 +686,11 @@ export class CityMap {
       const hedge1 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.82, 16.0), this.hedgeMat);
       hedge1.position.set(qx + hInX, 0.72, qz);
       plaza.add(hedge1);
+      this._addWorldBox(qx + hInX, 0.04, qz, 0.96, 1.12, 16.0, true);
       const hedge2 = new THREE.Mesh(new THREE.BoxGeometry(16.0, 0.82, 0.92), this.hedgeMat);
       hedge2.position.set(qx, 0.72, qz + hInZ);
       plaza.add(hedge2);
+      this._addWorldBox(qx, 0.04, qz + hInZ, 16.0, 1.12, 0.96, true);
 
       // Hyper-realistic branching Oak trees with 512px alpha-cutout leaves
       for (const [tx, tz, sc] of [
@@ -667,13 +701,17 @@ export class CityMap {
         const oak = this._createHyperOakTree(sc);
         oak.position.set(qx + tx, 0.36, qz + tz);
         plaza.add(oak);
+        this._addWorldBox(qx + tx, 0.04, qz + tz, 0.9 * sc, 4.2, 0.9 * sc, false);
       }
 
       // Corner graceful California Palm Tree greeting traffic at each plaza corner
       const palm = this._createHyperPalmTree(11.0);
-      palm.position.set(qx + (qx > 0 ? 7.2 : -7.2), 0.36, qz + (qz > 0 ? 7.2 : -7.2));
+      const px = qx + (qx > 0 ? 7.2 : -7.2);
+      const pz = qz + (qz > 0 ? 7.2 : -7.2);
+      palm.position.set(px, 0.36, pz);
       palm.rotation.y = Math.atan2(qx, qz);
       plaza.add(palm);
+      this._addWorldBox(px, 0.04, pz, 0.75, 4.5, 0.75, false);
     }
 
     // --- GRAND 3-TIER MARBLE WATER FOUNTAIN AT (0, 0) ---
@@ -832,6 +870,7 @@ export class CityMap {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 4.6, 8), this.darkMat);
       post.position.set(lx, 2.3, lz);
       plaza.add(post);
+      this._addWorldBox(lx, 0.04, lz, 0.42, 4.5, 0.42, false);
       const globe = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 8), this.bulbMat);
       globe.position.set(lx, 4.75, lz);
       plaza.add(globe);
@@ -844,10 +883,13 @@ export class CityMap {
 
       // Wooden park bench facing the fountain right between lamps!
       const ba = a + Math.PI / 8;
+      const bx = Math.cos(ba) * 20.6;
+      const bz = Math.sin(ba) * 20.6;
       const bench = this._createParkBench();
-      bench.position.set(Math.cos(ba) * 20.6, 0, Math.sin(ba) * 20.6);
+      bench.position.set(bx, 0, bz);
       bench.rotation.y = Math.atan2(-Math.cos(ba), -Math.sin(ba));
       plaza.add(bench);
+      this._addWorldBox(bx, 0.04, bz, 1.85, 0.95, 1.85, true);
     }
 
     this.scene.add(plaza);
@@ -885,6 +927,19 @@ export class CityMap {
     g.add(awning);
 
     parent.add(g);
+
+    // Register real world-space entrance door for First-Person On-Foot building entry!
+    const px = parent.position ? parent.position.x : 0;
+    const py = parent.position ? parent.position.y : 0;
+    const pz = parent.position ? parent.position.z : 0;
+    this.exteriorDoors.push({
+      x: px + x,
+      y: py + y,
+      z: pz + z,
+      ry,
+      nx: Math.sin(ry),
+      nz: Math.cos(ry)
+    });
     return g;
   }
 
@@ -928,6 +983,12 @@ export class CityMap {
         d,
         h,
         isOuter: false
+      });
+      this.buildingColliders.push({
+        minX: parent.position.x + x - w * 0.52,
+        maxX: parent.position.x + x + w * 0.52,
+        minZ: parent.position.z + z - d * 0.52,
+        maxZ: parent.position.z + z + d * 0.52
       });
       const isGlass = facadeIdx < 2;
       const podiumH = Math.min(4.2, h * 0.2);
@@ -998,6 +1059,7 @@ export class CityMap {
       const bankHall = new THREE.Mesh(new THREE.BoxGeometry(36, 17, 26), this.civicStoneMat);
       bankHall.position.set(12, 10.3, 8);
       blk.add(bankHall);
+      this.buildingColliders.push({ minX: -114, maxX: -78, minZ: -113, maxZ: -87 });
 
       // Recessed glowing bronze grand bank double lobby doorway with handles
       this._addExteriorDoor(blk, 12, 1.8, 21.05, 0, 5.2, 5.6, this.bronzeMat);
@@ -1008,6 +1070,7 @@ export class CityMap {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.88, 15.5, 12), this.marbleMat);
         col.position.set(cx, 9.6, 26.2);
         blk.add(col);
+        this._addWorldBox(blk.position.x + cx, 1.8, blk.position.z + 26.2, 1.7, 15.5, 1.7, false);
         const cap = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.9, 2.1), this.marbleMat);
         cap.position.set(cx, 17.5, 26.2);
         blk.add(cap);
@@ -1063,9 +1126,11 @@ export class CityMap {
         const planter = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.65, 3.4), this.marbleMat);
         planter.position.set(px, 0.32, pz);
         blk.add(planter);
+        this._addWorldBox(blk.position.x + px, 0.04, blk.position.z + pz, 3.4, 0.72, 3.4, true);
         const tree = this._createHyperOakTree(0.92);
         tree.position.set(px, 0.62, pz);
         blk.add(tree);
+        this._addWorldBox(blk.position.x + px, 0.62, blk.position.z + pz, 0.85, 4.0, 0.85, false);
       }
     }
 
@@ -1183,6 +1248,7 @@ export class CityMap {
       const cafe = new THREE.Mesh(new THREE.BoxGeometry(20, 9.5, 20), this.facadeMats[2]);
       cafe.position.set(-24, 4.75, 24);
       blk.add(cafe);
+      this.buildingColliders.push({ minX: 74, maxX: 94, minZ: 14, maxZ: 34 });
       const awning = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.45, 3.6), this.cafeAwningMat);
       awning.position.set(-24, 4.3, 34.8);
       awning.rotation.x = 0.28;
@@ -1224,6 +1290,7 @@ export class CityMap {
       const mall = new THREE.Mesh(new THREE.BoxGeometry(36, 13, 30), this.facadeMats[3]);
       mall.position.set(-20, 6.5, 16);
       blk.add(mall);
+      this.buildingColliders.push({ minX: -146, maxX: -110, minZ: 109, maxZ: 139 });
       this._addExteriorDoor(blk, -20, 0, 0.9, Math.PI, 6.2, 3.8, this.steelMat);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(12, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), this.glassMat);
       dome.position.set(-20, 13, 16);
@@ -1251,6 +1318,7 @@ export class CityMap {
       const hosp = new THREE.Mesh(new THREE.BoxGeometry(32, 24, 26), this.hospitalMat);
       hosp.position.set(20, 12, 8);
       blk.add(hosp);
+      this.buildingColliders.push({ minX: 4, maxX: 36, minZ: 103, maxZ: 129 });
       this._addExteriorDoor(blk, 20, 0, -5.12, Math.PI, 5.6, 3.5, this.steelMat);
       const ambCanopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 7), this.steelMat);
       ambCanopy.position.set(20, 4.6, -8.5);
@@ -1259,6 +1327,7 @@ export class CityMap {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.6, 8), this.steelMat);
         post.position.set(sx, 2.3, -11.5);
         blk.add(post);
+        this._addWorldBox(blk.position.x + sx, 0.04, blk.position.z - 11.5, 0.55, 4.6, 0.55, false);
       }
       // Glowing Red Medical Cross on facade
       const crossH = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.0, 0.5), this.redLampMat);
@@ -1273,11 +1342,13 @@ export class CityMap {
       const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 16, 26), this.civicStoneMat);
       hall.position.set(-20, 8, -12);
       blk.add(hall);
+      this.buildingColliders.push({ minX: -37, maxX: -3, minZ: 83, maxZ: 109 });
       this._addExteriorDoor(blk, -20, 0, -25.12, Math.PI, 5.2, 4.4, this.bronzeMat);
       for (let c = 0; c < 4; c++) {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 14, 10), this.marbleMat);
         col.position.set(-29 + c * 6, 7, -26.2);
         blk.add(col);
+        this._addWorldBox(blk.position.x - 29 + c * 6, 0.04, blk.position.z - 26.2, 1.5, 14, 1.5, false);
       }
       const hallDome = new THREE.Mesh(new THREE.SphereGeometry(9.5, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), this.marbleMat);
       hallDome.position.set(-20, 16, -12);
@@ -1301,9 +1372,11 @@ export class CityMap {
         const planter = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.6, 3.2), this.marbleMat);
         planter.position.set(px, 0.3, pz);
         blk.add(planter);
+        this._addWorldBox(blk.position.x + px, 0.04, blk.position.z + pz, 3.2, 0.65, 3.2, true);
         const oak = this._createHyperOakTree(0.88);
         oak.position.set(px, 0.58, pz);
         blk.add(oak);
+        this._addWorldBox(blk.position.x + px, 0.58, blk.position.z + pz, 0.8, 4.0, 0.8, false);
       }
     }
 
@@ -1323,9 +1396,11 @@ export class CityMap {
         const wallF = new THREE.Mesh(new THREE.BoxGeometry(deckW, 1.15, 0.45), this.concreteMat);
         wallF.position.set(-16, f * 3.6 + 1.0, -14 - deckD * 0.5 + 0.25);
         blk.add(wallF);
+        this._addWorldBox(blk.position.x - 16, f * 3.6 + 0.45, blk.position.z - 14 - deckD * 0.5 + 0.25, deckW, 1.15, 0.55, true);
         const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.15, deckD), this.concreteMat);
         wallL.position.set(-16 - deckW * 0.5 + 0.25, f * 3.6 + 1.0, -14);
         blk.add(wallL);
+        this._addWorldBox(blk.position.x - 16 - deckW * 0.5 + 0.25, f * 3.6 + 0.45, blk.position.z - 14, 0.55, 1.15, deckD, true);
         if (f < 4) {
           // Warm glowing interior garage light strip visible between decks
           const deckLight = new THREE.Mesh(new THREE.BoxGeometry(24, 0.22, 1.2), this.bulbMat);
@@ -1339,6 +1414,7 @@ export class CityMap {
           const col = new THREE.Mesh(new THREE.BoxGeometry(1.1, 16, 1.1), this.concreteMat);
           col.position.set(px, 8, pz);
           blk.add(col);
+          this._addWorldBox(blk.position.x + px, 0, blk.position.z + pz, 1.2, 16, 1.2, false);
         }
       }
       this._addSign(blk, 'P  PARKING', 'PUBLIC GARAGE • OPEN', 15, 4.0, -33.4, 12.5, -14, -Math.PI / 2, '#0c3b8a', '#ffffff');
@@ -1404,6 +1480,7 @@ export class CityMap {
         (Math.abs(x) === 210 && Math.abs(z) <= 180);
       if (isFirstRing) {
         this.extraInteriorBuildings.push({ x, z, w, d, h, isOuter: true });
+        this.buildingColliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5 });
         // Add an exterior entrance door facing inward toward the outer Ring Boulevard!
         if (z === -210) this._addExteriorDoor(this.scene, x, 0.04, z + d * 0.5 + 0.06, 0, 4.2, 3.3);
         else if (z === 210) this._addExteriorDoor(this.scene, x, 0.04, z - d * 0.5 - 0.06, Math.PI, 4.2, 3.3);

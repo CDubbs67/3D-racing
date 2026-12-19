@@ -2897,3 +2897,464 @@ export function createSwatTruckUnit() {
   root.userData = { wheels, redBeaconMat, blueBeaconMat, redGlow, blueGlow };
   return root;
 }
+
+function smoothstep01(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes smooth anatomical 11-bone humanoid skinIndex/skinWeight attributes directly onto a
+ * sculpted character BufferGeometry so legs, knees, arms, elbows, torso & head animate seamlessly!
+ * Bones: 0=hips, 1=spine, 2=head, 3=armLU, 4=armLL, 5=armRU, 6=armRL, 7=legLU, 8=legLL, 9=legRU, 10=legRL
+ */
+function attachHumanoidSkinWeights(geo) {
+  const pos = geo.attributes.position;
+  const col = geo.attributes.color;
+  const vCount = pos.count;
+  const skinIndices = new Uint16Array(vCount * 4);
+  const skinWeights = new Float32Array(vCount * 4);
+
+  for (let i = 0; i < vCount; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const absX = Math.abs(x);
+
+    // Detect bare skin vertices (hands & forearms in short sleeves!) vs dark pockets/holster/belt/jeans!
+    // Note: BufferAttribute.getX/getZ already returns normalized 0..1 floats when normalized=true in Three.js r174!
+    const cr = col ? col.getX(i) : 0;
+    const cb = col ? col.getZ(i) : 0;
+    const isSkin = cr > 0.11 && cr > cb * 1.45;
+
+    const w = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    // 1. Height- & skin-aware arm separation:
+    //    - Below y = 1.04 (hand vs pocket/holster): crisp separation so pockets NEVER lift with hands!
+    //    - Above y = 1.04 (forearm, sleeve & armpit): smooth continuous blending so there is ZERO cut under the arms!
+    const shoulderBlend = smoothstep01(1.12, 1.38, y);
+    let splitX = 0.232 - shoulderBlend * 0.044; // 23.2cm at hip -> 18.8cm at shoulder
+    if (isSkin && y >= 0.76 && y <= 1.24) {
+      splitX = 0.198;
+    }
+    const armX = y < 1.04
+      ? (absX >= splitX ? 1 : 0)
+      : smoothstep01(splitX - 0.020, splitX + 0.020, absX);
+    const armYLow = isSkin ? (y >= 0.76 ? 1 : 0) : smoothstep01(1.04, 1.14, y);
+    const armY = armYLow * (1 - smoothstep01(1.44, 1.52, y));
+    const armW = armX * armY;
+
+    if (armW > 0.001) {
+      const fore = 1 - smoothstep01(1.12, 1.20, y);
+      const uBone = x < 0 ? 3 : 5;
+      const lBone = x < 0 ? 4 : 6;
+      w[uBone] += armW * (1 - fore);
+      w[lBone] += armW * fore;
+    }
+
+    const rem = 1 - armW;
+    if (rem > 0.001) {
+      if (y < 0.88) {
+        // 2. Legs (left x < 0, right x >= 0) smoothly blending into hips across y = 0.72..0.88
+        const legW = 1 - smoothstep01(0.72, 0.88, y);
+        const kneeLow = 1 - smoothstep01(0.40, 0.48, y);
+        const uBone = x < 0 ? 7 : 9;
+        const lBone = x < 0 ? 8 : 10;
+        w[uBone] += rem * legW * (1 - kneeLow);
+        w[lBone] += rem * legW * kneeLow;
+        w[0] += rem * (1 - legW);
+      } else if (y >= 1.48) {
+        // 3. Head smoothly blending across neck y = 1.48..1.58
+        const headW = smoothstep01(1.48, 1.58, y);
+        w[2] += rem * headW;
+        w[1] += rem * (1 - headW);
+      } else {
+        // 4. Torso / Spine / Pockets / Belt blending across waist y = 0.90..1.14
+        const spineW = smoothstep01(0.90, 1.14, y);
+        w[1] += rem * spineW;
+        w[0] += rem * (1 - spineW);
+      }
+    }
+
+    // Pick top 4 weights & normalize to 1.0
+    const pairs = [];
+    for (let b = 0; b < 11; b++) {
+      if (w[b] > 0.0001) pairs.push([b, w[b]]);
+    }
+    pairs.sort((a, b) => b[1] - a[1]);
+    let sum = 0;
+    const count = Math.min(4, pairs.length);
+    for (let k = 0; k < count; k++) sum += pairs[k][1];
+    if (sum <= 0) {
+      skinIndices[i * 4] = 0;
+      skinWeights[i * 4] = 1;
+    } else {
+      for (let k = 0; k < count; k++) {
+        skinIndices[i * 4 + k] = pairs[k][0];
+        skinWeights[i * 4 + k] = pairs[k][1] / sum;
+      }
+    }
+  }
+
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+  // Cleanly cut ONLY the 3D-print hand-touching-pocket bridge triangles down at pocket height (y < 1.04)
+  // so there are ZERO stretched pocket strings AND ZERO cuts under the armpits/sleeves (y >= 1.04)!
+  const idxAttr = geo.getIndex();
+  if (idxAttr) {
+    const isArmVert = new Uint8Array(vCount);
+    for (let i = 0; i < vCount; i++) {
+      let aw = 0;
+      for (let k = 0; k < 4; k++) {
+        const bi = skinIndices[i * 4 + k];
+        if (bi >= 3 && bi <= 6) aw += skinWeights[i * 4 + k];
+      }
+      if (aw > 0.5) isArmVert[i] = 1;
+    }
+    const src = idxAttr.array;
+    const kept = [];
+    for (let t = 0; t < src.length; t += 3) {
+      const a = src[t], b = src[t + 1], c = src[t + 2];
+      const maxY = Math.max(pos.getY(a), pos.getY(b), pos.getY(c));
+      if (maxY < 1.04) {
+        const sumA = isArmVert[a] + isArmVert[b] + isArmVert[c];
+        if (sumA === 1 || sumA === 2) continue; // Drop ONLY hand-to-pocket touch bridge!
+      }
+      kept.push(a, b, c);
+    }
+    const NewIdx = src instanceof Uint16Array ? Uint16Array : Uint32Array;
+    geo.setIndex(new THREE.BufferAttribute(new NewIdx(kept), 1));
+  }
+}
+
+/**
+ * Builds a live 11-bone humanoid SkinnedMesh bound cleanly in rest pose!
+ */
+function createRiggedSkinnedMesh(geo, mat) {
+  const mesh = new THREE.SkinnedMesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+
+  const hips = new THREE.Bone(); hips.position.set(0, 0.88, 0);
+  const spine = new THREE.Bone(); spine.position.set(0, 0.28, 0);
+  const head = new THREE.Bone(); head.position.set(0, 0.38, 0);
+
+  const armLU = new THREE.Bone(); armLU.position.set(-0.22, 0.25, 0);
+  const armLL = new THREE.Bone(); armLL.position.set(-0.03, -0.25, 0);
+  const armRU = new THREE.Bone(); armRU.position.set(0.22, 0.25, 0);
+  const armRL = new THREE.Bone(); armRL.position.set(0.03, -0.25, 0);
+
+  const legLU = new THREE.Bone(); legLU.position.set(-0.11, -0.02, 0);
+  const legLL = new THREE.Bone(); legLL.position.set(0, -0.42, 0);
+  const legRU = new THREE.Bone(); legRU.position.set(0.11, -0.02, 0);
+  const legRL = new THREE.Bone(); legRL.position.set(0, -0.42, 0);
+
+  hips.add(spine);
+  spine.add(head);
+  spine.add(armLU); armLU.add(armLL);
+  spine.add(armRU); armRU.add(armRL);
+  hips.add(legLU); legLU.add(legLL);
+  hips.add(legRU); legRU.add(legRL);
+
+  const bones = [hips, spine, head, armLU, armLL, armRU, armRL, legLU, legLL, legRU, legRL];
+  const skeleton = new THREE.Skeleton(bones);
+  mesh.add(hips);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(skeleton);
+
+  return {
+    mesh,
+    bones: { hips, spine, head, armLU, armLL, armRU, armRL, legLU, legLL, legRU, legRL }
+  };
+}
+
+/**
+ * Shared humanoid run / walk / jump / idle skeletal animator!
+ * Drives realistic opposite-limb leg kicks, backward knee bends, forward elbow bends, torso counter-twist & hip bob!
+ */
+export function animateHumanoidBones(bones, phase, speedRatio = 0, airborne = false) {
+  if (!bones) return;
+  const s = Math.max(0, Math.min(1.25, speedRatio));
+
+  if (airborne) {
+    // Athletic jump / barrier-vault pose: deep knee tuck, legs neatly tucked inward & arms lifted!
+    bones.hips.position.y = 0.90;
+    bones.spine.rotation.set(-0.20, 0, 0);
+    bones.legLU.rotation.set(1.05, 0, 0.14);
+    bones.legLL.rotation.set(-1.45, 0, -0.04);
+    bones.legRU.rotation.set(-0.45, 0, -0.14);
+    bones.legRL.rotation.set(-1.05, 0, 0.04);
+    bones.armLU.rotation.set(0.95, 0, -0.20);
+    bones.armLL.rotation.x = 1.25;
+    bones.armRU.rotation.set(-0.50, 0, 0.20);
+    bones.armRL.rotation.x = 1.10;
+    bones.head.rotation.x = 0.12;
+    return;
+  }
+
+  if (s > 0.03) {
+    // Crisp, biomechanically clear running stride where KNEES & ELBOWS visibly bend and straighten every step!
+    const sinP = Math.sin(phase);
+    const cosP = Math.cos(phase);
+
+    // True FORWARD running biomechanics (ZERO moonwalking!):
+    // - When thigh swings FORWARD (cosP > 0), knee bends HIGH in the air to carry the foot forward!
+    // - When thigh pushes BACKWARD (cosP < 0), leg extends straight & low on the ground pushing body forward!
+    const thighL = (sinP >= 0 ? sinP * 0.74 : sinP * 0.54) * s;
+    const thighR = (-sinP >= 0 ? -sinP * 0.74 : -sinP * 0.54) * s;
+
+    const kneeFlexL = Math.max(0, Math.cos(phase + 0.15)) * 1.42;
+    const kneeFlexR = Math.max(0, Math.cos(phase + Math.PI + 0.15)) * 1.42;
+
+    // Upper arm swings opposite its leg (+0.62 forward, -0.48 back)
+    const upperArmL = (-sinP >= 0 ? -sinP * 0.62 : -sinP * 0.48) * s;
+    const upperArmR = (sinP >= 0 ? sinP * 0.62 : sinP * 0.48) * s;
+
+    // Elbow flexes forward (~80°) as the arm drives forward and extends cleanly on the backswing!
+    const elbowFlexL = (0.16 + Math.max(0, -sinP * 0.75 + cosP * 0.35) * 1.28) * Math.min(1.1, s + 0.15);
+    const elbowFlexR = (0.16 + Math.max(0, sinP * 0.75 - cosP * 0.35) * 1.28) * Math.min(1.1, s + 0.15);
+
+    // Energetic sprint hip bob, forward torso lean & shoulder counter-twist
+    bones.hips.position.y = 0.88 + Math.abs(sinP) * 0.075 * s;
+    bones.hips.rotation.y = sinP * 0.055 * s;
+    bones.spine.rotation.x = -0.14 * s;
+    bones.spine.rotation.y = -sinP * 0.18 * s;
+    bones.head.rotation.x = 0.10 * s;
+    bones.head.rotation.y = sinP * 0.06 * s;
+
+    // Apply Thighs & Knees tucked cleanly inward (+0.15 / -0.15 adduction -> straight narrow athletic running stride!)
+    bones.legLU.rotation.set(thighL, 0, 0.15);
+    bones.legLL.rotation.set(-(0.08 + Math.min(1.48, kneeFlexL * s)), 0, -0.05);
+    bones.legRU.rotation.set(thighR, 0, -0.15);
+    bones.legRL.rotation.set(-(0.08 + Math.min(1.48, kneeFlexR * s)), 0, 0.05);
+
+    // Apply Shoulders & Elbows (positive X bends elbow cleanly forward!)
+    bones.armLU.rotation.set(upperArmL, 0, -0.06);
+    bones.armLL.rotation.x = Math.min(1.52, elbowFlexL);
+    bones.armRU.rotation.set(upperArmR, 0, 0.06);
+    bones.armRL.rotation.x = Math.min(1.52, elbowFlexR);
+  } else {
+    // Subtle relaxed breathing idle pose (with legs tucked neatly in!)
+    const breath = Math.sin(phase * 0.25) * 0.025;
+    bones.hips.position.y += (0.88 - bones.hips.position.y) * 0.2;
+    bones.hips.rotation.y *= 0.82;
+    bones.spine.rotation.x += (breath - bones.spine.rotation.x) * 0.2;
+    bones.spine.rotation.y *= 0.82;
+    bones.head.rotation.x *= 0.82;
+    bones.head.rotation.y *= 0.82;
+    bones.legLU.rotation.x *= 0.82;
+    bones.legLU.rotation.z += (0.11 - bones.legLU.rotation.z) * 0.25;
+    bones.legLL.rotation.x *= 0.82;
+    bones.legLL.rotation.z += (-0.04 - bones.legLL.rotation.z) * 0.25;
+    bones.legRU.rotation.x *= 0.82;
+    bones.legRU.rotation.z += (-0.11 - bones.legRU.rotation.z) * 0.25;
+    bones.legRL.rotation.x *= 0.82;
+    bones.legRL.rotation.z += (0.04 - bones.legRL.rotation.z) * 0.25;
+    bones.armLU.rotation.x *= 0.82;
+    bones.armLU.rotation.z *= 0.82;
+    bones.armLL.rotation.x += (0.08 - bones.armLL.rotation.x) * 0.2;
+    bones.armRU.rotation.x *= 0.82;
+    bones.armRU.rotation.z *= 0.82;
+    bones.armRL.rotation.x += (0.08 - bones.armRL.rotation.x) * 0.2;
+  }
+}
+
+const _charBinCache = new Map();
+
+/**
+ * Zero-dependency loader for our compact vertex-colored M3D1 binary character meshes
+ * converted from the user's 3MF file (works identically on localhost, dist/, and static root publish!).
+ */
+function loadCharacterGeometry(url, maxY = null) {
+  let bufPromise = _charBinCache.get(url);
+  if (!bufPromise) {
+    bufPromise = fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
+      return res.arrayBuffer();
+    });
+    _charBinCache.set(url, bufPromise);
+  }
+
+  return bufPromise.then((ab) => {
+    const dv = new DataView(ab);
+    const vCount = dv.getUint32(4, true);
+    const iCount = dv.getUint32(8, true);
+    const flags = dv.getUint32(12, true);
+    const useU16 = (flags & 1) !== 0;
+
+    let off = 16;
+    const positions = new Float32Array(ab.slice(off, off + vCount * 12));
+    off += vCount * 12;
+    const normals = new Float32Array(ab.slice(off, off + vCount * 12));
+    off += vCount * 12;
+    const colors = new Uint8Array(ab.slice(off, off + vCount * 3));
+    off += Math.ceil((vCount * 3) / 4) * 4;
+    const rawIdx = useU16
+      ? new Uint16Array(ab.slice(off, off + iCount * 2))
+      : new Uint32Array(ab.slice(off, off + iCount * 4));
+
+    let indices = rawIdx;
+    if (maxY !== null) {
+      // Clip head/neck triangles cleanly for First-Person look-down body view!
+      const kept = [];
+      for (let i = 0; i < rawIdx.length; i += 3) {
+        const a = rawIdx[i], b = rawIdx[i + 1], c = rawIdx[i + 2];
+        if (positions[a * 3 + 1] <= maxY && positions[b * 3 + 1] <= maxY && positions[c * 3 + 1] <= maxY) {
+          kept.push(a, b, c);
+        }
+      }
+      indices = useU16 ? new Uint16Array(kept) : new Uint32Array(kept);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    attachHumanoidSkinWeights(geo);
+    geo.computeBoundingSphere();
+    return geo;
+  });
+}
+
+let _charSharedMat = null;
+function getCharacterMaterial() {
+  if (!_charSharedMat) {
+    _charSharedMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.56,
+      metalness: 0.12,
+      emissive: 0x161a24,
+      emissiveIntensity: 0.28
+    });
+  }
+  return _charSharedMat;
+}
+
+/**
+ * Pursuing Tactical Police Officer using the user's hyper-realistic sculpted 3D Police Officer model
+ * rigged as a live 11-bone SkinnedMesh (real moving thighs, knees, arms, elbows, torso & head!)
+ */
+export function createPoliceOfficerUnit() {
+  const s = getSharedAssets();
+  const root = new THREE.Group();
+
+  root.add(createContactShadow(0.95, 0.95, 0.54));
+
+  const modelPivot = new THREE.Group();
+  root.add(modelPivot);
+
+  // Instant lightweight fallback silhouette while the 313 KB binary mesh fetches (~15ms)
+  const fallbackMat = new THREE.MeshStandardMaterial({ color: 0x162542, roughness: 0.72 });
+  const fallbackBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.25, 6, 10), fallbackMat);
+  fallbackBody.position.y = 0.92;
+  modelPivot.add(fallbackBody);
+
+  // Flashing red & blue shoulder tactical beacons so you spot pursuing cops down hallways & stairs!
+  const redBeaconMat = new THREE.MeshStandardMaterial({ color: 0xff1e3c, emissive: 0xff1133, emissiveIntensity: 6.0 });
+  const blueBeaconMat = new THREE.MeshStandardMaterial({ color: 0x1e88ff, emissive: 0x1177ff, emissiveIntensity: 6.0 });
+  const beaconL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.06), redBeaconMat);
+  beaconL.position.set(-0.24, 1.48, 0);
+  modelPivot.add(beaconL);
+  const beaconR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.06), blueBeaconMat);
+  beaconR.position.set(0.24, 1.48, 0);
+  modelPivot.add(beaconR);
+
+  const redGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: s.redGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  redGlow.scale.set(1.15, 1.15, 1);
+  redGlow.position.set(-0.24, 1.54, 0);
+  modelPivot.add(redGlow);
+  const blueGlow = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: s.blueGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  blueGlow.scale.set(1.15, 1.15, 1);
+  blueGlow.position.set(0.24, 1.54, 0);
+  modelPivot.add(blueGlow);
+
+  root.userData = {
+    modelPivot,
+    bones: null,
+    redBeaconMat,
+    blueBeaconMat,
+    redGlow,
+    blueGlow,
+    stridePhase: 0,
+    hiResLoaded: false
+  };
+
+  if (typeof fetch === 'function') {
+    loadCharacterGeometry('./models/police_officer.bin')
+      .then((geo) => {
+        const rigged = createRiggedSkinnedMesh(geo, getCharacterMaterial());
+        modelPivot.remove(fallbackBody);
+        modelPivot.add(rigged.mesh);
+        // Attach flashing shoulder beacons right onto the animated spine bone so they move with the officer's shoulders!
+        beaconL.position.set(-0.23, 0.32, 0);
+        beaconR.position.set(0.23, 0.32, 0);
+        redGlow.position.set(-0.23, 0.38, 0);
+        blueGlow.position.set(0.23, 0.38, 0);
+        rigged.bones.spine.add(beaconL, beaconR, redGlow, blueGlow);
+        root.userData.bones = rigged.bones;
+        root.userData.hiResLoaded = true;
+      })
+      .catch(() => {
+        // Keep fallback if offline/Node test environment
+      });
+  }
+
+  return root;
+}
+
+/**
+ * Realistic Player Character using the user's sculpted 3D Player model (./models/player_character.bin)
+ * rigged with live 11-bone SkinnedMesh leg, knee, arm, elbow & torso animation!
+ * - fpBodyMesh: Headless animated body/arms/jeans/white sneakers visible when looking down in First-Person!
+ * - fullMesh: Complete animated sculpted character for BUSTED arrest cam & optional 3rd-person view (C)!
+ */
+export function createPlayerCharacterUnit() {
+  const root = new THREE.Group();
+  root.add(createContactShadow(0.92, 0.92, 0.50));
+
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  root.userData = {
+    bodyPivot,
+    fullMesh: null,
+    fullBones: null,
+    fpBodyMesh: null,
+    fpBones: null,
+    stridePhase: 0
+  };
+
+  if (typeof fetch === 'function') {
+    Promise.all([
+      loadCharacterGeometry('./models/player_character.bin'),
+      loadCharacterGeometry('./models/player_character.bin', 1.40)
+    ])
+      .then(([fullGeo, fpGeo]) => {
+        const mat = getCharacterMaterial();
+        const fullRig = createRiggedSkinnedMesh(fullGeo, mat);
+        fullRig.mesh.visible = false;
+        bodyPivot.add(fullRig.mesh);
+
+        const fpRig = createRiggedSkinnedMesh(fpGeo, mat);
+        fpRig.mesh.position.z = 0.14; // Shifted slightly back under eyes so looking straight ahead is 100% clear!
+        fpRig.mesh.visible = true;
+        bodyPivot.add(fpRig.mesh);
+
+        root.userData.fullMesh = fullRig.mesh;
+        root.userData.fullBones = fullRig.bones;
+        root.userData.fpBodyMesh = fpRig.mesh;
+        root.userData.fpBones = fpRig.bones;
+      })
+      .catch(() => {
+        // Ignore in headless Node tests
+      });
+  }
+
+  return root;
+}

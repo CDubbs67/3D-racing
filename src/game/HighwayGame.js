@@ -4,12 +4,14 @@ import { CAR_CATALOG, getCarSpec } from './cars.js';
 import { AVENUE_COORDS, CityMap, GRID_MAX, GRID_MIN, gridIndexToWorld, worldToNearestGridIndex } from './cityMap.js';
 import { EffectsManager } from './effects.js';
 import {
+  animateHumanoidBones,
   createCoinMesh,
   createFbiSuvUnit,
   createHelicopterUnit,
-  createObstacle,
   createPlayerCar,
+  createPlayerCharacterUnit,
   createPoliceCar,
+  createPoliceOfficerUnit,
   createSwatTruckUnit,
   createTankUnit
 } from './models.js';
@@ -17,8 +19,10 @@ import { createRealisticSkyTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
 const ROAD_HALF_WIDTH = 6.10;
-const OBSTACLE_TYPES = ['cone', 'trash', 'low_stoplight', 'barricade', 'barrel'];
-const OBSTACLE_WEIGHTS = [0.26, 0.24, 0.27, 0.13, 0.10];
+const CIVILIAN_PLATES = [
+  '5KTR-842', '2XLP-917', '8BZV-304', '4NQR-621', '7WJM-195', '3HDS-778',
+  '9PKV-412', '6GCT-580', '1VFR-239', '4YBN-964', '8MZX-147', '3CWD-652'
+];
 
 // 4 cardinal directions on the infinite city grid
 // headingIdx: 0 = North (-Z), 1 = East (+X), 2 = South (+Z), 3 = West (-X)
@@ -28,16 +32,6 @@ const HEADINGS = [
   { fx: 0, fz: 1, rx: -1, rz: 0, yaw: -Math.PI, axis: 'ns' },
   { fx: -1, fz: 0, rx: 0, rz: -1, yaw: Math.PI * 0.5, axis: 'ew' }
 ];
-
-function pickWeightedObstacleType() {
-  const r = Math.random();
-  let acc = 0;
-  for (let i = 0; i < OBSTACLE_TYPES.length; i++) {
-    acc += OBSTACLE_WEIGHTS[i];
-    if (r <= acc) return OBSTACLE_TYPES[i];
-  }
-  return 'cone';
-}
 
 function shortestAngleDelta(from, to) {
   let d = (to - from) % (Math.PI * 2);
@@ -127,6 +121,40 @@ export class HighwayGame {
     this.coinSpawnAccum = 0;
     this.garageOpen = false;
     this.garageLoopDist = 28;
+
+    // First-Person On-Foot Mode (exit car, enter buildings, steal gold/cash, open doors, climb stairs while cops chase you!)
+    this.onFoot = false;
+    this.footThirdPerson = false;
+    this.insidePortal = null;
+    this.insideRooms = [];
+    this.activeInteractable = null;
+    this.lastPromptText = '';
+    this.caffeineBoostTimer = 0;
+    this.foot = {
+      x: 0,
+      y: 0.04, // Feet Y elevation (eye height = y + 1.68)
+      z: 0,
+      vy: 0,
+      onGround: true,
+      yaw: 0,
+      pitch: 0,
+      bobPhase: 0,
+      keys: {
+        forward: false,
+        back: false,
+        left: false,
+        right: false,
+        sprint: false,
+        jump: false,
+        lookLeft: false,
+        lookRight: false,
+        lookUp: false,
+        lookDown: false
+      }
+    };
+    this.footCops = [];
+    this.parkedCarPos = null;
+    this.nav = null;
 
     // Temporary Free-Fly Spectate Mode (explore anywhere in the map to inspect for issues!)
     this.spectateActive = false;
@@ -277,6 +305,9 @@ export class HighwayGame {
       if (this.spectateActive) {
         this.setSpectateMode(false);
       }
+      if (this.onFoot) {
+        this._resetOnFootState();
+      }
       // Reset any crashed wreck, fire, smoke & obstacles so the Garage always showcases a clean moving car!
       this.fx.clear();
       this.crashOnFire = false;
@@ -332,6 +363,9 @@ export class HighwayGame {
     }
 
     if (active) {
+      if (this.onFoot) {
+        this._resetOnFootState();
+      }
       // Completely reset the world and hide ALL cars, cops, crashes, fire, obstacles & coins!
       this.fx.clear();
       this.crashOnFire = false;
@@ -506,6 +540,32 @@ export class HighwayGame {
     this.swatUnit = createSwatTruckUnit();
     this.swatUnit.visible = false;
     this.scene.add(this.swatUnit);
+
+    // Pre-build 2 Pursuing Foot Police Officers + Player Character Avatar (hidden while driving -> zero lag!)
+    this.playerAvatar = createPlayerCharacterUnit();
+    this.playerAvatar.visible = false;
+    this.scene.add(this.playerAvatar);
+
+    this.footCops = [];
+    for (let i = 0; i < 2; i++) {
+      const officer = createPoliceOfficerUnit();
+      officer.visible = false;
+      this.scene.add(officer);
+      this.footCops.push({
+        mesh: officer,
+        x: 0,
+        y: 0.04,
+        vy: 0,
+        onGround: true,
+        z: 0,
+        yaw: 0,
+        speed: i === 0 ? 5.95 : 5.45,
+        inBuilding: false,
+        breachTimer: 0,
+        stairTarget: null,
+        stairPhase: 0
+      });
+    }
   }
 
   _hideEscalationUnits() {
@@ -514,6 +574,298 @@ export class HighwayGame {
     if (this.heliSpot) this.heliSpot.visible = false;
     if (this.fbiUnit) this.fbiUnit.visible = false;
     if (this.swatUnit) this.swatUnit.visible = false;
+    if (this.playerAvatar) this.playerAvatar.visible = false;
+    for (const fc of this.footCops) {
+      fc.mesh.visible = false;
+    }
+  }
+
+  _resetOnFootState() {
+    this.onFoot = false;
+    this.footThirdPerson = false;
+    this.insidePortal = null;
+    this.insideRooms = [];
+    this.activeInteractable = null;
+    this.caffeineBoostTimer = 0;
+    if (this.playerAvatar) this.playerAvatar.visible = false;
+    for (const k of Object.keys(this.foot.keys)) this.foot.keys[k] = false;
+    for (const fc of this.footCops) {
+      fc.mesh.visible = false;
+      fc.inBuilding = false;
+      fc.breachTimer = 0;
+      fc.stairTarget = null;
+      fc.stairPhase = 0;
+    }
+    if (this.city && !this.spectateActive) {
+      this.city.setInteriorsVisible(false);
+    }
+    this.scene.fog.density = 0.0086;
+    if (this.callbacks.onModeChange) {
+      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, prompt: '' });
+    }
+  }
+
+  setFootKey(action, pressed) {
+    if (action in this.foot.keys) {
+      this.foot.keys[action] = pressed;
+    }
+  }
+
+  rotateFootCamera(deltaYaw, deltaPitch) {
+    if (!this.onFoot || this.state !== 'playing') return;
+    this.foot.yaw += deltaYaw;
+    this.foot.pitch = THREE.MathUtils.clamp(this.foot.pitch + deltaPitch, -1.38, 1.38);
+  }
+
+  toggleFootView() {
+    if (!this.onFoot || this.state !== 'playing') return;
+    this.footThirdPerson = !this.footThirdPerson;
+  }
+
+  /**
+   * Toggle between 3rd-Person Driving & First-Person On-Foot Heist/Exploration Mode! (Key G)
+   */
+  toggleOnFoot() {
+    if (this.state !== 'playing' || this.spectateActive || this.garageOpen) return;
+    if (!this.onFoot) {
+      this.exitCar();
+    } else if (!this.insidePortal && this.parkedCarPos) {
+      const dist = Math.hypot(this.foot.x - this.parkedCarPos.x, this.foot.z - this.parkedCarPos.z);
+      if (dist <= 6.5) {
+        this.enterCar();
+      }
+    }
+  }
+
+  exitCar() {
+    if (this.onFoot || this.state !== 'playing') return;
+    this.sound.init();
+    this.sound.playDoorToggle(false);
+
+    this.onFoot = true;
+    this.turning = null;
+    this.queuedTurn = 0;
+    this.nitroActive = false;
+    this.speed = 0;
+    this.laneVX = 0;
+    this.insidePortal = null;
+    this.insideRooms = [];
+    this.activeInteractable = null;
+
+    for (const flame of this.playerCar.userData.nitroFlames) flame.visible = false;
+    for (const k of Object.keys(this.keys)) this.keys[k] = false;
+    for (const k of Object.keys(this.foot.keys)) this.foot.keys[k] = false;
+
+    this.parkedCarPos = {
+      x: this.worldX,
+      z: this.worldZ,
+      yaw: this.carYaw,
+      headingIdx: this.headingIdx,
+      roadGridIdx: this.roadGridIdx,
+      laneX: this.laneX
+    };
+    this.playerCar.position.set(this.worldX, 0, this.worldZ);
+    this.playerCar.rotation.set(0, this.carYaw, 0);
+
+    // Step out cleanly beside the driver's door facing forward in First-Person (resolve barriers so never stuck!)
+    const rx = Math.cos(this.carYaw);
+    const rz = -Math.sin(this.carYaw);
+    this.foot.x = this.worldX - rx * 2.35;
+    this.foot.z = this.worldZ - rz * 2.35;
+    this.foot.y = 0.04;
+    this.foot.vy = 0;
+    this.foot.onGround = true;
+    this.foot.yaw = this.carYaw;
+    this.foot.pitch = 0;
+    this.foot.bobPhase = 0;
+
+    // Reveal distance-culled building interiors & load full interactive nav registry!
+    this.city.setInteriorsVisible(true);
+    this.nav = this.city.getInteriorNav();
+    const spawnFix = this._resolveFootCollisions(this.worldX, this.worldZ, this.foot.x, this.foot.z, 0.04, false, 0.48, false);
+    this.foot.x = spawnFix.x;
+    this.foot.z = spawnFix.z;
+    this.city.updateInteriors(this.foot.x, this.foot.z);
+    this.scene.fog.density = 0.0042;
+
+    // Deploy 2 Pursuing Foot Police Officers from the stopped police cruisers to chase you on foot!
+    const copSpawns = [
+      { x: this.copLead.position.x - rx * 2.2, z: this.copLead.position.z - rz * 2.2 },
+      { x: this.copWing.position.x + rx * 2.2, z: this.copWing.position.z + rz * 2.2 }
+    ];
+    for (let i = 0; i < this.footCops.length; i++) {
+      const fc = this.footCops[i];
+      let sx = copSpawns[i].x;
+      let sz = copSpawns[i].z;
+      // Ensure officers start at a fair dramatic chase distance (~10m away)
+      const dx = sx - this.foot.x;
+      const dz = sz - this.foot.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      if (dist < 9.5) {
+        sx = this.foot.x + (dx / dist) * 10.5;
+        sz = this.foot.z + (dz / dist) * 10.5;
+      }
+      fc.x = sx;
+      fc.y = 0.04;
+      fc.z = sz;
+      fc.yaw = Math.atan2(-(this.foot.x - sx), -(this.foot.z - sz));
+      fc.inBuilding = false;
+      fc.breachTimer = 0;
+      fc.stairTarget = null;
+      fc.stairPhase = 0;
+      fc.mesh.position.set(fc.x, fc.y, fc.z);
+      fc.mesh.rotation.set(0, fc.yaw, 0);
+      fc.mesh.visible = true;
+    }
+
+    if (this.callbacks.onModeChange) {
+      this.callbacks.onModeChange({ onFoot: true, insideBuilding: null, prompt: '' });
+    }
+  }
+
+  enterCar() {
+    if (!this.onFoot || this.insidePortal || !this.parkedCarPos) return;
+    this.sound.init();
+    this.sound.playDoorToggle(false);
+
+    this.worldX = this.parkedCarPos.x;
+    this.worldZ = this.parkedCarPos.z;
+    this.carYaw = this.parkedCarPos.yaw;
+    this.headingIdx = this.parkedCarPos.headingIdx;
+    this.roadGridIdx = this.parkedCarPos.roadGridIdx;
+    this.laneX = this.parkedCarPos.laneX;
+    this.cameraYaw = this.carYaw;
+    this.speed = 26;
+    this.copDistance = Math.max(10, Math.min(22, this.copDistance + 4));
+
+    // Re-seed clean pursuit trail behind the car so police cruisers peel right back after you!
+    const h = HEADINGS[this.headingIdx];
+    this.playerTrail = [];
+    for (let d = 24; d >= 0; d -= 2) {
+      this.playerTrail.push({ x: this.worldX - h.fx * d, z: this.worldZ - h.fz * d, yaw: h.yaw });
+    }
+    this.lastTrailX = this.worldX;
+    this.lastTrailZ = this.worldZ;
+
+    this._resetOnFootState();
+  }
+
+  /**
+   * Interact with whatever the First-Person crosshair is near (E key):
+   * Enter/Exit Buildings, Open/Close Doors & Bank Vault, Steal Gold/Cash, Drink Espresso, or Get In Car!
+   */
+  interactOnFoot() {
+    if (!this.onFoot || this.state !== 'playing') return;
+    const act = this.activeInteractable;
+    if (!act) return;
+
+    if (act.type === 'car') {
+      this.enterCar();
+      return;
+    }
+
+    if (act.type === 'enter_building') {
+      const p = act.portal;
+      this.sound.playDoorToggle(false);
+      this.insidePortal = p;
+      // Gather all stacked floors belonging to this exact building footprint!
+      this.insideRooms = this.nav.rooms.filter(
+        (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
+      );
+      this.foot.x = p.intX;
+      this.foot.y = p.intY;
+      this.foot.z = p.intZ;
+      this.foot.vy = 0;
+      this.foot.onGround = true;
+      this.foot.yaw = p.intYaw;
+      this.foot.pitch = 0;
+
+      // Cops spot you run inside and breach the building door right behind you!
+      for (let i = 0; i < this.footCops.length; i++) {
+        const fc = this.footCops[i];
+        fc.inBuilding = false;
+        fc.breachTimer = 3.2 + i * 2.4;
+        fc.stairTarget = null;
+        fc.stairPhase = 0;
+      }
+
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: true, insideBuilding: p.name, prompt: '' });
+      }
+      return;
+    }
+
+    if (act.type === 'exit_building') {
+      const p = this.insidePortal;
+      this.sound.playDoorToggle(false);
+      this.foot.x = p.extX;
+      this.foot.y = p.extY;
+      this.foot.z = p.extZ;
+      this.foot.vy = 0;
+      this.foot.onGround = true;
+      this.foot.yaw = p.extYaw;
+      this.foot.pitch = 0;
+      this.insidePortal = null;
+      this.insideRooms = [];
+
+      // Cops rush back out onto the street right behind you!
+      for (let i = 0; i < this.footCops.length; i++) {
+        const fc = this.footCops[i];
+        fc.inBuilding = false;
+        fc.breachTimer = 0;
+        fc.stairTarget = null;
+        fc.stairPhase = 0;
+        fc.x = p.extX - p.extNx * (2.5 + i * 2.0) + (i === 0 ? -1.4 : 1.4);
+        fc.y = p.extY;
+        fc.z = p.extZ - p.extNz * (2.5 + i * 2.0);
+        fc.mesh.position.set(fc.x, fc.y, fc.z);
+      }
+
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: true, insideBuilding: null, prompt: '' });
+      }
+      return;
+    }
+
+    if (act.type === 'door') {
+      const d = act.door;
+      d.isOpen = !d.isOpen;
+      d.targetAngle = d.isOpen ? d.openAngle : d.closedAngle;
+      this.sound.playDoorToggle(d.isVault);
+      return;
+    }
+
+    if (act.type === 'loot') {
+      const item = act.loot;
+      if (item.stolen) return;
+      item.stolen = true;
+      if (item.mesh) item.mesh.visible = false;
+
+      this.runCoins += item.coins;
+      this.totalCoins += item.coins;
+      this.score += item.score;
+      this._saveProgress();
+      this.sound.playCoin(item.kind === 'gold' ? 7 : 4);
+
+      if (item.kind === 'coffee') {
+        this.caffeineBoostTimer = 15.0;
+      }
+      if (item.wantedBoost > 0) {
+        this.wantedLevel = Math.min(5, this.wantedLevel + item.wantedBoost);
+      }
+
+      // Golden heist sparkle burst right where you grabbed the loot!
+      this.fx.spawnSparks(item.worldX, item.worldY, item.worldZ, 18, {
+        speedMin: 2.5,
+        speedMax: 7.5,
+        upMin: 1.5,
+        upMax: 5.5,
+        biasZ: 0,
+        lifeMin: 0.22,
+        lifeMax: 0.48
+      });
+      this.hudAccum = 1;
+    }
   }
 
   setInput(action, pressed) {
@@ -540,6 +892,22 @@ export class HighwayGame {
   startGame() {
     this.sound.init();
     this.garageOpen = false;
+    if (this.onFoot) {
+      this._resetOnFootState();
+    }
+    // Restore any stolen heist loot & reset doors for the fresh run!
+    if (this.nav) {
+      for (const item of this.nav.loot) {
+        item.stolen = false;
+        if (item.mesh) item.mesh.visible = true;
+      }
+      for (const d of this.nav.doors) {
+        d.isOpen = false;
+        d.currentAngle = d.closedAngle;
+        d.targetAngle = d.closedAngle;
+        d.hinge.rotation.y = d.closedAngle;
+      }
+    }
     this._swapPlayerCarMesh(this.selectedCarId);
 
     for (const obs of this.obstacles) {
@@ -612,13 +980,16 @@ export class HighwayGame {
     this.shakeIntensity = 0;
     this.spawnDistAccum = 0;
     this.coinSpawnAccum = 0;
+    this.trafficCarCounter = 0;
 
-    // Spawn initial obstacles & golden coin trails along Civic Ave beside the Central Fountain!
+    // Seed initial live moving civilian traffic cars & golden coin trails along downtown avenues!
     this._spawnCoinRowAhead(26, 4);
-    this._spawnObstacleAhead(58, 1, 'cone');
-    this._spawnObstacleAhead(132, 1, 'low_stoplight');
+    this._spawnObstacleAhead(62, 1);
+    this._spawnObstacleAhead(122, 2);
     this._spawnCoinRowAhead(116, 4);
-    this._spawnObstacleAhead(172, 1, 'trash');
+    this._spawnObstacleAhead(176, 1);
+    // Also populate surrounding avenues so streets are immediately alive with traffic!
+    for (let k = 0; k < 4; k++) this._spawnAmbientCityTraffic();
 
     if (this.callbacks.onStateChange) {
       this.callbacks.onStateChange('playing');
@@ -690,10 +1061,11 @@ export class HighwayGame {
   }
 
   /**
-   * Spawns a fair obstacle wave `distAhead` meters along the player's current street,
-   * staying strictly inside the handcrafted city map and skipping intersection boxes!
+   * Spawns a live moving civilian traffic car wave ahead along the player's current avenue!
+   * Right lanes cruise with traffic (14..21 m/s); left lanes drive oncoming (15..22 m/s), always leaving open lanes!
    */
-  _spawnObstacleAhead(distAhead = 128, forcedCount = null, forcedType = null) {
+  _spawnObstacleAhead(distAhead = 132, forcedCount = null) {
+    if (this.obstacles.length >= 12) return;
     const h = HEADINGS[this.headingIdx];
     const center = gridIndexToWorld(this.roadGridIdx);
 
@@ -708,17 +1080,11 @@ export class HighwayGame {
     const alongCoord = h.axis === 'ns' ? spawnZ : spawnX;
     if (this._isNearAnyIntersection(alongCoord)) return;
 
-    const difficulty = Math.min(1, this.distance / 2600);
+    const difficulty = Math.min(1, this.distance / 2800);
     let count = forcedCount;
     if (count === null) {
       const r = Math.random();
-      if (difficulty < 0.25) {
-        count = r < 0.65 ? 1 : 2;
-      } else if (difficulty < 0.65) {
-        count = r < 0.30 ? 1 : r < 0.84 ? 2 : 3;
-      } else {
-        count = r < 0.20 ? 1 : r < 0.68 ? 2 : 3;
-      }
+      count = difficulty < 0.35 ? (r < 0.72 ? 1 : 2) : (r < 0.45 ? 1 : 2);
     }
 
     const laneIndices = [0, 1, 2, 3];
@@ -727,23 +1093,92 @@ export class HighwayGame {
       [laneIndices[i], laneIndices[j]] = [laneIndices[j], laneIndices[i]];
     }
 
-    const chosen = laneIndices.slice(0, Math.min(count, 3));
+    const chosen = laneIndices.slice(0, Math.min(count, 2));
     for (let i = 0; i < chosen.length; i++) {
-      const laneOffset = LANES[chosen[i]];
-      const type = forcedType && i === 0 ? forcedType : pickWeightedObstacleType();
-      const obs = createObstacle(type);
-      const jitter = i === 0 ? 0 : (Math.random() - 0.5) * 3.2;
+      if (this.obstacles.length >= 12) break;
+      const laneIdx = chosen[i];
+      const laneOffset = LANES[laneIdx];
+      const jitter = i === 0 ? 0 : (Math.random() - 0.5) * 14;
 
-      obs.position.set(
-        spawnX + h.rx * laneOffset + h.fx * jitter,
-        0,
-        spawnZ + h.rz * laneOffset + h.fz * jitter
-      );
-      obs.rotation.y = h.yaw;
-      obs.userData.headingIdx = this.headingIdx;
-      this.scene.add(obs);
-      this.obstacles.push(obs);
+      const cx = spawnX + h.rx * laneOffset + h.fx * jitter;
+      const cz = spawnZ + h.rz * laneOffset + h.fz * jitter;
+      if (!this._isInsideMap(cx, cz)) continue;
+
+      // Ensure generous clearance from every existing traffic car & player car
+      const tooClose = this.obstacles.some((o) => Math.hypot(o.position.x - cx, o.position.z - cz) < 18);
+      if (tooClose) continue;
+
+      // Right lanes (+1.55, +4.65) travel WITH player; left lanes (-4.65, -1.55) travel ONCOMING!
+      const isOncoming = laneIdx < 2;
+      const dirHeadingIdx = isOncoming ? (this.headingIdx + 2) % 4 : this.headingIdx;
+      const dirH = HEADINGS[dirHeadingIdx];
+      // Lane offset relative to the traffic car's OWN travel heading
+      const ownLaneOffset = isOncoming ? -laneOffset : laneOffset;
+
+      const idx = (this.trafficCarCounter++ * 7 + 5) % CAR_CATALOG.length;
+      const spec = CAR_CATALOG[idx];
+      const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
+      const car = createPlayerCar(spec, plate);
+      car.position.set(cx, 0, cz);
+      car.rotation.set(0, dirH.yaw, 0);
+      car.userData.isTraffic = true;
+      car.userData.label = spec.name;
+      car.userData.halfWidth = 0.96;
+      car.userData.halfDepth = 2.18;
+      car.userData.dirHeadingIdx = dirHeadingIdx;
+      car.userData.roadGridIdx = this.roadGridIdx;
+      car.userData.laneOffset = ownLaneOffset;
+      car.userData.trafficSpeed = isOncoming ? (15 + Math.random() * 6.5) : (14 + Math.random() * 6.5);
+      car.userData.lastTurnKey = '';
+      car.userData.hit = false;
+
+      this.scene.add(car);
+      this.obstacles.push(car);
     }
+  }
+
+  /**
+   * Spawns ambient moving civilian traffic on nearby downtown avenues (keeps streets alive while on foot!)
+   */
+  _spawnAmbientCityTraffic() {
+    if (this.obstacles.length >= 12) return;
+    const refX = this.onFoot ? this.foot.x : this.worldX;
+    const refZ = this.onFoot ? this.foot.z : this.worldZ;
+
+    // Pick a random avenue & heading near the player (40m..140m away)
+    const dirHeadingIdx = Math.floor(Math.random() * 4);
+    const dirH = HEADINGS[dirHeadingIdx];
+    const roadGridIdx = Math.floor(Math.random() * 4);
+    const roadCenter = gridIndexToWorld(roadGridIdx);
+    const laneOffset = LANES[2 + Math.floor(Math.random() * 2)]; // Right-hand driving lanes relative to car's own heading!
+    const along = -135 + Math.random() * 270;
+    if (this._isNearAnyIntersection(along)) return;
+
+    const cx = dirH.axis === 'ns' ? roadCenter + dirH.rx * laneOffset : along;
+    const cz = dirH.axis === 'ew' ? roadCenter + dirH.rz * laneOffset : along;
+    const dPlayer = Math.hypot(cx - refX, cz - refZ);
+    if (dPlayer < 32 || dPlayer > 175) return;
+    if (this.obstacles.some((o) => Math.hypot(o.position.x - cx, o.position.z - cz) < 20)) return;
+
+    const idx = (this.trafficCarCounter++ * 11 + 2) % CAR_CATALOG.length;
+    const spec = CAR_CATALOG[idx];
+    const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
+    const car = createPlayerCar(spec, plate);
+    car.position.set(cx, 0, cz);
+    car.rotation.set(0, dirH.yaw, 0);
+    car.userData.isTraffic = true;
+    car.userData.label = spec.name;
+    car.userData.halfWidth = 0.96;
+    car.userData.halfDepth = 2.18;
+    car.userData.dirHeadingIdx = dirHeadingIdx;
+    car.userData.roadGridIdx = roadGridIdx;
+    car.userData.laneOffset = laneOffset;
+    car.userData.trafficSpeed = 14 + Math.random() * 7;
+    car.userData.lastTurnKey = '';
+    car.userData.hit = false;
+
+    this.scene.add(car);
+    this.obstacles.push(car);
   }
 
   _triggerBust(reason, hitObstacle = null) {
@@ -768,12 +1203,13 @@ export class HighwayGame {
 
       hitObstacle.userData.hit = true;
       const sideSign = Math.random() > 0.5 ? 1 : -1;
-      hitObstacle.userData.vx = h.fx * (18 + Math.random() * 10) + h.rx * sideSign * (7 + Math.random() * 6);
-      hitObstacle.userData.vy = 11 + Math.random() * 6;
-      hitObstacle.userData.vz = h.fz * (18 + Math.random() * 10) + h.rz * sideSign * (7 + Math.random() * 6);
-      hitObstacle.userData.rx = (Math.random() - 0.5) * 16;
-      hitObstacle.userData.ry = (Math.random() - 0.5) * 16;
-      hitObstacle.userData.rz = (Math.random() - 0.5) * 16;
+      // Heavy realistic car-crash spin-out impulse (skids & rolls cleanly instead of launching like a plastic cone!)
+      hitObstacle.userData.vx = h.fx * (12 + Math.random() * 6) + h.rx * sideSign * (7 + Math.random() * 4);
+      hitObstacle.userData.vy = 3.2 + Math.random() * 1.8;
+      hitObstacle.userData.vz = h.fz * (12 + Math.random() * 6) + h.rz * sideSign * (7 + Math.random() * 4);
+      hitObstacle.userData.rx = (Math.random() - 0.5) * 1.6;
+      hitObstacle.userData.ry = sideSign * (4.2 + Math.random() * 3.0);
+      hitObstacle.userData.rz = sideSign * (1.2 + Math.random() * 1.4);
     } else {
       this.crashOnFire = false;
       this.fx.spawnSparks(this.worldX, 0.7, this.worldZ, 42, { speedMin: 5, speedMax: 14, upMin: 2, upMax: 7, biasZ: 0 });
@@ -887,6 +1323,15 @@ export class HighwayGame {
 
     if (this.garageOpen || this.state === 'title') {
       this._updateGarageShowcase(dt);
+    } else if (this.state === 'playing' && this.onFoot) {
+      this._updateOnFoot(dt);
+      this.city.update(dt);
+      this.city.updateInteriors(this.foot.x, this.foot.z);
+      this.skyDome.position.set(this.foot.x, 0, this.foot.z);
+      this.sunLight.position.set(this.foot.x - 18, 26, this.foot.z - 65);
+      this.sunLight.target.position.set(this.foot.x, 0, this.foot.z);
+      this.fx.update(dt, this.camera);
+      return;
     } else if (this.state === 'playing') {
       this._updatePlaying(dt);
     } else if (this.state === 'busting') {
@@ -972,6 +1417,780 @@ export class HighwayGame {
         });
       }
     }
+  }
+
+  /**
+   * Computes exact walkable elevation on ANY of the 126 staircases (switchback or single-flight)!
+   */
+  _sampleStairElevation(x, z, curY) {
+    if (!this.nav) return null;
+    let bestY = null;
+    let bestDiff = 99;
+
+    for (const s of this.nav.stairs) {
+      const topY = s.baseY + s.rise;
+      if (curY < s.baseY - 1.3 || curY > topY + 1.3) continue;
+
+      const dx = x - s.cx;
+      const dz = z - s.cz;
+      if (dx * dx + dz * dz > 56) continue;
+
+      // World -> Stair Local (inverse Y rotation)
+      const cosR = Math.cos(s.ry);
+      const sinR = Math.sin(s.ry);
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+
+      if (s.type === 'single') {
+        if (Math.abs(lx) <= s.flightW * 0.62 && lz >= -s.halfRun - 0.35 && lz <= s.halfRun + 0.35) {
+          const t = THREE.MathUtils.clamp((s.halfRun - lz) / (2 * s.halfRun), 0, 1);
+          const cy = s.baseY + t * s.rise;
+          const diff = Math.abs(cy - curY);
+          if (cy <= curY + 1.45 && cy >= curY - 1.8 && diff < bestDiff) {
+            bestDiff = diff;
+            bestY = cy;
+          }
+        }
+      } else {
+        const midY = s.baseY + (s.rise - 0.05) * 0.5;
+        const maxOuter = s.offsetX + s.flightW * 0.58;
+        const cands = [];
+
+        // Mid-Landing platform
+        if (Math.abs(lx) <= maxOuter && lz >= -s.halfRun - s.landD - 0.25 && lz <= -s.halfRun + 0.20) {
+          cands.push(midY);
+        }
+        // Flight 1 (Left half: lower floor +halfRun -> mid-landing -halfRun)
+        if (lx >= -maxOuter && lx <= 0.10 && lz >= -s.halfRun - 0.20 && lz <= s.halfRun + 0.40) {
+          const t = THREE.MathUtils.clamp((s.halfRun - lz) / (2 * s.halfRun), 0, 1);
+          cands.push(s.baseY + t * (midY - s.baseY));
+        }
+        // Flight 2 (Right half: mid-landing -halfRun -> upper floor +halfRun)
+        if (lx >= -0.10 && lx <= maxOuter && lz >= -s.halfRun - 0.20 && lz <= s.halfRun + 0.40) {
+          const t = THREE.MathUtils.clamp((lz + s.halfRun) / (2 * s.halfRun), 0, 1);
+          cands.push(midY + t * (topY - midY));
+        }
+
+        for (const cy of cands) {
+          const diff = Math.abs(cy - curY);
+          if (cy <= curY + 1.45 && cy >= curY - 1.8 && diff < bestDiff) {
+            bestDiff = diff;
+            bestY = cy;
+          }
+        }
+      }
+    }
+    return bestY;
+  }
+
+  /**
+   * Builds live 3D AABBs for parked cars, pursuit vehicles & road obstacles outdoors (solid, jumpable onto hoods/roofs!)
+   */
+  _getDynamicOutdoorBoxes() {
+    const boxes = [];
+    const addVeh = (mesh, halfW, halfD, h, jumpable = true) => {
+      if (!mesh || !mesh.visible) return;
+      const c = Math.abs(Math.cos(mesh.rotation.y));
+      const s = Math.abs(Math.sin(mesh.rotation.y));
+      const rx = halfW * c + halfD * s;
+      const rz = halfW * s + halfD * c;
+      boxes.push({
+        minX: mesh.position.x - rx,
+        maxX: mesh.position.x + rx,
+        minY: mesh.position.y,
+        maxY: mesh.position.y + h,
+        minZ: mesh.position.z - rz,
+        maxZ: mesh.position.z + rz,
+        jumpable
+      });
+    };
+    addVeh(this.playerCar, 1.02, 2.25, 1.38, true);
+    addVeh(this.copLead, 1.02, 2.25, 1.48, true);
+    addVeh(this.copWing, 1.02, 2.25, 1.48, true);
+    addVeh(this.tankUnit, 1.65, 3.25, 2.35, false);
+    addVeh(this.fbiUnit, 1.12, 2.55, 1.85, false);
+    addVeh(this.swatUnit, 1.30, 3.10, 2.40, false);
+    // Note: Moving civilian traffic cars are handled by lethal traffic-hit checks (or jump-over-roof!) in _updateTrafficCars
+    return boxes;
+  }
+
+  /**
+   * True 3D AABB horizontal solver: blocks solid props/walls while feet are below their top,
+   * and lets you JUMP CLEANLY OVER low walls (0.94m sidewalk barriers, couches, beds, desks, benches!)
+   */
+  _resolveBoxes3D(x, z, y, boxes, radius) {
+    let rx = x;
+    let rz = z;
+    let hitJumpable = false;
+    const headY = y + 1.68;
+
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        // Vertical clearance: if you jumped above the top of the wall/couch/barrier, glide right over it!
+        if (y >= b.maxY - 0.16 || headY <= b.minY + 0.08) continue;
+
+        const minX = b.minX - radius;
+        const maxX = b.maxX + radius;
+        const minZ = b.minZ - radius;
+        const maxZ = b.maxZ + radius;
+        if (rx > minX && rx < maxX && rz > minZ && rz < maxZ) {
+          const dLeft = rx - minX;
+          const dRight = maxX - rx;
+          const dTop = rz - minZ;
+          const dBot = maxZ - rz;
+          const m = Math.min(dLeft, dRight, dTop, dBot);
+          if (m === dLeft) rx = minX;
+          else if (m === dRight) rx = maxX;
+          else if (m === dTop) rz = minZ;
+          else rz = maxZ;
+          if (b.jumpable) hitJumpable = true;
+        }
+      }
+    }
+    return { x: rx, z: rz, hitJumpable };
+  }
+
+  /**
+   * Resolves horizontal wall, partition, door, furniture, sidewalk barrier, vehicle & fountain collisions!
+   */
+  _resolveFootCollisions(prevX, prevZ, nextX, nextZ, y, inBuilding, radius = 0.48, autoOpenDoors = false) {
+    let x = nextX;
+    let z = nextZ;
+    let hitJumpable = false;
+
+    if (inBuilding && this.insideRooms.length > 0) {
+      // Find the room matching current floor height (or closest room in this building)
+      let room = this.insideRooms[0];
+      let bestFloorDiff = 999;
+      for (const r of this.insideRooms) {
+        const diff = Math.abs(y - r.floorY);
+        if (diff < bestFloorDiff) {
+          bestFloorDiff = diff;
+          room = r;
+        }
+      }
+
+      // Clamp cleanly inside room perimeter walls
+      x = THREE.MathUtils.clamp(x, room.minX + radius, room.maxX - radius);
+      z = THREE.MathUtils.clamp(z, room.minZ + radius, room.maxZ - radius);
+
+      // Enforce partition walls & closed doors (open doorways allow walking smoothly straight through!)
+      for (const pt of room.partitions) {
+        // Only collide with partitions on the room's floor level
+        if (y < room.floorY - 0.8 || y > room.ceilY - 0.5) continue;
+        const cosR = Math.cos(pt.ry);
+        const sinR = Math.sin(pt.ry);
+        const relX = x - pt.worldX;
+        const relZ = z - pt.worldZ;
+        const plx = relX * cosR - relZ * sinR;
+        const plz = relX * sinR + relZ * cosR;
+
+        if (Math.abs(plx) <= pt.span * 0.5 + radius * 0.4 && Math.abs(plz) < radius + 0.14) {
+          const inDoorway = pt.doorW > 0 && Math.abs(plx - pt.doorOffset) < pt.doorW * 0.45;
+          if (inDoorway && autoOpenDoors && pt.doorRec && !pt.doorRec.isOpen && pt.doorRec.hinge) {
+            pt.doorRec.isOpen = true;
+            pt.doorRec.targetAngle = pt.doorRec.openAngle;
+          }
+          if (!inDoorway || !pt.doorRec.isOpen) {
+            const pRelX = prevX - pt.worldX;
+            const pRelZ = prevZ - pt.worldZ;
+            const prevPlz = pRelX * sinR + pRelZ * cosR;
+            const side = prevPlz >= 0 ? 1 : -1;
+            const pushedPlz = side * (radius + 0.15);
+            x = pt.worldX + plx * cosR + pushedPlz * sinR;
+            z = pt.worldZ - plx * sinR + pushedPlz * cosR;
+          }
+        }
+      }
+
+      // Enforce ALL solid 3D room furniture, couches, beds, desks, counters, plants, pillars & stairwell railings!
+      if (room.props && room.props.length > 0) {
+        const res = this._resolveBoxes3D(x, z, y, room.props, radius);
+        x = res.x;
+        z = res.z;
+        hitJumpable = res.hitJumpable;
+      }
+      return { x, z, room, hitJumpable };
+    }
+
+    // Outdoors: clamp to playable city & keep outside solid building footprints + Central Fountain basin!
+    x = THREE.MathUtils.clamp(x, -235, 235);
+    z = THREE.MathUtils.clamp(z, -235, 235);
+
+    const fDist = Math.hypot(x, z);
+    if (fDist < 17.8 && fDist > 0.01) {
+      x = (x / fDist) * 17.8;
+      z = (z / fDist) * 17.8;
+    }
+
+    for (const bc of this.city.buildingColliders) {
+      const minX = bc.minX - radius;
+      const maxX = bc.maxX + radius;
+      const minZ = bc.minZ - radius;
+      const maxZ = bc.maxZ + radius;
+      if (x > minX && x < maxX && z > minZ && z < maxZ) {
+        const dLeft = x - minX;
+        const dRight = maxX - x;
+        const dTop = z - minZ;
+        const dBot = maxZ - z;
+        const m = Math.min(dLeft, dRight, dTop, dBot);
+        if (m === dLeft) x = minX;
+        else if (m === dRight) x = maxX;
+        else if (m === dTop) z = minZ;
+        else z = maxZ;
+      }
+    }
+
+    // Enforce ALL solid stone sidewalk jersey barriers (must JUMP over!), hedges, benches, planters, columns & parking walls!
+    if (this.city.worldColliders && this.city.worldColliders.length > 0) {
+      const resW = this._resolveBoxes3D(x, z, y, this.city.worldColliders, radius);
+      x = resW.x;
+      z = resW.z;
+      if (resW.hitJumpable) hitJumpable = true;
+    }
+
+    // Enforce Parking Garage parked civilian cars
+    if (this.nav && this.nav.garageProps && this.nav.garageProps.length > 0) {
+      const resG = this._resolveBoxes3D(x, z, y, this.nav.garageProps, radius);
+      x = resG.x;
+      z = resG.z;
+      if (resG.hitJumpable) hitJumpable = true;
+    }
+
+    // Enforce live parked getaway car, police cruisers, tank/FBI/SWAT & street obstacles!
+    const dynBoxes = this._getDynamicOutdoorBoxes();
+    if (dynBoxes.length > 0) {
+      const resD = this._resolveBoxes3D(x, z, y, dynBoxes, radius);
+      x = resD.x;
+      z = resD.z;
+      if (resD.hitJumpable) hitJumpable = true;
+    }
+
+    return { x, z, room: null, hitJumpable };
+  }
+
+  _samplePropTopY(x, z, curY, boxes, pad = 0.24) {
+    let topY = null;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (b.maxY > curY + 0.34) continue;
+      if (x >= b.minX - pad && x <= b.maxX + pad && z >= b.minZ - pad && z <= b.maxZ + pad) {
+        if (topY === null || b.maxY > topY) topY = b.maxY;
+      }
+    }
+    return topY;
+  }
+
+  _getFloorSupportY(x, z, curY, inBuilding, activeRoom) {
+    // 1. Check real walkable 3D staircases first (works both inside buildings & on Parking Garage!)
+    const stairY = this._sampleStairElevation(x, z, curY);
+    if (stairY !== null) return stairY;
+
+    if (inBuilding && this.insideRooms.length > 0) {
+      // Find the highest solid room floor at or slightly above feet (skipping open stairwell cutout holes!)
+      let bestFloor = null;
+      for (const r of this.insideRooms) {
+        if (r.floorY > curY + 1.05) continue;
+        // If this room has an open stairwell floor cutout and we're standing over the hole, fall/step to stair or floor below!
+        if (r.hasFloorHole && r.holeWorld) {
+          const hw = r.holeWorld;
+          if (x > hw.minX + 0.15 && x < hw.maxX - 0.15 && z > hw.minZ + 0.15 && z < hw.maxZ - 0.15) {
+            continue;
+          }
+        }
+        if (bestFloor === null || r.floorY > bestFloor) {
+          bestFloor = r.floorY;
+        }
+      }
+      let base = bestFloor !== null ? bestFloor : (activeRoom ? activeRoom.floorY : this.insidePortal.intY);
+      // Allow standing cleanly ON TOP of couches, beds, desks & tables when you jump onto them!
+      if (activeRoom && activeRoom.props) {
+        const propTop = this._samplePropTopY(x, z, curY, activeRoom.props, 0.22);
+        if (propTop !== null && propTop > base) base = propTop;
+      }
+      return base;
+    }
+
+    let baseY = 0.04;
+
+    // Outdoors: check open-air Multi-Level Parking Garage decks!
+    if (this.nav) {
+      for (const dk of this.nav.garageDecks) {
+        if (x >= dk.minX && x <= dk.maxX && z >= dk.minZ && z <= dk.maxZ && dk.y <= curY + 1.15) {
+          if (dk.y > baseY) baseY = dk.y;
+        }
+      }
+      if (this.nav.garageProps) {
+        const gpTop = this._samplePropTopY(x, z, curY, this.nav.garageProps, 0.22);
+        if (gpTop !== null && gpTop > baseY) baseY = gpTop;
+      }
+    }
+
+    // First National Bank grand marble front steps (-118..-74, z: -87..-78) smoothly rise up to y = 1.84!
+    if (x >= -118 && x <= -74 && z >= -87.5 && z <= -77.5) {
+      const stepT = THREE.MathUtils.clamp((-77.5 - z) / 5.0, 0, 1);
+      const stepY = 0.04 + stepT * 1.80;
+      if (stepY > baseY) baseY = stepY;
+    }
+
+    // Allow jumping & standing cleanly ON TOP of concrete sidewalk barriers, hedges, benches, planters & cars!
+    const wTop = this._samplePropTopY(x, z, curY, this.city.worldColliders, 0.24);
+    if (wTop !== null && wTop > baseY) baseY = wTop;
+
+    const dynTop = this._samplePropTopY(x, z, curY, this._getDynamicOutdoorBoxes(), 0.22);
+    if (dynTop !== null && dynTop > baseY) baseY = dynTop;
+
+    return baseY;
+  }
+
+  _animateDoors(dt) {
+    if (!this.nav) return;
+    const rate = Math.min(1, dt * 7.5);
+    for (const d of this.nav.doors) {
+      if (Math.abs(d.targetAngle - d.currentAngle) > 0.002) {
+        d.currentAngle += (d.targetAngle - d.currentAngle) * rate;
+        d.hinge.rotation.y = d.currentAngle;
+      }
+    }
+  }
+
+  _findBestInteractable() {
+    const f = this.foot;
+    const eyeY = f.y + 1.65;
+    const fwdX = -Math.sin(f.yaw);
+    const fwdZ = -Math.cos(f.yaw);
+
+    let best = null;
+    let bestScore = 999;
+
+    const consider = (cand, x, y, z, maxDist) => {
+      const dx = x - f.x;
+      const dy = y - eyeY;
+      const dz = z - f.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist > maxDist) return;
+      const horiz = Math.hypot(dx, dz) || 1;
+      const dot = (dx * fwdX + dz * fwdZ) / horiz;
+      // Favor targets closer AND in front of where the player is looking
+      const score = dist - dot * 1.35;
+      if (score < bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    };
+
+    if (!this.insidePortal) {
+      // 1. Get back into parked car
+      if (this.parkedCarPos) {
+        consider(
+          { type: 'car', prompt: '[E / G] GET IN CAR' },
+          this.parkedCarPos.x, 1.0, this.parkedCarPos.z, 5.8
+        );
+      }
+      // 2. Enter any building through its street-facing entrance door
+      if (this.nav) {
+        for (const p of this.nav.portals) {
+          consider(
+            { type: 'enter_building', portal: p, prompt: `[E] ENTER ${p.name}` },
+            p.extDoorX, p.extDoorY, p.extDoorZ, 4.8
+          );
+        }
+      }
+    } else {
+      // Inside a building:
+      // 1. Exit to street from ground-floor exit door
+      consider(
+        { type: 'exit_building', prompt: `[E] EXIT ${this.insidePortal.name}` },
+        this.insidePortal.intX, this.insidePortal.intY + 1.4, this.insidePortal.intZ, 4.2
+      );
+
+      // 2. Open / Close interior doors & Bank Vault Door
+      if (this.nav) {
+        for (const d of this.nav.doors) {
+          if (Math.abs(d.worldY - eyeY) > 2.8) continue;
+          const lbl = d.isOpen ? d.labelClose : d.labelOpen;
+          consider(
+            { type: 'door', door: d, prompt: `[E] ${lbl}` },
+            d.worldX, d.worldY, d.worldZ, d.isVault ? 4.4 : 3.4
+          );
+        }
+
+        // 3. Steal Gold Bars, $100 Cash Stacks & Espresso!
+        for (const item of this.nav.loot) {
+          if (item.stolen || Math.abs(item.worldY - eyeY) > 2.6) continue;
+          consider(
+            { type: 'loot', loot: item, prompt: `[E] ${item.label}` },
+            item.worldX, item.worldY, item.worldZ, 3.6
+          );
+        }
+      }
+    }
+    return best;
+  }
+
+  _updateFootCops(dt) {
+    const f = this.foot;
+    let closestCopDist = 99;
+
+    for (let i = 0; i < this.footCops.length; i++) {
+      const fc = this.footCops[i];
+      if (!fc.mesh.visible) continue;
+
+      // Handle building breach delay when player runs inside a building!
+      if (this.insidePortal && !fc.inBuilding) {
+        fc.breachTimer -= dt;
+        // Visually run toward the exterior entrance door while counting down to breach
+        const tx = this.insidePortal.extDoorX;
+        const tz = this.insidePortal.extDoorZ;
+        const dx = tx - fc.x;
+        const dz = tz - fc.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        if (dist > 1.2) {
+          fc.x += (dx / dist) * fc.speed * dt;
+          fc.z += (dz / dist) * fc.speed * dt;
+          fc.yaw = Math.atan2(-dx, -dz);
+        }
+        if (fc.breachTimer <= 0) {
+          fc.inBuilding = true;
+          fc.x = this.insidePortal.intX + (i === 0 ? -0.6 : 0.6);
+          fc.y = this.insidePortal.intY;
+          fc.z = this.insidePortal.intZ;
+          fc.stairTarget = null;
+          fc.stairPhase = 0;
+          this.sound.playDoorToggle(false);
+        }
+        fc.mesh.position.set(fc.x, fc.y, fc.z);
+        fc.mesh.rotation.set(0, fc.yaw, 0);
+        this._animateOfficerStride(fc, dt, true);
+        continue;
+      }
+
+      // Determine smart navigation target (climb/descend stairs if on a different floor than player!)
+      let targetX = f.x;
+      let targetZ = f.z;
+      const floorGap = f.y - fc.y;
+
+      if (this.insidePortal && Math.abs(floorGap) > 2.2 && this.nav) {
+        // Find the building's staircase connecting fc.y toward f.y!
+        const goingUp = floorGap > 0;
+        let stair = fc.stairTarget;
+        if (
+          !stair ||
+          (goingUp && fc.y >= stair.baseY + stair.rise - 0.35) ||
+          (!goingUp && fc.y <= stair.baseY + 0.35)
+        ) {
+          stair = null;
+          let bestD = 999;
+          for (const s of this.nav.stairs) {
+            if (s.type !== 'switchback') continue;
+            if (Math.hypot(s.cx - this.insidePortal.room.x, s.cz - this.insidePortal.room.z) > 24) continue;
+            const matchY = goingUp ? Math.abs(s.baseY - fc.y) : Math.abs(s.baseY + s.rise - fc.y);
+            if (matchY < 1.8 && matchY < bestD) {
+              bestD = matchY;
+              stair = s;
+            }
+          }
+          fc.stairTarget = stair;
+          fc.stairPhase = 0;
+        }
+
+        if (stair) {
+          // 3-waypoint switchback climb: Entry -> Mid-Landing -> Opposite Flight Exit!
+          const wps = goingUp
+            ? [
+                { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
+                { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+                { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+                { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
+              ]
+            : [
+                { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
+                { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+                { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+                { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
+              ];
+          const wp = wps[Math.min(fc.stairPhase, wps.length - 1)];
+          targetX = wp.x;
+          targetZ = wp.z;
+          if (Math.hypot(wp.x - fc.x, wp.z - fc.z) < 0.75) {
+            fc.stairPhase = Math.min(wps.length - 1, fc.stairPhase + 1);
+          }
+        }
+      } else {
+        fc.stairTarget = null;
+        fc.stairPhase = 0;
+        // Slight flanking offset so the two officers spread around you instead of stacking
+        if (i === 1 && Math.hypot(f.x - fc.x, f.z - fc.z) > 3.5) {
+          targetX += 1.4;
+          targetZ -= 1.2;
+        }
+      }
+
+      const dx = targetX - fc.x;
+      const dz = targetZ - fc.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const moveStep = Math.min(dist, fc.speed * dt);
+      const nx = fc.x + (dx / dist) * moveStep;
+      const nz = fc.z + (dz / dist) * moveStep;
+
+      const resolved = this._resolveFootCollisions(fc.x, fc.z, nx, nz, fc.y, fc.inBuilding, 0.42, true);
+      fc.x = resolved.x;
+      fc.z = resolved.z;
+
+      // If a pursuing officer hits a low sidewalk barrier wall or couch, they JUMP cleanly over it after you!
+      if (resolved.hitJumpable && fc.onGround) {
+        fc.vy = 7.7;
+        fc.onGround = false;
+      }
+
+      // Officer gravity & smooth stair/floor/wall-top support!
+      fc.vy -= 19.5 * dt;
+      fc.y += fc.vy * dt;
+      const supportY = this._getFloorSupportY(fc.x, fc.z, fc.y, fc.inBuilding, resolved.room);
+      if (fc.y <= supportY + 0.06 && fc.vy <= 0.5) {
+        fc.y = supportY;
+        fc.vy = 0;
+        fc.onGround = true;
+      } else if (fc.onGround && Math.abs(supportY - fc.y) <= 0.8) {
+        fc.y += (supportY - fc.y) * Math.min(1, dt * 16);
+        fc.vy = 0;
+      } else {
+        fc.onGround = false;
+      }
+      fc.yaw = Math.atan2(-dx, -dz);
+
+      fc.mesh.position.set(fc.x, fc.y, fc.z);
+      fc.mesh.rotation.set(0, fc.yaw, 0);
+      this._animateOfficerStride(fc, dt, moveStep > 0.01);
+
+      const d3d = Math.hypot(fc.x - f.x, (fc.y - f.y) * 1.4, fc.z - f.z);
+      if (d3d < closestCopDist) closestCopDist = d3d;
+
+      // Caught by pursuing officer on foot!
+      if (Math.hypot(fc.x - f.x, fc.z - f.z) < 1.32 && Math.abs(fc.y - f.y) < 1.45) {
+        const where = this.insidePortal ? `inside ${this.insidePortal.name}` : 'on foot';
+        this._triggerOnFootBust(`The cops chased you down and arrested you ${where}!`);
+        return closestCopDist;
+      }
+    }
+
+    // Keep overhead helicopter tracking you if Wanted Level >= 3 while outdoors!
+    if (this.heliUnit && this.heliUnit.visible) {
+      const htx = f.x + Math.sin(this.sirenClock * 0.45) * 14;
+      const htz = f.z + Math.cos(this.sirenClock * 0.45) * 14;
+      this.heliUnit.position.x += (htx - this.heliUnit.position.x) * Math.min(1, dt * 2.0);
+      this.heliUnit.position.y += (16 - this.heliUnit.position.y) * Math.min(1, dt * 2.0);
+      this.heliUnit.position.z += (htz - this.heliUnit.position.z) * Math.min(1, dt * 2.0);
+      this.heliUnit.userData.mainRotor.rotation.y += dt * 36;
+      this.heliUnit.userData.tailRotor.rotation.x += dt * 52;
+      this.heliUnit.userData.searchHub.lookAt(f.x, f.y + 0.5, f.z);
+      this.heliSpot.position.set(f.x, 0.05, f.z);
+      this.heliSpot.visible = !this.insidePortal;
+    }
+
+    return closestCopDist;
+  }
+
+  _animateOfficerStride(fc, dt, moving) {
+    const u = fc.mesh.userData;
+    if (!u) return;
+    u.stridePhase += dt * (moving ? 11.5 : 2.4);
+    if (u.bones) {
+      // Real 11-bone skeletal leg, knee, arm, elbow, torso & head animation!
+      animateHumanoidBones(u.bones, u.stridePhase, moving ? 1.02 : 0, !fc.onGround);
+      if (u.modelPivot) {
+        u.modelPivot.position.y = 0;
+        u.modelPivot.rotation.set(0, 0, 0);
+      }
+    } else if (u.modelPivot) {
+      u.modelPivot.position.y = moving ? Math.abs(Math.sin(u.stridePhase)) * 0.08 : 0;
+    }
+  }
+
+  _triggerOnFootBust(reason) {
+    if (this.state !== 'playing') return;
+    this.state = 'busting';
+    this.bustTimer = 0;
+    this.bustedReason = reason;
+    this.shakeIntensity = 0.7;
+    this.crashOnFire = false;
+    this.sound.playCrashAndBusted();
+    // Show your FULL realistic 3D character model (with head & hair) for the cinematic arrest camera!
+    if (this.playerAvatar) {
+      this.playerAvatar.visible = true;
+      this.playerAvatar.position.set(this.foot.x, this.foot.y, this.foot.z);
+      this.playerAvatar.rotation.set(0, this.foot.yaw, 0);
+      const u = this.playerAvatar.userData;
+      if (u.fullMesh) u.fullMesh.visible = true;
+      if (u.fpBodyMesh) u.fpBodyMesh.visible = false;
+      if (u.bodyPivot) {
+        u.bodyPivot.position.y = 0;
+        u.bodyPivot.rotation.set(0, 0, 0);
+      }
+    }
+    if (document.pointerLockElement === this.canvas && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
+    if (this.callbacks.onModeChange) {
+      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, prompt: '' });
+    }
+  }
+
+  _updateOnFoot(dt) {
+    const f = this.foot;
+    const k = f.keys;
+
+    if (this.caffeineBoostTimer > 0) {
+      this.caffeineBoostTimer = Math.max(0, this.caffeineBoostTimer - dt);
+    }
+
+    // Smooth keyboard arrow-key look alongside FPS Pointer Lock / Mouse Drag!
+    const lookRate = 2.0;
+    if (k.lookLeft) f.yaw += lookRate * dt;
+    if (k.lookRight) f.yaw -= lookRate * dt;
+    if (k.lookUp) f.pitch = THREE.MathUtils.clamp(f.pitch + lookRate * 0.8 * dt, -1.38, 1.38);
+    if (k.lookDown) f.pitch = THREE.MathUtils.clamp(f.pitch - lookRate * 0.8 * dt, -1.38, 1.38);
+
+    const sinY = Math.sin(f.yaw);
+    const cosY = Math.cos(f.yaw);
+    const fwdX = -sinY;
+    const fwdZ = -cosY;
+    const rightX = cosY;
+    const rightZ = -sinY;
+
+    const moveFwd = (k.forward ? 1 : 0) - (k.back ? 1 : 0);
+    const moveRight = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    let vx = fwdX * moveFwd + rightX * moveRight;
+    let vz = fwdZ * moveFwd + rightZ * moveRight;
+    const len = Math.hypot(vx, vz);
+
+    const boostMult = this.caffeineBoostTimer > 0 ? 1.35 : 1.0;
+    const moveSpeed = (k.sprint ? 11.4 : 6.6) * boostMult;
+    let moving = false;
+
+    // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
+    if (k.jump && f.onGround) {
+      f.vy = 7.9;
+      f.onGround = false;
+    }
+    f.vy -= 19.5 * dt;
+    f.y += f.vy * dt;
+
+    if (len > 0.001) {
+      moving = true;
+      vx = (vx / len) * moveSpeed;
+      vz = (vz / len) * moveSpeed;
+      const res = this._resolveFootCollisions(f.x, f.z, f.x + vx * dt, f.z + vz * dt, f.y, !!this.insidePortal, 0.48, false);
+      f.x = res.x;
+      f.z = res.z;
+    }
+
+    const activeRoom = this.insidePortal
+      ? this.insideRooms.reduce((best, r) => (!best || Math.abs(r.floorY - f.y) < Math.abs(best.floorY - f.y) ? r : best), null)
+      : null;
+    const supportY = this._getFloorSupportY(f.x, f.z, f.y, !!this.insidePortal, activeRoom);
+
+    if (f.y <= supportY + 0.06 && f.vy <= 0.5) {
+      f.y = supportY;
+      f.vy = 0;
+      f.onGround = true;
+    } else if (f.onGround && Math.abs(supportY - f.y) <= 0.72) {
+      // Smoothly hug steps going both UP and DOWN stairs (without auto-climbing 0.94m sidewalk barriers!)
+      f.y += (supportY - f.y) * Math.min(1, dt * 22);
+      f.vy = 0;
+    } else {
+      f.onGround = false;
+    }
+
+    // Smoothly animate swinging hinged doors & Bank Vault Door
+    this._animateDoors(dt);
+
+    // Subtle realistic first-person walking/sprinting head-bob!
+    if (moving && f.onGround) {
+      f.bobPhase += dt * (k.sprint ? 13.5 : 9.2);
+    } else {
+      f.bobPhase = 0;
+    }
+    const bobY = moving && f.onGround ? Math.sin(f.bobPhase) * 0.055 : 0;
+
+    // Sync your sculpted 3D Player Character Avatar with real moving legs, knees, arms & elbows!
+    if (this.playerAvatar) {
+      this.playerAvatar.visible = true;
+      this.playerAvatar.position.set(f.x, f.y, f.z);
+      this.playerAvatar.rotation.set(0, f.yaw, 0);
+      const u = this.playerAvatar.userData;
+      if (u.fullMesh) u.fullMesh.visible = this.footThirdPerson;
+      if (u.fpBodyMesh) u.fpBodyMesh.visible = !this.footThirdPerson;
+      u.stridePhase += dt * (moving ? (k.sprint ? 13.5 : 9.4) : 2.2);
+      const spdRatio = moving ? (k.sprint ? 1.15 : 0.72) : 0;
+      animateHumanoidBones(u.fullBones, u.stridePhase, spdRatio, !f.onGround);
+      animateHumanoidBones(u.fpBones, u.stridePhase, spdRatio, !f.onGround);
+    }
+
+    // Update True First-Person Camera (or optional Over-the-Shoulder 3rd-Person when toggled with C)!
+    const eyeY = f.y + 1.66 + bobY;
+    const cosP = Math.cos(f.pitch);
+    const sinP = Math.sin(f.pitch);
+    const lookX = -sinY * cosP;
+    const lookY = sinP;
+    const lookZ = -cosY * cosP;
+
+    this.camera.fov += (72 - this.camera.fov) * Math.min(1, dt * 8);
+    this.camera.updateProjectionMatrix();
+    if (!this.footThirdPerson) {
+      this.camera.position.set(f.x, eyeY, f.z);
+      this.camera.lookAt(f.x + lookX * 15, eyeY + lookY * 15, f.z + lookZ * 15);
+    } else {
+      let camX = f.x - fwdX * 2.7 + rightX * 0.45;
+      let camZ = f.z - fwdZ * 2.7 + rightZ * 0.45;
+      let camY = f.y + 1.85 - sinP * 1.1;
+      if (activeRoom) {
+        camX = THREE.MathUtils.clamp(camX, activeRoom.minX + 0.45, activeRoom.maxX - 0.45);
+        camZ = THREE.MathUtils.clamp(camZ, activeRoom.minZ + 0.45, activeRoom.maxZ - 0.45);
+        camY = THREE.MathUtils.clamp(camY, activeRoom.floorY + 0.6, activeRoom.ceilY - 0.35);
+      }
+      this.camera.position.set(camX, camY, camZ);
+      this.camera.lookAt(f.x + lookX * 12, f.y + 1.35 + lookY * 6, f.z + lookZ * 12);
+    }
+
+    // Keep live moving civilian traffic cruising through the city streets — watch out when crossing roads on foot!
+    if (this.obstacles.length < 8 && Math.random() < dt * 2.0) {
+      this._spawnAmbientCityTraffic();
+    }
+    if (this._updateTrafficCars(dt, null)) {
+      return;
+    }
+
+    // Update active pursuing Police Officers (on street AND breaching buildings & climbing stairs!)
+    const closestCop = this._updateFootCops(dt);
+    if (this.state !== 'playing') return;
+
+    this.copDistance = Math.min(28, closestCop);
+    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+
+    // Check closest interactable & send crosshair prompt updates to HUD
+    this.activeInteractable = this._findBestInteractable();
+    const nextPrompt = this.activeInteractable ? this.activeInteractable.prompt : '';
+    if (nextPrompt !== this.lastPromptText) {
+      this.lastPromptText = nextPrompt;
+      if (this.callbacks.onInteractPrompt) {
+        this.callbacks.onInteractPrompt(nextPrompt);
+      }
+    }
+
+    // Sirens stay live while cops hunt you on foot!
+    this.sound.update(dt, {
+      active: true,
+      speedRatio: 0,
+      copCloseness,
+      steerIntensity: 0,
+      nitroActive: false,
+      busted: false
+    });
+
+    const curSpeedMph = moving ? Math.round(moveSpeed * 2.24) : 0;
+    this._emitHudUpdate(curSpeedMph, copCloseness, dt);
   }
 
   /**
@@ -1293,12 +2512,12 @@ export class HighwayGame {
 
     this._updatePursuingCops(dt);
 
-    // Spawn oncoming obstacles & gold coin rows along current avenue!
-    const spacingUnits = Math.max(30, 44 - progression * 11);
+    // Spawn moving civilian traffic waves & gold coin rows along current avenue!
+    const spacingUnits = Math.max(46, 68 - progression * 18);
     this.spawnDistAccum += distDelta;
     if (this.spawnDistAccum >= spacingUnits) {
       this.spawnDistAccum = 0;
-      this._spawnObstacleAhead(142);
+      this._spawnObstacleAhead(144);
     }
 
     this.coinSpawnAccum += distDelta;
@@ -1309,7 +2528,7 @@ export class HighwayGame {
 
     this._updateCoins(dt, h);
 
-    if (this._updateObstaclesAndCollisions(dt, h)) {
+    if (this._updateTrafficCars(dt, h)) {
       return;
     }
 
@@ -1410,9 +2629,10 @@ export class HighwayGame {
       this.smokeTimer = 0.025;
     }
 
-    // Distance & police follow smoothly around the real corner behind us!
+    // Distance, traffic & police follow smoothly around the real corner!
     this.distance += this.speed * dt;
     this._updatePursuingCops(dt);
+    this._updateTrafficCars(dt, null);
 
     const mph = Math.round(this.speed * 2.24);
     const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
@@ -1695,49 +2915,127 @@ export class HighwayGame {
     this._resolveCarCollisions(!this.turning);
   }
 
-  _updateObstaclesAndCollisions(dt, h) {
-    const playerHalfW = 0.88;
-    const playerHalfD = 1.98;
+  /**
+   * Drives all live civilian traffic cars along the real 4x4 city grid (turning cleanly at outer intersections!)
+   * and checks lethal collisions in BOTH Car Mode (crash -> BUSTED!) AND Running/On-Foot Mode (run over -> KILLED!).
+   */
+  _updateTrafficCars(dt, playerH) {
+    const refX = this.onFoot ? this.foot.x : this.worldX;
+    const refZ = this.onFoot ? this.foot.z : this.worldZ;
 
     for (let i = this.obstacles.length - 1; i >= 0; i--) {
-      const obs = this.obstacles[i];
+      const car = this.obstacles[i];
+      const u = car.userData;
+      if (!u || u.hit) continue;
 
-      // Flash warning lamps on low stoplights & barricades
-      for (const fp of obs.userData.flashParts) {
-        const pulse = fp.kind === 'red'
-          ? 0.55 + 0.45 * Math.sin(this.sirenClock * 11 + i)
-          : 0.5 + 0.5 * Math.sin(this.sirenClock * 8 + i);
-        fp.mat.emissiveIntensity = 1.8 + pulse * 4.8;
-        fp.sprite.material.opacity = 0.35 + pulse * 0.65;
+      const ch = HEADINGS[u.dirHeadingIdx];
+      let spd = u.trafficSpeed || 16;
+
+      // Brake smoothly if another traffic car or parked car sits directly ahead in this lane!
+      let blockedAhead = false;
+      for (let j = 0; j < this.obstacles.length; j++) {
+        if (i === j) continue;
+        const other = this.obstacles[j];
+        const rx = other.position.x - car.position.x;
+        const rz = other.position.z - car.position.z;
+        const ahead = rx * ch.fx + rz * ch.fz;
+        const side = Math.abs(rx * ch.rx + rz * ch.rz);
+        if (ahead > 0 && ahead < 11.5 && side < 2.2) {
+          blockedAhead = true;
+          break;
+        }
+      }
+      if (!blockedAhead && this.onFoot) {
+        // Don't plow through the player's parked car or stopped police cruisers while on foot
+        for (const pv of [this.playerCar, this.copLead, this.copWing]) {
+          if (!pv || !pv.visible) continue;
+          const rx = pv.position.x - car.position.x;
+          const rz = pv.position.z - car.position.z;
+          const ahead = rx * ch.fx + rz * ch.fz;
+          const side = Math.abs(rx * ch.rx + rz * ch.rz);
+          if (ahead > 0 && ahead < 10.5 && side < 2.3) {
+            blockedAhead = true;
+            break;
+          }
+        }
       }
 
-      // Project relative vector onto player's current avenue (along & across)
-      const relX = obs.position.x - this.worldX;
-      const relZ = obs.position.z - this.worldZ;
-      const distSq = relX * relX + relZ * relZ;
+      const curSpd = blockedAhead ? 0 : spd;
+      if (u.tailMat) u.tailMat.emissiveIntensity = blockedAhead ? 8.5 : 3.2;
 
-      // Clean up far-away obstacles left behind on old streets
-      if (distSq > 220 * 220) {
-        this.scene.remove(obs);
+      car.position.x += ch.fx * curSpd * dt;
+      car.position.z += ch.fz * curSpd * dt;
+      if (u.wheels) this._spinWheels(car, curSpd, dt);
+
+      // Smoothly turn 90° onto a valid perpendicular boulevard at outer Ring Boulevard intersections (ZERO dead ends!)
+      const along = ch.axis === 'ns' ? car.position.z : car.position.x;
+      const crossIdx = worldToNearestGridIndex(along);
+      const crossCoord = AVENUE_COORDS[crossIdx];
+      if (Math.abs(along - crossCoord) < 2.4) {
+        const interGX = ch.axis === 'ns' ? u.roadGridIdx : crossIdx;
+        const interGZ = ch.axis === 'ew' ? u.roadGridIdx : crossIdx;
+        const key = `${interGX},${interGZ}`;
+        if (key !== u.lastTurnKey) {
+          const canGo = (hIdx) => {
+            const th = HEADINGS[hIdx];
+            const ngx = interGX + th.fx;
+            const ngz = interGZ + th.fz;
+            return ngx >= GRID_MIN && ngx <= GRID_MAX && ngz >= GRID_MIN && ngz <= GRID_MAX;
+          };
+          if (!canGo(u.dirHeadingIdx)) {
+            u.lastTurnKey = key;
+            const leftH = (u.dirHeadingIdx + 3) % 4;
+            const rightH = (u.dirHeadingIdx + 1) % 4;
+            const nextHIdx = canGo(rightH) ? rightH : leftH;
+            const nextH = HEADINGS[nextHIdx];
+            u.dirHeadingIdx = nextHIdx;
+            u.roadGridIdx = nextH.axis === 'ns' ? interGX : interGZ;
+            u.laneOffset = LANES[2 + (i % 2)];
+            const newCenter = gridIndexToWorld(u.roadGridIdx);
+            car.position.x = nextH.axis === 'ns' ? newCenter + nextH.rx * u.laneOffset : AVENUE_COORDS[interGX] + nextH.fx * 3.0;
+            car.position.z = nextH.axis === 'ew' ? newCenter + nextH.rz * u.laneOffset : AVENUE_COORDS[interGZ] + nextH.fz * 3.0;
+            car.rotation.y = nextH.yaw;
+          }
+        }
+      }
+
+      // Clean up far-away traffic cars so fresh cars spawn near the player
+      const relX = car.position.x - refX;
+      const relZ = car.position.z - refZ;
+      if (relX * relX + relZ * relZ > 225 * 225) {
+        this.scene.remove(car);
         this.obstacles.splice(i, 1);
         continue;
       }
 
-      const along = relX * h.fx + relZ * h.fz; // positive = ahead, negative = behind
-      const across = Math.abs(relX * h.rx + relZ * h.rz);
-
-      const hitW = playerHalfW + obs.userData.halfWidth;
-      const hitD = playerHalfD + obs.userData.halfDepth;
-
-      if (across < hitW && Math.abs(along) < hitD) {
-        this._triggerBust(`You hit ${obs.userData.label} and the cops caught you!`, obs);
-        return true;
+      // 1. CAR MODE COLLISION: slamming into moving traffic crashes & busts you!
+      if (!this.onFoot && playerH) {
+        const alongP = relX * playerH.fx + relZ * playerH.fz;
+        const acrossP = Math.abs(relX * playerH.rx + relZ * playerH.rz);
+        if (acrossP < 1.88 && Math.abs(alongP) < 4.15) {
+          this._triggerBust(`You crashed into a ${u.label} in traffic and the cops caught you!`, car);
+          return true;
+        }
       }
 
-      // Remove obstacles well behind us on the same street
-      if (along < -32 && obs.userData.headingIdx === this.headingIdx) {
-        this.scene.remove(obs);
-        this.obstacles.splice(i, 1);
+      // 2. RUNNING / ON-FOOT MODE COLLISION: speeding traffic cars RUN YOU OVER & KILL YOU!
+      //    (Stay behind the stone sidewalk walls — or time an epic jump over the car roof!)
+      if (this.onFoot && !this.insidePortal && curSpd > 3.5) {
+        const dx = this.foot.x - car.position.x;
+        const dz = this.foot.z - car.position.z;
+        const localAlong = dx * ch.fx + dz * ch.fz;
+        const localAcross = Math.abs(dx * ch.rx + dz * ch.rz);
+        if (localAcross < 1.24 && Math.abs(localAlong) < 2.48 && this.foot.y < 1.30) {
+          this.fx.spawnSparks(this.foot.x, this.foot.y + 0.8, this.foot.z, 36, {
+            speedMin: 4,
+            speedMax: 12,
+            upMin: 2,
+            upMax: 7,
+            biasZ: 0
+          });
+          this._triggerOnFootBust(`You got hit by a speeding ${u.label} in traffic!`);
+          return true;
+        }
       }
     }
     return false;
@@ -1745,6 +3043,34 @@ export class HighwayGame {
 
   _updateBusting(dt) {
     this.bustTimer += dt;
+    if (this.onFoot) {
+      // On-foot arrest sequence: keep camera on foot position facing arresting officer & trigger Game Over!
+      this.copDistance = 0;
+      this.shakeIntensity = Math.max(0, this.shakeIntensity - 0.8 * dt);
+      this.sound.update(dt, { active: true, speedRatio: 0, copCloseness: 1, steerIntensity: 0, nitroActive: false, busted: true });
+      this._emitHudUpdate(0, 1, dt);
+      if (this.bustTimer >= 1.35) {
+        this.state = 'gameover';
+        const finalScore = Math.floor(this.score);
+        const isNewBest = finalScore > this.bestScore;
+        if (isNewBest) this.bestScore = finalScore;
+        this._saveProgress();
+        if (this.callbacks.onGameOver) {
+          this.callbacks.onGameOver({
+            reason: this.bustedReason,
+            score: finalScore,
+            bestScore: this.bestScore,
+            isNewBest,
+            distanceKm: (this.distance / 1000).toFixed(2),
+            topSpeedMph: this.topSpeedMph,
+            runCoins: this.runCoins,
+            totalCoins: this.totalCoins
+          });
+        }
+      }
+      return;
+    }
+
     const h = HEADINGS[this.headingIdx];
 
     // Rapidly skid player car to a halt in true world space
@@ -1905,7 +3231,7 @@ export class HighwayGame {
     const redIntensity = flash ? 1 : 0.08;
     const blueIntensity = flash ? 0.08 : 1;
 
-    for (const cop of [this.copLead, this.copWing, this.heliUnit, this.fbiUnit, this.swatUnit]) {
+    for (const cop of [this.copLead, this.copWing, this.heliUnit, this.fbiUnit, this.swatUnit, ...this.footCops.map((c) => c.mesh)]) {
       if (!cop || !cop.userData.redBeaconMat) continue;
       const u = cop.userData;
       u.redBeaconMat.emissiveIntensity = flash ? 7.5 : 0.5;
@@ -1957,6 +3283,27 @@ export class HighwayGame {
     }
 
     if (this.state === 'busting' || this.state === 'gameover') {
+      if (this.onFoot) {
+        const fc = this.footCops[0];
+        // Dramatic 3rd-person arrest orbit showing BOTH your realistic 3D character AND the arresting police officer!
+        const a = this.foot.yaw + 0.95 + Math.min(0.6, this.bustTimer * 0.35);
+        let camX = this.foot.x + Math.sin(a) * 3.4 + sx * 0.3;
+        let camZ = this.foot.z + Math.cos(a) * 3.4;
+        let camY = this.foot.y + 1.85 + sy * 0.3;
+        if (this.insideRooms && this.insideRooms.length > 0) {
+          const rm = this.insideRooms.reduce((b, r) => (!b || Math.abs(r.floorY - this.foot.y) < Math.abs(b.floorY - this.foot.y) ? r : b), null);
+          if (rm) {
+            camX = THREE.MathUtils.clamp(camX, rm.minX + 0.6, rm.maxX - 0.6);
+            camZ = THREE.MathUtils.clamp(camZ, rm.minZ + 0.6, rm.maxZ - 0.6);
+            camY = Math.min(camY, rm.ceilY - 0.4);
+          }
+        }
+        this.camera.position.set(camX, camY, camZ);
+        const midX = fc && fc.mesh.visible ? (this.foot.x + fc.x) * 0.5 : this.foot.x;
+        const midZ = fc && fc.mesh.visible ? (this.foot.z + fc.z) * 0.5 : this.foot.z;
+        this.camera.lookAt(midX, this.foot.y + 1.15, midZ);
+        return;
+      }
       const orbit = this.cameraYaw + Math.min(0.65, this.bustTimer * 0.45);
       const camX = this.worldX + Math.sin(orbit) * 11.2 + sx;
       const camZ = this.worldZ + Math.cos(orbit) * 11.2;
@@ -2007,14 +3354,16 @@ export class HighwayGame {
       copDistance: Math.max(0, Math.round(this.copDistance)),
       copCloseness,
       wantedLevel: this.wantedLevel,
+      onFoot: this.onFoot,
+      insideBuilding: this.insidePortal ? this.insidePortal.name : null,
       mapState: {
-        x: this.worldX,
-        z: this.worldZ,
-        yaw: this.carYaw,
-        cop1X: this.copLead.position.x,
-        cop1Z: this.copLead.position.z,
-        cop2X: this.copWing.position.x,
-        cop2Z: this.copWing.position.z,
+        x: this.onFoot ? this.foot.x : this.worldX,
+        z: this.onFoot ? this.foot.z : this.worldZ,
+        yaw: this.onFoot ? this.foot.yaw : this.carYaw,
+        cop1X: this.onFoot && this.footCops[0]?.mesh.visible ? this.footCops[0].x : this.copLead.position.x,
+        cop1Z: this.onFoot && this.footCops[0]?.mesh.visible ? this.footCops[0].z : this.copLead.position.z,
+        cop2X: this.onFoot && this.footCops[1]?.mesh.visible ? this.footCops[1].x : this.copWing.position.x,
+        cop2Z: this.onFoot && this.footCops[1]?.mesh.visible ? this.footCops[1].z : this.copWing.position.z,
         tank: this.tankUnit && this.tankUnit.visible ? { x: this.tankUnit.position.x, z: this.tankUnit.position.z } : null,
         heli: this.heliUnit && this.heliUnit.visible ? { x: this.heliUnit.position.x, z: this.heliUnit.position.z } : null,
         fbi: this.fbiUnit && this.fbiUnit.visible ? { x: this.fbiUnit.position.x, z: this.fbiUnit.position.z } : null,

@@ -349,9 +349,43 @@ function createInteriorTextures() {
  * Builds fast, zero-PointLight, distance-cullable, multi-floor hyper-realistic 3D interiors
  * with grounded curved furniture, completely round lush plants, interior partition walls & hinged doors!
  */
-export function buildCityInteriors(scene, extraBuildings = []) {
+export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = []) {
   const root = new THREE.Group();
   root.visible = false;
+
+  // Complete interactive & 3D navigation registry for First-Person On-Foot exploration, heists & stair climbing!
+  const nav = {
+    rooms: [],
+    stairs: [],
+    doors: [],
+    loot: [],
+    portals: [],
+    garageDecks: [],
+    garageProps: []
+  };
+  root.userData.nav = nav;
+
+  // Helper: Registers a solid 3D world-space AABB prop collider onto a room (supports jump-over & stand-on-top!)
+  const addSolidProp = (room, lx, ly0, lz, w, h, d, ry = 0, jumpable = true) => {
+    const rec = room && room.userData ? room.userData.roomRec : null;
+    if (!rec) return;
+    const c = Math.abs(Math.cos(ry));
+    const s = Math.abs(Math.sin(ry));
+    const rw = w * c + d * s;
+    const rd = w * s + d * c;
+    const wx = room.position.x + lx;
+    const wy = room.position.y + ly0;
+    const wz = room.position.z + lz;
+    rec.props.push({
+      minX: wx - rw * 0.5,
+      maxX: wx + rw * 0.5,
+      minY: wy,
+      maxY: wy + h,
+      minZ: wz - rd * 0.5,
+      maxZ: wz + rd * 0.5,
+      jumpable
+    });
+  };
 
   const tex = createInteriorTextures();
   const woodGrainTex = createWoodGrainTexture();
@@ -692,6 +726,47 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     }
 
     parent.add(g);
+
+    // Register exact 3D room volume & stairwell cutout for First-Person walking, wall collisions & floor transitions!
+    const holeSrc = cutFloor || cutCeiling || null;
+    const roomRec = {
+      id: nav.rooms.length,
+      cluster: parent,
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      minX: x - w * 0.5,
+      maxX: x + w * 0.5,
+      minZ: z - d * 0.5,
+      maxZ: z + d * 0.5,
+      floorY: y + 0.05,
+      ceilY: y + h,
+      hasFloorHole: !!cutFloor,
+      hasCeilHole: !!cutCeiling,
+      holeWorld: holeSrc ? {
+        minX: x + holeSrc.x - holeSrc.w * 0.5,
+        maxX: x + holeSrc.x + holeSrc.w * 0.5,
+        minZ: z + holeSrc.z - holeSrc.d * 0.5,
+        maxZ: z + holeSrc.z + holeSrc.d * 0.5
+      } : null,
+      partitions: [],
+      props: [],
+      group: g
+    };
+    g.userData.roomRec = roomRec;
+    // Register solid 3D colliders for all 4 upper-floor stairwell guardrail edges so player can't phase through railings!
+    if (cutFloor) {
+      const hw = cutFloor.w * 0.5;
+      const hd = cutFloor.d * 0.5;
+      addSolidProp(g, cutFloor.x, 0.05, cutFloor.z - hd, cutFloor.w + 0.16, 1.0, 0.22, 0, true);
+      addSolidProp(g, cutFloor.x - hw, 0.05, cutFloor.z, 0.22, 1.0, cutFloor.d + 0.16, 0, true);
+      addSolidProp(g, cutFloor.x + hw, 0.05, cutFloor.z, 0.22, 1.0, cutFloor.d + 0.16, 0, true);
+      addSolidProp(g, cutFloor.x - hw * 0.5, 0.05, cutFloor.z + hd, hw + 0.12, 1.0, 0.22, 0, true);
+    }
+    nav.rooms.push(roomRec);
     return g;
   };
 
@@ -734,10 +809,10 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     lintel.position.set(doorOffset, doorH, 0);
     p.add(lintel);
 
-    // Half-open hinged wood interior door with gleaming brass doorknobs on both sides!
+    // Interactive hinged wood interior door with gleaming brass doorknobs on both sides (starts closed -> press E to swing open!)
     const hinge = new THREE.Group();
     hinge.position.set(doorOffset - doorW * 0.5 + 0.06, 0.05, 0);
-    hinge.rotation.y = -0.95; // Swung invitingly open so you can fly right through!
+    hinge.rotation.y = 0;
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(doorW - 0.14, doorH - 0.10, 0.08), mats.woodDesk);
     leaf.position.set((doorW - 0.14) * 0.5, (doorH - 0.10) * 0.5, 0);
     hinge.add(leaf);
@@ -749,6 +824,38 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     p.add(hinge);
 
     room.add(p);
+
+    // Register interactive door & partition collider in world space!
+    const cosR = Math.cos(ry);
+    const sinR = Math.sin(ry);
+    const doorWorldX = room.position.x + x + doorOffset * cosR;
+    const doorWorldZ = room.position.z + z - doorOffset * sinR;
+    const doorRec = {
+      hinge,
+      worldX: doorWorldX,
+      worldY: room.position.y + 1.4,
+      worldZ: doorWorldZ,
+      isOpen: false,
+      closedAngle: 0,
+      openAngle: -1.48,
+      currentAngle: 0,
+      targetAngle: 0,
+      labelOpen: 'OPEN DOOR',
+      labelClose: 'CLOSE DOOR',
+      isVault: false
+    };
+    nav.doors.push(doorRec);
+    if (room.userData.roomRec) {
+      room.userData.roomRec.partitions.push({
+        worldX: room.position.x + x,
+        worldZ: room.position.z + z,
+        span,
+        ry,
+        doorOffset,
+        doorW,
+        doorRec
+      });
+    }
     return p;
   };
 
@@ -887,6 +994,20 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     }
 
     parent.add(st);
+
+    // Register exact 3D stair geometry so both the First-Person player & pursuing cops smoothly climb EVERY flight!
+    nav.stairs.push({
+      cx: parent.position.x + x,
+      cz: parent.position.z + z,
+      baseY: parent.position.y + 0.05,
+      rise,
+      flightW,
+      ry,
+      type: rise <= 5.0 ? 'single' : 'switchback',
+      offsetX: flightW * 0.54,
+      halfRun: rise <= 5.0 ? 2.4 : 2.45,
+      landD: 1.55
+    });
     return st;
   };
 
@@ -930,6 +1051,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
 
     g.scale.setScalar(sc);
     parent.add(g);
+    addSolidProp(parent, x, 0.05, z, 0.85 * sc, 1.75 * sc, 0.85 * sc, 0, false);
   };
 
   const addCoffeeMug = (parent, x, y, z, ry = 0) => {
@@ -1014,6 +1136,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     }
 
     parent.add(ch);
+    addSolidProp(parent, x, 0.05, z, 0.68, 0.96, 0.68, ry, true);
     return ch;
   };
 
@@ -1075,6 +1198,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     ch.add(armR);
 
     parent.add(ch);
+    addSolidProp(parent, x, 0.05, z, 0.68, 0.96, 0.68, ry, true);
     return ch;
   };
 
@@ -1133,6 +1257,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     }
 
     parent.add(sf);
+    addSolidProp(parent, x, 0.05, z, 4.10, 1.12, 1.62, ry, true);
     return sf;
   };
 
@@ -1198,6 +1323,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     }
 
     parent.add(b);
+    addSolidProp(parent, x, 0.05, z, w + 0.12, 1.04, d + 0.12, ry, true);
     return b;
   };
 
@@ -1235,6 +1361,7 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     addCurvedOfficeChair(d, 0, 0.94, 0, mats.chairBlue);
 
     parent.add(d);
+    addSolidProp(parent, x, 0.05, z, 2.58, 1.05, 1.56, ry, true);
     return d;
   };
 
@@ -1250,6 +1377,19 @@ export function buildCityInteriors(scene, extraBuildings = []) {
       }
     }
     parent.add(g);
+    nav.loot.push({
+      mesh: g,
+      worldX: parent.position.x + x,
+      worldY: parent.position.y + y + 0.4,
+      worldZ: parent.position.z + z,
+      kind: 'gold',
+      label: 'STEAL GOLD BARS (+50 🪙)',
+      coins: 50,
+      score: 1000,
+      wantedBoost: 1,
+      stolen: false
+    });
+    return g;
   };
 
   const addCashStack = (parent, x, y, z, rows = 4, cols = 3, layers = 4) => {
@@ -1265,6 +1405,19 @@ export function buildCityInteriors(scene, extraBuildings = []) {
       }
     }
     parent.add(g);
+    nav.loot.push({
+      mesh: g,
+      worldX: parent.position.x + x,
+      worldY: parent.position.y + y + 0.35,
+      worldZ: parent.position.z + z,
+      kind: 'cash',
+      label: 'STEAL $100 CASH (+30 🪙)',
+      coins: 30,
+      score: 600,
+      wantedBoost: 1,
+      stolen: false
+    });
+    return g;
   };
 
   // =========================================================================
@@ -1313,19 +1466,24 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     // Armored Vault with Safety-Deposit Boxes, 8-Bolt Vault Door, Gold Ingots & $100 Cash!
     const vBack = new THREE.Mesh(new THREE.BoxGeometry(11.6, 6.4, 0.8), mats.depositWall);
     vBack.position.set(10.2, 3.2, -11.4);
+    vBack.userData.noAutoProp = true;
     room.add(vBack);
     const vLeft = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.4, 11.2), mats.depositWall);
     vLeft.position.set(4.6, 3.2, -6.0);
+    vLeft.userData.noAutoProp = true;
     room.add(vLeft);
     const vRight = new THREE.Mesh(new THREE.BoxGeometry(0.8, 6.4, 11.2), mats.depositWall);
     vRight.position.set(15.8, 3.2, -6.0);
+    vRight.userData.noAutoProp = true;
     room.add(vRight);
     const vCeil = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.65, 11.6), mats.vaultSteel);
     vCeil.position.set(10.2, 6.5, -6.0);
+    vCeil.userData.noAutoProp = true;
     room.add(vCeil);
     const vFloor = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 11.0), mats.floorSteel);
     vFloor.rotation.x = -Math.PI / 2;
     vFloor.position.set(10.2, 0.10, -6.0);
+    vFloor.userData.noAutoProp = true;
     room.add(vFloor);
 
     // Armored Vault Front Steel Wall with Circular Vault Doorway Cutout, Machined Frame Bezel & Heavy Hinge!
@@ -1349,24 +1507,62 @@ export function buildCityInteriors(scene, extraBuildings = []) {
     vFrontGeo.translate(0, 0, -0.40);
     const vFront = new THREE.Mesh(vFrontGeo, mats.vaultSteel);
     vFront.position.set(10.2, 0, -0.45);
+    vFront.userData.noAutoProp = true;
     room.add(vFront);
 
     // Gleaming machined steel circular vault doorframe bezel & heavy left-side hinge pillar
     const frameBezel = new THREE.Mesh(new THREE.TorusGeometry(2.70, 0.20, 10, 28), mats.steel);
     frameBezel.position.set(10.2, 3.05, -0.02);
+    frameBezel.userData.noAutoProp = true;
     room.add(frameBezel);
     const hingePost = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.2, 10), mats.steel);
     hingePost.position.set(7.48, 3.05, 0.06);
+    hingePost.userData.noAutoProp = true;
     room.add(hingePost);
     for (const hy of [1.85, 4.25]) {
       const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.34, 0.36), mats.vaultSteel);
       knuckle.position.set(7.42, hy, -0.02);
+      knuckle.userData.noAutoProp = true;
       room.add(knuckle);
     }
 
     const doorPivot = new THREE.Group();
     doorPivot.position.set(7.48, 3.05, 0.06);
-    doorPivot.rotation.y = -1.35;
+    doorPivot.rotation.y = -0.22; // Cracked slightly open -> walk up & press E to swing the giant vault door WIDE OPEN!
+    const vaultDoorRec = {
+      hinge: doorPivot,
+      worldX: room.position.x + 10.2,
+      worldY: room.position.y + 2.2,
+      worldZ: room.position.z - 0.1,
+      isOpen: false,
+      closedAngle: -0.22,
+      openAngle: -1.42,
+      currentAngle: -0.22,
+      targetAngle: -0.22,
+      labelOpen: 'OPEN BANK VAULT DOOR',
+      labelClose: 'CLOSE BANK VAULT DOOR',
+      isVault: true
+    };
+    nav.doors.push(vaultDoorRec);
+    // Register armored vault front wall & left wall as solid interior colliders with the circular doorway linked to vaultDoorRec!
+    room.userData.roomRec.partitions.push({
+      worldX: room.position.x + 10.2,
+      worldZ: room.position.z - 0.45,
+      span: 12.0,
+      ry: 0,
+      doorOffset: 0,
+      doorW: 4.4,
+      doorRec: vaultDoorRec
+    });
+    room.userData.roomRec.partitions.push({
+      worldX: room.position.x + 4.6,
+      worldZ: room.position.z - 6.0,
+      span: 11.2,
+      ry: Math.PI / 2,
+      doorOffset: 99,
+      doorW: 0,
+      doorRec: { isOpen: false }
+    });
     const doorDisc = new THREE.Mesh(new THREE.CylinderGeometry(2.62, 2.62, 0.72, 24), mats.steel);
     doorDisc.rotation.x = Math.PI / 2;
     doorDisc.position.set(2.62, 0, 0);
@@ -1903,19 +2099,42 @@ export function buildCityInteriors(scene, extraBuildings = []) {
       for (let i = 0; i < 3; i++) {
         const spec = CAR_CATALOG[(carIdx * 9 + 3) % CAR_CATALOG.length];
         const parked = createPlayerCar(spec, civilianPlates[carIdx % civilianPlates.length]);
-        parked.position.set(gx - 7.8 + i * 7.8, fy, gz + (floor % 2 === 0 ? -7.0 : 7.0));
+        const cx = gx - 7.8 + i * 7.8;
+        const cz = gz + (floor % 2 === 0 ? -7.0 : 7.0);
+        parked.position.set(cx, fy, cz);
         parked.rotation.y = floor % 2 === 0 ? 0 : Math.PI;
         grp.add(parked);
+        nav.garageProps.push({
+          minX: cx - 1.1,
+          maxX: cx + 1.1,
+          minY: fy,
+          maxY: fy + 1.48,
+          minZ: cz - 2.35,
+          maxZ: cz + 2.35,
+          jumpable: true
+        });
         carIdx++;
       }
       // Open-side steel pedestrian stairs mounted cleanly along the open east edge (+18.2) with guarded landings!
+      nav.garageDecks.push({
+        minX: gx - 17.0,
+        maxX: gx + 17.1,
+        minZ: gz - 14.0,
+        maxZ: gz + 14.0,
+        y: fy
+      });
       if (floor < 3) {
         const stairWrap = new THREE.Group();
         stairWrap.position.set(gx + 18.2, fy, gz);
         addStaircase(stairWrap, 0, 0, 3.6, floor % 2 === 0 ? 0 : Math.PI, mats.vaultSteel, mats.steel, 1.65);
         grp.add(stairWrap);
-        if (floor === 0) addGarageLanding(grp, fy, 3.45, false);
-        addGarageLanding(grp, fy + 3.6, floor % 2 === 0 ? -3.45 : 3.45, floor % 2 === 0);
+        if (floor === 0) {
+          addGarageLanding(grp, fy, 3.45, false);
+          nav.garageDecks.push({ minX: gx + 16.8, maxX: gx + 19.4, minZ: gz + 2.35, maxZ: gz + 4.45, y: fy });
+        }
+        const zC = floor % 2 === 0 ? -3.45 : 3.45;
+        addGarageLanding(grp, fy + 3.6, zC, floor % 2 === 0);
+        nav.garageDecks.push({ minX: gx + 16.8, maxX: gx + 19.4, minZ: gz + zC - 1.1, maxZ: gz + zC + 1.1, y: fy + 3.6 });
       }
     }
   }
@@ -1984,6 +2203,182 @@ export function buildCityInteriors(scene, extraBuildings = []) {
         }
       }
       bIdx++;
+    }
+  }
+
+  // =========================================================================
+  // 11. AUTOMATIC EXTERIOR-TO-INTERIOR BUILDING PORTALS + GLOWING EXIT SIGNS!
+  //     Matches every street-facing exterior entrance door to its Ground-Floor lobby!
+  // =========================================================================
+  {
+    const namedLandmarks = [
+      { x: -96, z: -100, name: 'FIRST NATIONAL BANK' },
+      { x: 84, z: 24, name: '24H COFFEE BISTRO' },
+      { x: -20, z: -104, name: 'APEX WEST TOWER' },
+      { x: 22, z: -104, name: 'APEX EAST TOWER' },
+      { x: -94, z: -8, name: 'METRO INVESTMENT BANK' },
+      { x: 92, z: -94, name: 'METRO POLICE HQ' },
+      { x: 116, z: -10, name: 'TECH HUB CAMPUS' },
+      { x: -94, z: 94, name: 'GRAND HOTEL' },
+      { x: -128, z: 124, name: 'CITY GALLERIA MALL' },
+      { x: 20, z: 116, name: 'METRO HOSPITAL' },
+      { x: -20, z: 96, name: 'CITY HALL' }
+    ];
+
+    // Group rooms by building footprint (x, z) and pick the lowest-floor room for each building!
+    const groundRooms = new Map();
+    for (const r of nav.rooms) {
+      const key = `${Math.round(r.x)},${Math.round(r.z)}`;
+      const cur = groundRooms.get(key);
+      if (!cur || r.floorY < cur.floorY) groundRooms.set(key, r);
+    }
+    const groundRoomList = Array.from(groundRooms.values());
+
+    // Build shared glowing green EXIT sign texture for interior doorway exits!
+    const exitCanvas = document.createElement('canvas');
+    exitCanvas.width = 256;
+    exitCanvas.height = 96;
+    const ectx = exitCanvas.getContext('2d');
+    ectx.fillStyle = '#072414';
+    ectx.fillRect(0, 0, 256, 96);
+    ectx.strokeStyle = '#24ff88';
+    ectx.lineWidth = 8;
+    ectx.strokeRect(6, 6, 244, 84);
+    ectx.fillStyle = '#24ff88';
+    ectx.font = '900 54px sans-serif';
+    ectx.textAlign = 'center';
+    ectx.textBaseline = 'middle';
+    ectx.fillText('EXIT', 128, 50);
+    const exitTex = new THREE.CanvasTexture(exitCanvas);
+    exitTex.colorSpace = THREE.SRGBColorSpace;
+    const exitSignMat = new THREE.MeshBasicMaterial({ map: exitTex });
+
+    for (const ed of exteriorDoors) {
+      // Find the closest ground-floor interior room to this exterior street door!
+      let bestRoom = null;
+      let bestDist = 26;
+      for (const r of groundRoomList) {
+        const d = Math.hypot(r.x - ed.x, r.z - ed.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestRoom = r;
+        }
+      }
+      if (!bestRoom) continue;
+
+      const lm = namedLandmarks.find((l) => Math.hypot(l.x - bestRoom.x, l.z - bestRoom.z) < 6);
+      const bName = lm ? lm.name : 'CITY BUILDING';
+
+      // Compute clean interior entry spot 2.0m inside the matching room wall facing inward!
+      const margin = 2.0;
+      let intX = THREE.MathUtils.clamp(ed.x - ed.nx * 2.2, bestRoom.minX + margin, bestRoom.maxX - margin);
+      let intZ = THREE.MathUtils.clamp(ed.z - ed.nz * 2.2, bestRoom.minZ + margin, bestRoom.maxZ - margin);
+
+      // Avoid landing inside a ceiling stairwell cutout or behind First National Bank's vault wall!
+      if (bestRoom.holeWorld) {
+        const hw = bestRoom.holeWorld;
+        if (intX > hw.minX - 1.2 && intX < hw.maxX + 1.2 && intZ > hw.minZ - 1.2 && intZ < hw.maxZ + 1.2) {
+          intX = bestRoom.x;
+          intZ = bestRoom.maxZ - 2.4;
+        }
+      }
+      const intYaw = Math.atan2(ed.nx, ed.nz); // Faces straight INWARD away from the exterior door!
+
+      // Place a sleek framed interior street-exit door + glowing green EXIT sign on the matching interior wall!
+      const wallLocalX = THREE.MathUtils.clamp(intX - bestRoom.x + ed.nx * (margin - 0.15), -bestRoom.w * 0.5 + 0.12, bestRoom.w * 0.5 - 0.12);
+      const wallLocalZ = THREE.MathUtils.clamp(intZ - bestRoom.z + ed.nz * (margin - 0.15), -bestRoom.d * 0.5 + 0.12, bestRoom.d * 0.5 - 0.12);
+      const exitFrame = new THREE.Group();
+      exitFrame.position.set(wallLocalX, 0.05, wallLocalZ);
+      exitFrame.rotation.y = Math.atan2(-ed.nx, -ed.nz);
+      const eGlass = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.0, 0.14), mats.glass);
+      eGlass.position.y = 1.5;
+      exitFrame.add(eGlass);
+      const eFrame = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.18, 0.24), mats.steel);
+      eFrame.position.y = 3.05;
+      exitFrame.add(eFrame);
+      const eSign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.52), exitSignMat);
+      eSign.position.set(0, 3.45, 0.16);
+      exitFrame.add(eSign);
+      bestRoom.group.add(exitFrame);
+
+      nav.portals.push({
+        name: bName,
+        cluster: bestRoom.cluster,
+        extX: ed.x + ed.nx * 1.6,
+        extY: Math.max(0.04, ed.y),
+        extZ: ed.z + ed.nz * 1.6,
+        extDoorX: ed.x,
+        extDoorY: ed.y + 1.4,
+        extDoorZ: ed.z,
+        extYaw: Math.atan2(-ed.nx, -ed.nz),
+        intX,
+        intY: bestRoom.floorY,
+        intZ,
+        intYaw,
+        room: bestRoom
+      });
+    }
+
+    // Add bonus high-value heist loot in 24H Coffee, Apex East Boardroom, Tech Hub, Grand Hotel & Police HQ!
+    for (const r of nav.rooms) {
+      if (Math.hypot(r.x - 84, r.z - 24) < 3) {
+        // 24H Coffee Espresso Bar boost!
+        nav.loot.push({
+          mesh: null,
+          worldX: 84 - 2.8,
+          worldY: r.floorY + 1.5,
+          worldZ: 24 - 5.2,
+          kind: 'coffee',
+          label: 'DRINK ESPRESSO (SPEED BOOST +15 🪙)',
+          coins: 15,
+          score: 300,
+          wantedBoost: 0,
+          stolen: false
+        });
+      } else if (Math.hypot(r.x - 22, r.z - (-104)) < 3 && r.floorY > 20) {
+        // Apex East Tower Top-Floor Boardroom Gold Briefcase Stack!
+        addGoldBarStack(r.group, -2.4, 1.02, 3.2, 4);
+      } else if (Math.hypot(r.x - (-94), r.z - 94) < 3 && r.floorY > 20) {
+        // Grand Hotel Penthouse Suite Cash Stack!
+        addCashStack(r.group, 7.8, 0.10, 2.2, 3, 3, 4);
+      } else if (Math.hypot(r.x - 92, r.z - (-94)) < 3 && r.floorY < 6) {
+        // Metro Police HQ Seized Evidence Cash Stack!
+        addCashStack(r.group, -10.5, 0.10, -8.5, 3, 3, 4);
+      } else if (Math.hypot(r.x - 116, r.z - (-10)) < 3 && r.floorY < 6) {
+        // Tech Hub Crypto Gold Vault Stack!
+        addGoldBarStack(r.group, 0, 1.08, 11.2, 3);
+      }
+    }
+
+    // Auto-register EVERY direct fixture mesh in EVERY room (counters, tables, pillars, server racks, jail cells, kiosks, pews, dais, bars!)
+    const tmpBox = new THREE.Box3();
+    const tmpSz = new THREE.Vector3();
+    for (const r of nav.rooms) {
+      r.group.updateMatrixWorld(true);
+      for (const ch of r.group.children) {
+        if (!ch.isMesh || ch.userData.noAutoProp) continue;
+        const gType = ch.geometry ? ch.geometry.type : '';
+        if (gType === 'PlaneGeometry' || gType === 'ShapeGeometry' || gType === 'TorusGeometry') continue;
+        // Skip thin handrail cylinders/posts (already registered via stairwell guardrails) & ceiling chandeliers/lights
+        if (ch.position.y > r.h - 0.65) continue;
+        if (gType === 'CylinderGeometry' && ch.geometry.parameters && ch.geometry.parameters.radiusTop < 0.08) continue;
+        tmpBox.setFromObject(ch);
+        tmpBox.getSize(tmpSz);
+        // Skip the full outer room shell BoxGeometry
+        if (tmpSz.x > r.w - 0.6 && tmpSz.z > r.d - 0.6 && tmpSz.y > r.h - 0.6) continue;
+        // Skip tiny decorative items (donuts, small cords) or overhead-only items above head height
+        if (tmpBox.min.y > r.floorY + 2.2) continue;
+        if (tmpSz.x < 0.16 && tmpSz.z < 0.16) continue;
+        r.props.push({
+          minX: tmpBox.min.x,
+          maxX: tmpBox.max.x,
+          minY: tmpBox.min.y,
+          maxY: tmpBox.max.y,
+          minZ: tmpBox.min.z,
+          maxZ: tmpBox.max.z,
+          jumpable: (tmpBox.max.y - r.floorY) <= 1.55
+        });
+      }
     }
   }
 

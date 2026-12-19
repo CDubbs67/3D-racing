@@ -280,4 +280,20 @@ export class SoundEngine {
       osc.stop(now + 1.35);
     });
   }
+
+  playDoorToggle(isVault = false) {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = isVault ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(isVault ? 92 : 240, now);
+    osc.frequency.exponentialRampToValueAtTime(isVault ? 48 : 130, now + (isVault ? 0.32 : 0.14));
+    g.gain.setValueAtTime(isVault ? 0.28 : 0.16, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isVault ? 0.36 : 0.16));
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + (isVault ? 0.38 : 0.18));
+  }
 }

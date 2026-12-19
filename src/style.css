@@ -1021,3 +1021,89 @@ body.spectating.dragging #game-canvas {
   text-shadow: 0 0 10px rgba(255, 190, 46, 0.65);
   margin-left: 6px;
 }
+
+/* --- First-Person On-Foot & Building Heist UI --- */
+.hud-foot-btn {
+  width: auto !important;
+  padding: 0 12px;
+  font-size: 12px !important;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #ffe285;
+  border-color: rgba(255, 190, 46, 0.5) !important;
+}
+
+.fp-crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 15;
+}
+
+.fp-crosshair::before,
+.fp-crosshair::after {
+  content: '';
+  position: absolute;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.85);
+}
+
+.fp-crosshair::before {
+  left: 6px;
+  top: 0;
+  width: 2px;
+  height: 14px;
+}
+
+.fp-crosshair::after {
+  left: 0;
+  top: 6px;
+  width: 14px;
+  height: 2px;
+}
+
+.fp-interact-prompt {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 28px);
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(9, 14, 24, 0.88);
+  border: 2px solid var(--accent-gold);
+  color: #fff6d1;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 190, 46, 0.35);
+  pointer-events: none;
+  z-index: 16;
+  white-space: nowrap;
+}
+
+.fp-location-pill {
+  position: fixed;
+  left: 50%;
+  top: 88px;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: rgba(10, 18, 34, 0.82);
+  border: 1px solid rgba(45, 226, 255, 0.55);
+  color: #9bf2ff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+  z-index: 15;
+}
+
+body.on-foot #game-canvas {
+  cursor: crosshair;
+}

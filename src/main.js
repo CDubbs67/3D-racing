@@ -22,6 +22,11 @@ const hudChaseStatus = document.getElementById('hud-chase-status');
 const hudWantedStars = document.getElementById('hud-wanted-stars');
 const hudBest = document.getElementById('hud-best');
 const btnSound = document.getElementById('btn-sound');
+const btnToggleFoot = document.getElementById('btn-toggle-foot');
+const fpCrosshair = document.getElementById('fp-crosshair');
+const fpInteractPrompt = document.getElementById('fp-interact-prompt');
+const fpLocationPill = document.getElementById('fp-location-pill');
+const controlsHint = document.getElementById('controls-hint');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
 const spectateHud = document.getElementById('spectate-hud');
@@ -188,6 +193,45 @@ const game = new HighwayGame(canvas, {
       hud.classList.remove('hidden');
     }
   },
+  onModeChange(info) {
+    const onFoot = !!info.onFoot;
+    document.body.classList.toggle('on-foot', onFoot);
+    fpCrosshair.classList.toggle('hidden', !onFoot);
+    fpLocationPill.classList.toggle('hidden', !onFoot);
+    if (!onFoot) {
+      fpInteractPrompt.classList.add('hidden');
+      if (document.pointerLockElement === canvas && document.exitPointerLock) {
+        document.exitPointerLock();
+      }
+      btnToggleFoot.textContent = '🚶 EXIT CAR (G)';
+      controlsHint.innerHTML =
+        '<span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>' +
+        '<span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>' +
+        '<span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>' +
+        '<span><kbd>SPACE</kbd> Nitro</span>' +
+        '<span><kbd>G</kbd> Exit Car</span>';
+    } else {
+      btnToggleFoot.textContent = '🚗 GET IN CAR (G)';
+      fpLocationPill.textContent = info.insideBuilding
+        ? `🏛️ INSIDE ${info.insideBuilding} • CLIMB STAIRS & LOOT!`
+        : '🏃 FIRST-PERSON ON FOOT • CLICK SCREEN FOR MOUSE LOOK';
+      controlsHint.innerHTML =
+        '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>' +
+        '<span><kbd>SHIFT</kbd> Sprint</span>' +
+        '<span><kbd>SPACE</kbd> Jump</span>' +
+        '<span><kbd>E</kbd> Doors / Loot / Enter</span>' +
+        '<span><kbd>C</kbd> 1st/3rd Cam</span>' +
+        '<span><kbd>G</kbd> Car</span>';
+    }
+  },
+  onInteractPrompt(text) {
+    if (text && game.onFoot) {
+      fpInteractPrompt.textContent = text;
+      fpInteractPrompt.classList.remove('hidden');
+    } else {
+      fpInteractPrompt.classList.add('hidden');
+    }
+  },
   onSpectateUpdate(info) {
     specCoords.textContent = `X: ${info.x} • Y: ${info.y} • Z: ${info.z}`;
     specSpeed.textContent = `SPEED: ${info.speed} m/s`;
@@ -206,7 +250,7 @@ const game = new HighwayGame(canvas, {
     hudCopBar.style.width = `${pct}%`;
     hudCopMarker.style.left = `${pct}%`;
     hudCopDistance.textContent = data.copDistance > 0
-      ? `COPS: ${data.copDistance}m BEHIND`
+      ? `COPS: ${data.copDistance}m ${data.onFoot ? 'AWAY' : 'BEHIND'}`
       : 'COPS RIGHT ON YOU!';
     const wl = data.wantedLevel || 1;
     if (hudWantedStars) {
@@ -469,12 +513,30 @@ document.getElementById('btn-exit-spectate').addEventListener('click', () => {
   closeSpectate();
 });
 
-// Mouse drag look + scroll speed control while in Free-Fly Spectate Mode
+btnToggleFoot.addEventListener('click', () => {
+  game.toggleOnFoot();
+  btnToggleFoot.blur();
+});
+
+// Mouse look (Pointer Lock + Drag fallback) for both Free-Fly Spectate & First-Person On-Foot Mode!
 let specDragging = false;
 let specLastX = 0;
 let specLastY = 0;
 
 canvas.addEventListener('mousedown', (e) => {
+  if (game.onFoot && game.state === 'playing') {
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+      try {
+        canvas.requestPointerLock();
+      } catch {
+        // Fallback to drag look
+      }
+    }
+    specDragging = true;
+    specLastX = e.clientX;
+    specLastY = e.clientY;
+    return;
+  }
   if (!game.spectateActive) return;
   specDragging = true;
   specLastX = e.clientX;
@@ -483,6 +545,20 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+  if (game.onFoot && game.state === 'playing') {
+    if (document.pointerLockElement === canvas) {
+      game.rotateFootCamera(-e.movementX * 0.0028, -e.movementY * 0.0024);
+      return;
+    }
+    if (specDragging) {
+      const dx = e.clientX - specLastX;
+      const dy = e.clientY - specLastY;
+      specLastX = e.clientX;
+      specLastY = e.clientY;
+      game.rotateFootCamera(-dx * 0.0044, -dy * 0.0038);
+    }
+    return;
+  }
   if (!specDragging || !game.spectateActive) return;
   const dx = e.clientX - specLastX;
   const dy = e.clientY - specLastY;
@@ -562,6 +638,20 @@ const spectateKeyMap = {
   ArrowDown: 'lookDown'
 };
 
+const footKeyMap = {
+  KeyW: 'forward',
+  KeyS: 'back',
+  KeyA: 'left',
+  KeyD: 'right',
+  ShiftLeft: 'sprint',
+  ShiftRight: 'sprint',
+  Space: 'jump',
+  ArrowLeft: 'lookLeft',
+  ArrowRight: 'lookRight',
+  ArrowUp: 'lookUp',
+  ArrowDown: 'lookDown'
+};
+
 window.addEventListener('keydown', (e) => {
   if (game.spectateActive) {
     if (e.code === 'Escape' || (e.code === 'KeyF' && !e.repeat)) {
@@ -597,12 +687,44 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // First-Person On-Foot Controls (WASD walk, Shift sprint, Space jump, E interact, G get back in car!)
+  if (game.onFoot && game.state === 'playing') {
+    if (e.code in footKeyMap) {
+      e.preventDefault();
+      game.setFootKey(footKeyMap[e.code], true);
+      return;
+    }
+    if (e.code === 'KeyE' && !e.repeat) {
+      e.preventDefault();
+      game.interactOnFoot();
+      return;
+    }
+    if (e.code === 'KeyG' && !e.repeat) {
+      e.preventDefault();
+      game.toggleOnFoot();
+      return;
+    }
+    if (e.code === 'KeyC' && !e.repeat) {
+      e.preventDefault();
+      game.toggleFootView();
+      return;
+    }
+    if (e.code === 'KeyM' && !e.repeat) {
+      const on = game.toggleSound();
+      btnSound.textContent = on ? '🔊' : '🔇';
+    }
+    return;
+  }
+
   if (e.code in keyMap) {
     e.preventDefault();
     game.setInput(keyMap[e.code], true);
   }
 
-  if (e.code === 'KeyQ' && !e.repeat) {
+  if (e.code === 'KeyG' && !e.repeat && game.state === 'playing') {
+    e.preventDefault();
+    game.toggleOnFoot();
+  } else if (e.code === 'KeyQ' && !e.repeat) {
     game.queueTurn(-1);
   } else if (e.code === 'KeyE' && !e.repeat) {
     game.queueTurn(1);
@@ -621,6 +743,9 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code in spectateKeyMap) {
     game.setSpectateKey(spectateKeyMap[e.code], false);
+  }
+  if (e.code in footKeyMap) {
+    game.setFootKey(footKeyMap[e.code], false);
   }
   if (e.code in keyMap) {
     game.setInput(keyMap[e.code], false);

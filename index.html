@@ -63,6 +63,9 @@
 
         <!-- Quick Controls -->
         <div class="hud-controls">
+          <button id="btn-toggle-foot" class="hud-btn hud-foot-btn" title="Exit / Enter Car (G)">
+            🚶 EXIT CAR (G)
+          </button>
           <button id="btn-hud-spectate" class="hud-btn hud-spectate-btn" title="Free-Fly Spectate Mode (F)">
             👁️ FLY
           </button>
@@ -72,17 +75,23 @@
         </div>
       </div>
 
+      <!-- First-Person On-Foot Center Crosshair, Location Pill & Context Interact Prompt -->
+      <div id="fp-location-pill" class="fp-location-pill hidden">🏃 ON FOOT — CLICK TO LOOK AROUND</div>
+      <div id="fp-crosshair" class="fp-crosshair hidden" aria-hidden="true"></div>
+      <div id="fp-interact-prompt" class="fp-interact-prompt hidden">[E] INTERACT</div>
+
       <!-- Bottom HUD: City Mini-Map, Controls & Speedometer -->
       <div class="hud-bottom">
         <div class="hud-bottom-left">
           <div class="hud-panel minimap-panel">
             <canvas id="minimap-canvas" width="164" height="164"></canvas>
           </div>
-          <div class="controls-hint">
+          <div id="controls-hint" class="controls-hint">
             <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
             <span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>
             <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
             <span><kbd>SPACE</kbd> Nitro</span>
+            <span><kbd>G</kbd> Exit Car</span>
           </div>
         </div>
 
@@ -125,14 +134,14 @@
         </div>
         <h1 class="game-title">HIGHWAY<br /><span>PURSUIT 3D</span></h1>
         <p class="game-subtitle">
-          The cops are right on your bumper. Dodge traffic cones, roadside trash, low hanging stoplights, and roadblocks — <strong>hit one obstacle and you're BUSTED!</strong>
+          The cops are right on your bumper. Weave through moving city traffic, or hop out on foot to rob banks and climb buildings — <strong>crash into traffic or get caught and you're BUSTED!</strong>
         </p>
 
         <div class="obstacle-legend">
-          <div class="legend-item">🚧 Traffic Cones</div>
-          <div class="legend-item">🗑️ Trash Piles</div>
-          <div class="legend-item">🚦 Low Stoplights</div>
-          <div class="legend-item">🚧 Roadblocks</div>
+          <div class="legend-item">🚗 Live City Traffic</div>
+          <div class="legend-item">🏛️ Enterable Buildings</div>
+          <div class="legend-item">💰 Bank Vault Heists</div>
+          <div class="legend-item">🚓 5-Star Pursuit</div>
         </div>
 
         <div class="start-actions">
@@ -144,6 +153,7 @@
         <div class="key-guide">
           <span><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd> Steer</span>
           <span><kbd>Q</kbd>/<kbd>E</kbd> Turn at Intersections</span>
+          <span><kbd>G</kbd> Exit Car (1st-Person Heist)</span>
           <span><kbd>SPACE</kbd> Nitro Boost</span>
           <span><kbd>M</kbd> Audio</span>
         </div>
