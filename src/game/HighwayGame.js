@@ -1,9 +1,21 @@
 import * as THREE from 'three';
 import { SoundEngine } from './audio.js';
 import { CAR_CATALOG, getCarSpec } from './cars.js';
-import { AVENUE_COORDS, CityMap, GRID_MAX, GRID_MIN, gridIndexToWorld, worldToNearestGridIndex } from './cityMap.js';
+import {
+  AVENUE_COORDS,
+  CAR_LOT_LOOKUP,
+  CityMap,
+  DRIVEWAY_OPENINGS,
+  GRID_MAX,
+  GRID_MIN,
+  PARKING_LOT_DEFS,
+  PARKING_TOWER_DROPOFF,
+  gridIndexToWorld,
+  worldToNearestGridIndex
+} from './cityMap.js';
 import { EffectsManager } from './effects.js';
 import {
+  PICKUP_TYPES,
   animateHumanoidBones,
   createCoinMesh,
   createFbiSuvUnit,
@@ -12,6 +24,8 @@ import {
   createPlayerCharacterUnit,
   createPoliceCar,
   createPoliceOfficerUnit,
+  createRoadPickupMesh,
+  createShieldAuraMesh,
   createSwatTruckUnit,
   createTankUnit
 } from './models.js';
@@ -67,6 +81,9 @@ export class HighwayGame {
     this.ownedCars = ['crimson_gt'];
     this.selectedCarId = 'crimson_gt';
     this._loadProgress();
+    this.ownedSet = new Set(this.ownedCars);
+    this.activeCarId = this.selectedCarId;
+    this.activeStall = null;
 
     this.runCoins = 0;
     this.coinStreak = 0;
@@ -98,6 +115,11 @@ export class HighwayGame {
     this.turning = null;
     this.lastTurnInterKey = '';
 
+    // Real 2D Parking-Lot Free-Drive Mode (steal/enter a parked car -> steer, gas & reverse out of the lot onto the avenue!)
+    this.freeDriving = false;
+    this.freeDriveSpeed = 0;
+    this.remergeCooldown = 0;
+
     // Police pursuit state & escalating Wanted Level (1: Cops -> 2: Tank -> 3: Helicopter -> 4: FBI -> 5: SWAT!)
     this.copDistance = 16;
     this.wantedLevel = 1;
@@ -115,10 +137,13 @@ export class HighwayGame {
     // Entities
     this.obstacles = [];
     this.coins = [];
+    this.pickups = [];
+    this.activeEffects = { turbo: 0, shield: 0, magnet: 0, slow: 0, invert: 0, heat: 0 };
     this.smokeTimer = 0;
     this.scrapeTimer = 0;
     this.spawnDistAccum = 0;
     this.coinSpawnAccum = 0;
+    this.pickupSpawnAccum = 0;
     this.garageOpen = false;
     this.garageLoopDist = 28;
 
@@ -295,7 +320,8 @@ export class HighwayGame {
       coins: this.totalCoins,
       ownedCars: [...this.ownedCars],
       selectedCarId: this.selectedCarId,
-      catalog: CAR_CATALOG
+      catalog: CAR_CATALOG,
+      lotLookup: CAR_LOT_LOOKUP
     };
   }
 
@@ -315,6 +341,9 @@ export class HighwayGame {
       this.obstacles = [];
       for (const coin of this.coins) this.scene.remove(coin);
       this.coins = [];
+      for (const pk of this.pickups) this.scene.remove(pk);
+      this.pickups = [];
+      this._clearActiveEffects();
 
       // Place car & both pursuing police cruisers cleanly on the 4 avenues encircling the Central Water Fountain!
       this.garageLoopDist = 28;
@@ -331,7 +360,12 @@ export class HighwayGame {
       this.carYaw = pPose.yaw;
       this.cameraYaw = pPose.yaw;
 
-      this._swapPlayerCarMesh(this.selectedCarId);
+      if (this.city && this.city.parkingLotStalls) {
+      for (const st of this.city.parkingLotStalls) st.taken = false;
+    }
+    this.activeStall = null;
+    this.activeCarId = this.selectedCarId;
+    this._swapPlayerCarMesh(this.selectedCarId);
       this.playerCar.position.set(pPose.x, 0, pPose.z);
       this.playerCar.rotation.set(0, pPose.yaw, pPose.roll);
 
@@ -349,7 +383,12 @@ export class HighwayGame {
       // Restore equipped car cleanly when closing garage
       this.copLead.visible = true;
       this.copWing.visible = true;
-      this._swapPlayerCarMesh(this.selectedCarId);
+      if (this.city && this.city.parkingLotStalls) {
+      for (const st of this.city.parkingLotStalls) st.taken = false;
+    }
+    this.activeStall = null;
+    this.activeCarId = this.selectedCarId;
+    this._swapPlayerCarMesh(this.selectedCarId);
     }
   }
 
@@ -373,11 +412,17 @@ export class HighwayGame {
       this.obstacles = [];
       for (const coin of this.coins) this.scene.remove(coin);
       this.coins = [];
+      for (const pk of this.pickups) this.scene.remove(pk);
+      this.pickups = [];
+      this._clearActiveEffects();
 
       this.state = 'title';
       this.wantedLevel = 1;
       this.turning = null;
       this.queuedTurn = 0;
+      this.freeDriving = false;
+      this.freeDriveSpeed = 0;
+      this.remergeCooldown = 0;
 
       if (this.playerCar) this.playerCar.visible = false;
       if (this.copLead) this.copLead.visible = false;
@@ -475,6 +520,7 @@ export class HighwayGame {
 
     if (this.ownedCars.includes(spec.id)) {
       this.selectedCarId = spec.id;
+      this.activeCarId = spec.id;
       this._swapPlayerCarMesh(spec.id);
       this._saveProgress();
       this.sound.init();
@@ -482,18 +528,11 @@ export class HighwayGame {
       return { ok: true, action: 'equipped', state: this.getGarageState() };
     }
 
-    if (this.totalCoins < spec.price) {
-      return { ok: false, reason: 'Not enough coins', state: this.getGarageState() };
-    }
-
-    this.totalCoins -= spec.price;
-    this.ownedCars.push(spec.id);
-    this.selectedCarId = spec.id;
-    this._swapPlayerCarMesh(spec.id);
-    this._saveProgress();
-    this.sound.init();
-    this.sound.playCoin(6);
-    return { ok: true, action: 'bought', state: this.getGarageState() };
+    return {
+      ok: false,
+      reason: 'Find this car in a Parking Lot and drive it to the Parking Tower to unlock!',
+      state: this.getGarageState()
+    };
   }
 
   _swapPlayerCarMesh(carId) {
@@ -546,6 +585,10 @@ export class HighwayGame {
     this.playerAvatar.visible = false;
     this.scene.add(this.playerAvatar);
 
+    // Translucent emerald Shield Bubble (wraps car OR on-foot character while Shield Power-Up is active!)
+    this.shieldAura = createShieldAuraMesh();
+    this.scene.add(this.shieldAura);
+
     this.footCops = [];
     for (let i = 0; i < 2; i++) {
       const officer = createPoliceOfficerUnit();
@@ -575,6 +618,7 @@ export class HighwayGame {
     if (this.fbiUnit) this.fbiUnit.visible = false;
     if (this.swatUnit) this.swatUnit.visible = false;
     if (this.playerAvatar) this.playerAvatar.visible = false;
+    if (this.shieldAura) this.shieldAura.visible = false;
     for (const fc of this.footCops) {
       fc.mesh.visible = false;
     }
@@ -601,7 +645,7 @@ export class HighwayGame {
     }
     this.scene.fog.density = 0.0086;
     if (this.callbacks.onModeChange) {
-      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, prompt: '' });
+      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, freeDriving: this.freeDriving, prompt: '' });
     }
   }
 
@@ -642,6 +686,9 @@ export class HighwayGame {
     this.sound.init();
     this.sound.playDoorToggle(false);
 
+    const wasFree = this.freeDriving;
+    this.freeDriving = false;
+    this.freeDriveSpeed = 0;
     this.onFoot = true;
     this.turning = null;
     this.queuedTurn = 0;
@@ -662,7 +709,8 @@ export class HighwayGame {
       yaw: this.carYaw,
       headingIdx: this.headingIdx,
       roadGridIdx: this.roadGridIdx,
-      laneX: this.laneX
+      laneX: this.laneX,
+      wasFreeDriving: wasFree
     };
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, this.carYaw, 0);
@@ -723,6 +771,14 @@ export class HighwayGame {
     }
   }
 
+  _isPointOnAvenue(x, z) {
+    const ix = worldToNearestGridIndex(x);
+    const iz = worldToNearestGridIndex(z);
+    const dx = Math.abs(x - AVENUE_COORDS[ix]);
+    const dz = Math.abs(z - AVENUE_COORDS[iz]);
+    return (dx < 5.75 && Math.abs(z) <= 166) || (dz < 5.75 && Math.abs(x) <= 166);
+  }
+
   enterCar() {
     if (!this.onFoot || this.insidePortal || !this.parkedCarPos) return;
     this.sound.init();
@@ -735,19 +791,129 @@ export class HighwayGame {
     this.roadGridIdx = this.parkedCarPos.roadGridIdx;
     this.laneX = this.parkedCarPos.laneX;
     this.cameraYaw = this.carYaw;
-    this.speed = 26;
     this.copDistance = Math.max(10, Math.min(22, this.copDistance + 4));
 
-    // Re-seed clean pursuit trail behind the car so police cruisers peel right back after you!
-    const h = HEADINGS[this.headingIdx];
-    this.playerTrail = [];
-    for (let d = 24; d >= 0; d -= 2) {
-      this.playerTrail.push({ x: this.worldX - h.fx * d, z: this.worldZ - h.fz * d, yaw: h.yaw });
+    const offRoad = this.parkedCarPos.wasFreeDriving || !this._isPointOnAvenue(this.worldX, this.worldZ);
+    if (offRoad) {
+      this.freeDriving = true;
+      this.freeDriveSpeed = 0;
+      this.speed = 0;
+      this.playerCar.position.set(this.worldX, 0.06, this.worldZ);
+      this.playerCar.rotation.set(0, this.carYaw, 0);
+    } else {
+      this.freeDriving = false;
+      this.freeDriveSpeed = 0;
+      this.remergeCooldown = 0;
+      this.speed = 26;
+      // Re-seed clean pursuit trail behind the car so police cruisers peel right back after you!
+      const h = HEADINGS[this.headingIdx];
+      this.playerTrail = [];
+      for (let d = 24; d >= 0; d -= 2) {
+        this.playerTrail.push({ x: this.worldX - h.fx * d, z: this.worldZ - h.fz * d, yaw: h.yaw });
+      }
+      this.lastTrailX = this.worldX;
+      this.lastTrailZ = this.worldZ;
     }
-    this.lastTrailX = this.worldX;
-    this.lastTrailZ = this.worldZ;
 
     this._resetOnFootState();
+  }
+
+  /**
+   * Steal & ride ANY of the 100 unique cars from a downtown Parking Lot!
+   * Drops you right into the driver's seat IN ITS PARKING STALL — drive/reverse out through the open driveway onto the avenue!
+   */
+  stealLotCar(stall) {
+    if (!stall || !this.onFoot || this.state !== 'playing') return;
+    this.sound.init();
+    this.sound.playDoorToggle(false);
+
+    // Return any previously borrowed stall car cleanly if it wasn't unlocked yet
+    if (this.activeStall && this.activeStall !== stall) {
+      this.activeStall.taken = false;
+    }
+    stall.taken = true;
+    this.activeStall = stall;
+    this.activeCarId = stall.spec.id;
+    this._swapPlayerCarMesh(stall.spec.id);
+
+    // Stay RIGHT inside the exact parking stall in real 2D Free-Drive Mode (NO teleporting onto the road!)
+    const lot = stall.lot;
+    this.headingIdx = lot.headingIdx;
+    this.roadGridIdx = lot.roadIdx;
+    this.laneX = LANES[2];
+    this.worldX = stall.x;
+    this.worldZ = stall.z;
+    this.carYaw = stall.yaw;
+    this.cameraYaw = stall.yaw;
+    this.laneVX = 0;
+    this.playerRoll = 0;
+    this.playerPitch = 0;
+    this.speed = 0;
+    this.freeDriving = true;
+    this.freeDriveSpeed = 0;
+    this.remergeCooldown = 0;
+    this.copDistance = 16;
+    this.turning = null;
+    this.queuedTurn = 0;
+
+    this.playerCar.position.set(this.worldX, 0.06, this.worldZ);
+    this.playerCar.rotation.set(0, this.carYaw, 0);
+
+    // Park both police cruisers waiting on the adjacent avenue outside the lot exit with sirens flashing!
+    const h = HEADINGS[lot.headingIdx];
+    const roadCenter = gridIndexToWorld(lot.roadIdx);
+    const waitAlong = THREE.MathUtils.clamp((h.axis === 'ns' ? lot.cz : lot.cx) - (h.axis === 'ns' ? h.fz : h.fx) * 18, -148, 148);
+    const waitX = h.axis === 'ns' ? roadCenter : waitAlong;
+    const waitZ = h.axis === 'ew' ? roadCenter : waitAlong;
+    this.copLead.position.set(waitX - h.rx * 2.2, 0, waitZ - h.rz * 2.2);
+    this.copWing.position.set(waitX + h.rx * 2.2, 0, waitZ + h.rz * 2.2);
+    this.copLead.rotation.set(0, h.yaw, 0);
+    this.copWing.rotation.set(0, h.yaw, 0);
+
+    this._resetOnFootState();
+    this.hudAccum = 1;
+  }
+
+  /**
+   * Unlocks the car you're currently riding permanently ONLY when you physically drive INSIDE
+   * either of the two glowing emerald drop-off circles at the SE Parking Tower!
+   */
+  _checkParkingTowerDelivery() {
+    if (!this.activeCarId || this.ownedSet.has(this.activeCarId)) return;
+    const dWest = Math.hypot(this.worldX - PARKING_TOWER_DROPOFF.x, this.worldZ - PARKING_TOWER_DROPOFF.z);
+    const dNorth = Math.hypot(this.worldX - PARKING_TOWER_DROPOFF.altX, this.worldZ - PARKING_TOWER_DROPOFF.altZ);
+    const r = PARKING_TOWER_DROPOFF.radius || 5.4;
+    if (dWest > r && dNorth > r) return;
+
+    const spec = getCarSpec(this.activeCarId);
+    this.ownedCars.push(spec.id);
+    this.ownedSet.add(spec.id);
+    this.selectedCarId = spec.id;
+    this.runCoins += 50;
+    this.totalCoins += 50;
+    this.score += 1500;
+    this.copDistance = Math.min(28, this.copDistance + 10);
+    this._saveProgress();
+
+    this.sound.playCoin(8);
+    this.fx.spawnSparks(this.worldX, 1.4, this.worldZ, 38, {
+      speedMin: 4,
+      speedMax: 13,
+      upMin: 3,
+      upMax: 9,
+      biasZ: 0,
+      lifeMin: 0.35,
+      lifeMax: 0.85
+    });
+
+    if (this.callbacks.onCarUnlocked) {
+      this.callbacks.onCarUnlocked({
+        car: spec,
+        ownedCount: this.ownedCars.length,
+        totalCount: CAR_CATALOG.length
+      });
+    }
+    this.hudAccum = 1;
   }
 
   /**
@@ -761,6 +927,11 @@ export class HighwayGame {
 
     if (act.type === 'car') {
       this.enterCar();
+      return;
+    }
+
+    if (act.type === 'lot_car') {
+      this.stealLotCar(act.stall);
       return;
     }
 
@@ -908,6 +1079,11 @@ export class HighwayGame {
         d.hinge.rotation.y = d.closedAngle;
       }
     }
+    if (this.city && this.city.parkingLotStalls) {
+      for (const st of this.city.parkingLotStalls) st.taken = false;
+    }
+    this.activeStall = null;
+    this.activeCarId = this.selectedCarId;
     this._swapPlayerCarMesh(this.selectedCarId);
 
     for (const obs of this.obstacles) {
@@ -919,6 +1095,12 @@ export class HighwayGame {
       this.scene.remove(coin);
     }
     this.coins = [];
+
+    for (const pk of this.pickups) {
+      this.scene.remove(pk);
+    }
+    this.pickups = [];
+    this._clearActiveEffects();
 
     this.fx.clear();
     this.crashOnFire = false;
@@ -953,6 +1135,8 @@ export class HighwayGame {
     this.queuedTurn = 0;
     this.turning = null;
     this.lastTurnInterKey = '';
+    this.freeDriving = false;
+    this.freeDriveSpeed = 0;
 
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, 0, 0);
@@ -980,16 +1164,20 @@ export class HighwayGame {
     this.shakeIntensity = 0;
     this.spawnDistAccum = 0;
     this.coinSpawnAccum = 0;
+    this.pickupSpawnAccum = 0;
     this.trafficCarCounter = 0;
 
-    // Seed initial live moving civilian traffic cars & golden coin trails along downtown avenues!
+    // Seed initial live moving civilian traffic cars, golden coin trails & road Power-Ups / Depower-Ups!
     this._spawnCoinRowAhead(26, 4);
+    this._spawnPickupAhead(44, 'powerup');
     this._spawnObstacleAhead(62, 1);
+    this._spawnPickupAhead(96, 'depower');
     this._spawnObstacleAhead(122, 2);
     this._spawnCoinRowAhead(116, 4);
     this._spawnObstacleAhead(176, 1);
-    // Also populate surrounding avenues so streets are immediately alive with traffic!
+    // Also populate surrounding avenues so streets are immediately alive with traffic & pickups!
     for (let k = 0; k < 4; k++) this._spawnAmbientCityTraffic();
+    for (let k = 0; k < 6; k++) this._spawnAmbientRoadPickup();
 
     if (this.callbacks.onStateChange) {
       this.callbacks.onStateChange('playing');
@@ -1005,6 +1193,176 @@ export class HighwayGame {
       if (Math.abs(alongCoord - AVENUE_COORDS[i]) < 16.5) return true;
     }
     return false;
+  }
+
+  _clearActiveEffects() {
+    for (const k of Object.keys(this.activeEffects)) this.activeEffects[k] = 0;
+    if (this.shieldAura) this.shieldAura.visible = false;
+  }
+
+  _pickRandomPickupType(forcedKind = null) {
+    const powerIds = ['turbo', 'shield', 'magnet'];
+    const depowerIds = ['slow', 'invert', 'heat'];
+    const kind = forcedKind || (Math.random() < 0.58 ? 'powerup' : 'depower');
+    const pool = kind === 'powerup' ? powerIds : depowerIds;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  /**
+   * Spawns a glowing 3D Road Power-Up or Depower-Up ahead in a clear open lane!
+   */
+  _spawnPickupAhead(distAhead = 92, forcedKind = null) {
+    if (this.pickups.length >= 12) return;
+    const h = HEADINGS[this.headingIdx];
+    const center = gridIndexToWorld(this.roadGridIdx);
+    const baseX = h.axis === 'ns' ? center : this.worldX;
+    const baseZ = h.axis === 'ew' ? center : this.worldZ;
+
+    const lanes = [0, 1, 2, 3].sort(() => Math.random() - 0.5);
+    for (const idx of lanes) {
+      const cx = baseX + h.fx * distAhead + h.rx * LANES[idx];
+      const cz = baseZ + h.fz * distAhead + h.rz * LANES[idx];
+      if (!this._isInsideMap(cx, cz)) continue;
+      const crowded = this.pickups.some((p) => (p.position.x - cx) ** 2 + (p.position.z - cz) ** 2 < 24 * 24);
+      if (crowded) continue;
+
+      const mesh = createRoadPickupMesh(this._pickRandomPickupType(forcedKind));
+      mesh.position.set(cx, 0, cz);
+      this.scene.add(mesh);
+      this.pickups.push(mesh);
+      return;
+    }
+  }
+
+  /**
+   * Keeps nearby downtown avenues dotted with live Power-Ups & Depower-Ups for BOTH Cars and People On Foot!
+   */
+  _spawnAmbientRoadPickup() {
+    if (this.pickups.length >= 12) return;
+    const refX = this.onFoot ? this.foot.x : this.worldX;
+    const refZ = this.onFoot ? this.foot.z : this.worldZ;
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const isNS = Math.random() < 0.5;
+      const roadIdx = Math.floor(Math.random() * 4);
+      const roadCoord = AVENUE_COORDS[roadIdx];
+      const along = (Math.random() * 2 - 1) * 146;
+      if (this._isNearAnyIntersection(along)) continue;
+      const laneOff = LANES[Math.floor(Math.random() * 4)];
+      const cx = isNS ? roadCoord + laneOff : along;
+      const cz = isNS ? along : roadCoord + laneOff;
+
+      const dSq = (cx - refX) ** 2 + (cz - refZ) ** 2;
+      if (dSq < 16 * 16 || dSq > 165 * 165) continue;
+      if (this.pickups.some((p) => (p.position.x - cx) ** 2 + (p.position.z - cz) ** 2 < 22 * 22)) continue;
+
+      const mesh = createRoadPickupMesh(this._pickRandomPickupType());
+      mesh.position.set(cx, 0, cz);
+      this.scene.add(mesh);
+      this.pickups.push(mesh);
+      return;
+    }
+  }
+
+  _applyRoadPickup(typeId) {
+    const def = PICKUP_TYPES[typeId];
+    if (!def) return;
+    this.activeEffects[typeId] = Math.max(this.activeEffects[typeId], def.duration);
+
+    if (def.kind === 'powerup') {
+      this.sound.playPowerUp();
+      this.score += 250;
+      if (typeId === 'turbo') {
+        this.nitro = Math.min(100, this.nitro + 55);
+        this.copDistance = Math.min(28, this.copDistance + 6);
+      } else if (typeId === 'magnet' && this.onFoot) {
+        this.runCoins += 25;
+        this.totalCoins += 25;
+        this._saveProgress();
+      }
+    } else {
+      this.sound.playDepowerUp();
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
+      if (typeId === 'heat') {
+        this.nitro = Math.max(0, this.nitro - 40);
+        this.copDistance = Math.max(3.5, this.copDistance - 6);
+        this.wantedLevel = Math.min(5, this.wantedLevel + 1);
+      }
+    }
+
+    const px = this.onFoot ? this.foot.x : this.worldX;
+    const py = this.onFoot ? this.foot.y + 1.0 : 1.1;
+    const pz = this.onFoot ? this.foot.z : this.worldZ;
+    this.fx.spawnSparks(px, py, pz, def.kind === 'powerup' ? 22 : 18, {
+      speedMin: 3,
+      speedMax: 10,
+      upMin: 2,
+      upMax: 7,
+      biasZ: 0,
+      lifeMin: 0.22,
+      lifeMax: 0.55
+    });
+    this.hudAccum = 1;
+  }
+
+  _updatePickupsAndEffects(dt) {
+    // Tick down all active Power-Up & Depower-Up timers
+    for (const k of Object.keys(this.activeEffects)) {
+      if (this.activeEffects[k] > 0) {
+        this.activeEffects[k] = Math.max(0, this.activeEffects[k] - dt);
+      }
+    }
+
+    // Sync translucent emerald Shield Bubble around your Car OR On-Foot Person!
+    if (this.shieldAura) {
+      const shielded = this.activeEffects.shield > 0 && this.state === 'playing';
+      this.shieldAura.visible = shielded;
+      if (shielded) {
+        const pulse = 1 + Math.sin(this.sirenClock * 8) * 0.035;
+        if (this.onFoot) {
+          this.shieldAura.position.set(this.foot.x, this.foot.y + 0.95, this.foot.z);
+          this.shieldAura.scale.set(0.85 * pulse, 1.15 * pulse, 0.85 * pulse);
+        } else {
+          this.shieldAura.position.set(this.worldX, 0.92, this.worldZ);
+          this.shieldAura.rotation.y = this.carYaw;
+          this.shieldAura.scale.set(1.55 * pulse, 1.18 * pulse, 2.75 * pulse);
+        }
+      }
+    }
+
+    // Keep nearby downtown streets dotted with pickups for both cars & on-foot players!
+    if (this.pickups.length < 8 && Math.random() < dt * 1.4) {
+      this._spawnAmbientRoadPickup();
+    }
+
+    const px = this.onFoot ? this.foot.x : this.worldX;
+    const pz = this.onFoot ? this.foot.z : this.worldZ;
+    const grabR = this.onFoot ? 1.65 : 2.35;
+
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      const u = pk.userData;
+      u.spinGroup.rotation.y += dt * (u.kind === 'powerup' ? 2.6 : -3.4);
+      u.spinGroup.position.y = 1.05 + Math.sin(this.sirenClock * 3.8 + u.phase) * 0.18;
+      const ringScale = 0.92 + Math.sin(this.sirenClock * 4.5 + u.phase) * 0.12;
+      u.ground.scale.set(ringScale, ringScale, 1);
+
+      const dx = pk.position.x - px;
+      const dz = pk.position.z - pz;
+      const dSq = dx * dx + dz * dz;
+
+      if (dSq > 215 * 215) {
+        this.scene.remove(pk);
+        this.pickups.splice(i, 1);
+        continue;
+      }
+
+      if (!(this.onFoot && this.insidePortal) && dSq <= grabR * grabR) {
+        this._applyRoadPickup(u.typeId);
+        this.scene.remove(pk);
+        this.pickups.splice(i, 1);
+      }
+    }
   }
 
   /**
@@ -1314,6 +1672,7 @@ export class HighwayGame {
       this._updateSpectate(dt);
       this.city.update(dt);
       this.city.updateInteriors(this.spectate.x, this.spectate.z);
+      this.city.updateParkingLots(this.spectate.x, this.spectate.z, this.ownedSet, null);
       this.skyDome.position.set(this.spectate.x, 0, this.spectate.z);
       this.sunLight.position.set(this.spectate.x - 18, 26, this.spectate.z - 65);
       this.sunLight.target.position.set(this.spectate.x, 0, this.spectate.z);
@@ -1327,6 +1686,7 @@ export class HighwayGame {
       this._updateOnFoot(dt);
       this.city.update(dt);
       this.city.updateInteriors(this.foot.x, this.foot.z);
+      this.city.updateParkingLots(this.foot.x, this.foot.z, this.ownedSet, this.activeCarId);
       this.skyDome.position.set(this.foot.x, 0, this.foot.z);
       this.sunLight.position.set(this.foot.x - 18, 26, this.foot.z - 65);
       this.sunLight.target.position.set(this.foot.x, 0, this.foot.z);
@@ -1340,8 +1700,9 @@ export class HighwayGame {
       this._updateGameOver(dt);
     }
 
-    // Animate the Central Grand Water Fountain, Bank Stock Ticker, sky dome & sun shadows!
+    // Animate the Central Grand Water Fountain, Bank Stock Ticker, Parking Lots, sky dome & sun shadows!
     this.city.update(dt);
+    this.city.updateParkingLots(this.worldX, this.worldZ, this.ownedSet, this.activeCarId);
     this.skyDome.position.set(this.worldX, 0, this.worldZ);
     this.sunLight.position.set(this.worldX - 18, 26, this.worldZ - 65);
     this.sunLight.target.position.set(this.worldX, 0, this.worldZ);
@@ -1510,7 +1871,26 @@ export class HighwayGame {
     addVeh(this.tankUnit, 1.65, 3.25, 2.35, false);
     addVeh(this.fbiUnit, 1.12, 2.55, 1.85, false);
     addVeh(this.swatUnit, 1.30, 3.10, 2.40, false);
-    // Note: Moving civilian traffic cars are handled by lethal traffic-hit checks (or jump-over-roof!) in _updateTrafficCars
+    // Solid 3D colliders for nearby parked surface Parking Lot cars (within 24m)
+    if (this.city && this.city.parkingLotStalls) {
+      const fx = this.foot.x;
+      const fz = this.foot.z;
+      for (const st of this.city.parkingLotStalls) {
+        if (st.taken || st.spec.id === this.activeCarId || !st.mesh || !st.mesh.visible) continue;
+        const dx = st.x - fx;
+        const dz = st.z - fz;
+        if (dx * dx + dz * dz > 24 * 24) continue;
+        boxes.push({
+          minX: st.x - 1.05,
+          maxX: st.x + 1.05,
+          minY: 0.06,
+          maxY: 1.48,
+          minZ: st.z - 2.25,
+          maxZ: st.z + 2.25,
+          jumpable: true
+        });
+      }
+    }
     return boxes;
   }
 
@@ -1788,6 +2168,23 @@ export class HighwayGame {
           this.parkedCarPos.x, 1.0, this.parkedCarPos.z, 5.8
         );
       }
+      // 1b. Steal & Ride ANY of the 100 unique cars parked in the 8 downtown Parking Lots!
+      if (this.city && this.city.parkingLotStalls) {
+        for (const st of this.city.parkingLotStalls) {
+          if (st.taken || st.spec.id === this.activeCarId) continue;
+          const unlocked = this.ownedSet.has(st.spec.id);
+          consider(
+            {
+              type: 'lot_car',
+              stall: st,
+              prompt: unlocked
+                ? `[E] DRIVE ${st.spec.name} (UNLOCKED)`
+                : `[E] STEAL ${st.spec.name} → BRING TO PARKING TOWER!`
+            },
+            st.x, 1.0, st.z, 4.7
+          );
+        }
+      }
       // 2. Enter any building through its street-facing entrance door
       if (this.nav) {
         for (const p of this.nav.portals) {
@@ -1930,7 +2327,8 @@ export class HighwayGame {
       const dx = targetX - fc.x;
       const dz = targetZ - fc.z;
       const dist = Math.hypot(dx, dz) || 1;
-      const moveStep = Math.min(dist, fc.speed * dt);
+      const heatCopMult = this.activeEffects.heat > 0 ? 1.30 : 1.0;
+      const moveStep = Math.min(dist, fc.speed * heatCopMult * dt);
       const nx = fc.x + (dx / dist) * moveStep;
       const nz = fc.z + (dz / dist) * moveStep;
 
@@ -1967,8 +2365,23 @@ export class HighwayGame {
       const d3d = Math.hypot(fc.x - f.x, (fc.y - f.y) * 1.4, fc.z - f.z);
       if (d3d < closestCopDist) closestCopDist = d3d;
 
-      // Caught by pursuing officer on foot!
+      // Caught by pursuing officer on foot! (Shield Power-Up blasts the officer back so you escape!)
       if (Math.hypot(fc.x - f.x, fc.z - f.z) < 1.32 && Math.abs(fc.y - f.y) < 1.45) {
+        if (this.activeEffects.shield > 0) {
+          this.activeEffects.shield = 0;
+          this.sound.playShieldBreak();
+          this.shakeIntensity = 0.45;
+          const pushDx = fc.x - f.x;
+          const pushDz = fc.z - f.z;
+          const pushLen = Math.hypot(pushDx, pushDz) || 1;
+          fc.x += (pushDx / pushLen) * 6.5;
+          fc.z += (pushDz / pushLen) * 6.5;
+          fc.vy = 5.5;
+          fc.onGround = false;
+          this.fx.spawnSparks(f.x, f.y + 1.0, f.z, 26, { speedMin: 4, speedMax: 11, upMin: 2, upMax: 7, biasZ: 0 });
+          this.hudAccum = 1;
+          continue;
+        }
         const where = this.insidePortal ? `inside ${this.insidePortal.name}` : 'on foot';
         this._triggerOnFootBust(`The cops chased you down and arrested you ${where}!`);
         return closestCopDist;
@@ -2033,7 +2446,7 @@ export class HighwayGame {
       document.exitPointerLock();
     }
     if (this.callbacks.onModeChange) {
-      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, prompt: '' });
+      this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, freeDriving: this.freeDriving, prompt: '' });
     }
   }
 
@@ -2060,18 +2473,22 @@ export class HighwayGame {
     const rightZ = -sinY;
 
     const moveFwd = (k.forward ? 1 : 0) - (k.back ? 1 : 0);
-    const moveRight = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    const invertSign = this.activeEffects.invert > 0 ? -1 : 1;
+    const moveRight = ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * invertSign;
     let vx = fwdX * moveFwd + rightX * moveRight;
     let vz = fwdZ * moveFwd + rightZ * moveRight;
     const len = Math.hypot(vx, vz);
 
-    const boostMult = this.caffeineBoostTimer > 0 ? 1.35 : 1.0;
+    const boostMult =
+      (this.caffeineBoostTimer > 0 ? 1.35 : 1.0) *
+      (this.activeEffects.turbo > 0 ? 1.45 : 1.0) *
+      (this.activeEffects.slow > 0 ? 0.58 : 1.0);
     const moveSpeed = (k.sprint ? 11.4 : 6.6) * boostMult;
     let moving = false;
 
     // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
     if (k.jump && f.onGround) {
-      f.vy = 7.9;
+      f.vy = this.activeEffects.turbo > 0 ? 9.4 : this.activeEffects.slow > 0 ? 6.2 : 7.9;
       f.onGround = false;
     }
     f.vy -= 19.5 * dt;
@@ -2153,6 +2570,10 @@ export class HighwayGame {
       this.camera.position.set(camX, camY, camZ);
       this.camera.lookAt(f.x + lookX * 12, f.y + 1.35 + lookY * 6, f.z + lookZ * 12);
     }
+
+    // Update Road Power-Ups, Depower-Ups & Coins (all grabbable on foot too!)
+    this._updatePickupsAndEffects(dt);
+    this._updateCoins(dt, null);
 
     // Keep live moving civilian traffic cruising through the city streets — watch out when crossing roads on foot!
     if (this.obstacles.length < 8 && Math.random() < dt * 2.0) {
@@ -2311,6 +2732,12 @@ export class HighwayGame {
   }
 
   _updatePlaying(dt) {
+    // Handle real 2D Parking-Lot Free-Drive Mode (steer, accelerate & reverse out of the lot onto the avenue!)
+    if (this.freeDriving) {
+      this._updateFreeDriving(dt);
+      return;
+    }
+
     // Handle active smooth Bezier 90-degree turn strictly inside the paved intersection!
     if (this.turning) {
       this._updateIntersectionTurn(dt);
@@ -2318,7 +2745,7 @@ export class HighwayGame {
     }
 
     const h = HEADINGS[this.headingIdx];
-    const perf = getCarSpec(this.selectedCarId).perf;
+    const perf = getCarSpec(this.activeCarId || this.selectedCarId).perf;
     const progression = Math.min(1, this.distance / 3200);
     this.baseSpeed = (35 + progression * 29) * perf.speedMult;
 
@@ -2334,21 +2761,24 @@ export class HighwayGame {
       if (this.keys.up) targetSpeed += 6.5 * perf.speedMult;
       if (this.keys.down) targetSpeed = Math.max(16, targetSpeed - 18);
     }
+    if (this.activeEffects.turbo > 0) targetSpeed *= 1.32;
+    if (this.activeEffects.slow > 0) targetSpeed *= 0.62;
 
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 5.5);
 
     // Brake lights & nitro flames
     this.playerCar.userData.tailMat.emissiveIntensity = this.keys.down ? 8.5 : 3.4;
     for (const flame of this.playerCar.userData.nitroFlames) {
-      flame.visible = this.nitroActive;
-      if (this.nitroActive) {
+      flame.visible = this.nitroActive || this.activeEffects.turbo > 0;
+      if (flame.visible) {
         flame.scale.set(1, 1, 0.8 + Math.random() * 0.55);
       }
     }
 
-    // Steering laterally within the 4-lane avenue
-    const steerInput = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
-    const maxLatSpeed = (15.0 + progression * 3.5) * perf.steerMult;
+    // Steering laterally within the 4-lane avenue (affected by Inverted Steer & Oil Slow-Mo!)
+    const invertSign = this.activeEffects.invert > 0 ? -1 : 1;
+    const steerInput = ((this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0)) * invertSign;
+    const maxLatSpeed = (15.0 + progression * 3.5) * perf.steerMult * (this.activeEffects.slow > 0 ? 0.68 : 1.0);
     const targetVX = steerInput * maxLatSpeed;
     const accel = steerInput !== 0 ? 15.5 : 12.0;
     this.laneVX += (targetVX - this.laneVX) * Math.min(1, dt * accel);
@@ -2383,6 +2813,42 @@ export class HighwayGame {
       this.queuedTurn = 0;
     }
 
+    // Allow smoothly steering right off ANY avenue through an open Parking Tower or Parking Lot driveway!
+    const roadCenter = gridIndexToWorld(this.roadGridIdx);
+    const lateralWorld = (h.axis === 'ns' ? h.rx : h.rz) * this.laneX;
+    const steerWorld = (h.axis === 'ns' ? h.rx : h.rz) * steerInput;
+    const alongRoad = h.axis === 'ns' ? this.worldZ : this.worldX;
+
+    for (const op of DRIVEWAY_OPENINGS) {
+      if (op.axis !== h.axis || Math.abs(roadCenter - op.coord) > 1.0) continue;
+      if (Math.abs(alongRoad - op.center) > op.halfW - 0.4) continue;
+      const edgeThreshold = op.isTower ? ROAD_HALF_WIDTH - 2.6 : ROAD_HALF_WIDTH - 0.6;
+      if (lateralWorld * op.side >= edgeThreshold && steerWorld * op.side > 0) {
+        this.freeDriving = true;
+        this.freeDriveSpeed = Math.min(op.isTower ? 18 : 20, Math.max(12, this.speed * 0.48));
+        this.remergeCooldown = 0.75;
+        this.turning = null;
+        this.queuedTurn = 0;
+        this.laneVX = 0;
+        const targetDirX = op.axis === 'ns' ? op.side : (op.center - this.worldX) * 0.14;
+        const targetDirZ = op.axis === 'ew' ? op.side : (op.center - this.worldZ) * 0.14;
+        const intoYaw = Math.atan2(-targetDirX, -targetDirZ);
+        this.carYaw = this.carYaw + shortestAngleDelta(this.carYaw, intoYaw) * 0.65;
+        if (op.axis === 'ns') {
+          this.worldX = op.coord + op.side * 6.35;
+        } else {
+          this.worldZ = op.coord + op.side * 6.35;
+        }
+        this.playerCar.position.set(this.worldX, 0.06, this.worldZ);
+        this.playerCar.rotation.set(0, this.carYaw, 0);
+        if (this.callbacks.onModeChange) {
+          this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, freeDriving: true, prompt: '' });
+        }
+        this.hudAccum = 1;
+        return;
+      }
+    }
+
     // Clamp strictly inside the paved 4-lane avenue
     let scrapingRail = false;
     const inIntersectionBox = Math.abs(distToInter) < 9.0;
@@ -2397,7 +2863,6 @@ export class HighwayGame {
     }
 
     // Update exact perpendicular coordinate from laneX
-    const roadCenter = gridIndexToWorld(this.roadGridIdx);
     if (h.axis === 'ns') {
       this.worldX = roadCenter + h.rx * this.laneX;
     } else {
@@ -2526,7 +2991,15 @@ export class HighwayGame {
       this._spawnCoinRowAhead(126, 3 + Math.floor(Math.random() * 3));
     }
 
+    this.pickupSpawnAccum += distDelta;
+    if (this.pickupSpawnAccum >= 84) {
+      this.pickupSpawnAccum = 0;
+      this._spawnPickupAhead(122);
+    }
+
+    this._updatePickupsAndEffects(dt);
     this._updateCoins(dt, h);
+    this._checkParkingTowerDelivery();
 
     if (this._updateTrafficCars(dt, h)) {
       return;
@@ -2542,6 +3015,254 @@ export class HighwayGame {
       busted: false
     });
 
+    this._emitHudUpdate(mph, copCloseness, dt);
+  }
+
+  /**
+   * 2-Circle Front+Rear Car Collision Solver for real Parking-Lot Free-Drive Mode:
+   * Solidly blocks buildings, concrete sidewalk barriers, streetlights, fountain & other parked cars
+   * so you MUST steer cleanly out of your stall and through the 13m open paved driveway onto the avenue!
+   */
+  _resolveFreeDriveCollisions(nx, nz, yaw) {
+    let x = nx;
+    let z = nz;
+    let bumped = false;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const r = 0.96;
+    const halfSpan = 1.12;
+
+    const pushFromBox = (minX, maxX, minZ, maxZ) => {
+      for (const s of [-halfSpan, halfSpan]) {
+        const cx = x + fx * s;
+        const cz = z + fz * s;
+        const clX = THREE.MathUtils.clamp(cx, minX, maxX);
+        const clZ = THREE.MathUtils.clamp(cz, minZ, maxZ);
+        const dx = cx - clX;
+        const dz = cz - clZ;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < r * r) {
+          bumped = true;
+          if (dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const push = r - d + 0.01;
+            x += (dx / d) * push;
+            z += (dz / d) * push;
+          } else {
+            const dl = cx - minX;
+            const dr = maxX - cx;
+            const dt = cz - minZ;
+            const db = maxZ - cz;
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) x -= dl + r;
+            else if (m === dr) x += dr + r;
+            else if (m === dt) z -= dt + r;
+            else z += db + r;
+          }
+        }
+      }
+    };
+
+    for (let iter = 0; iter < 2; iter++) {
+      // Keep inside city bounds
+      if (x < -168) { x = -168; bumped = true; }
+      if (x > 168) { x = 168; bumped = true; }
+      if (z < -168) { z = -168; bumped = true; }
+      if (z > 168) { z = 168; bumped = true; }
+
+      // Central Grand Water Fountain marble basin
+      const fDist = Math.hypot(x, z);
+      if (fDist < 19.6 && fDist > 0.001) {
+        x = (x / fDist) * 19.6;
+        z = (z / fDist) * 19.6;
+        bumped = true;
+      }
+
+      // Downtown buildings
+      for (const b of this.city.buildingColliders) {
+        if (x < b.minX - 3.2 || x > b.maxX + 3.2 || z < b.minZ - 3.2 || z > b.maxZ + 3.2) continue;
+        pushFromBox(b.minX, b.maxX, b.minZ, b.maxZ);
+      }
+
+      // Concrete sidewalk jersey barriers, poles, planters & Parking Tower columns
+      for (const b of this.city.worldColliders) {
+        if (b.minY > 1.8) continue;
+        if (x < b.minX - 3.2 || x > b.maxX + 3.2 || z < b.minZ - 3.2 || z > b.maxZ + 3.2) continue;
+        pushFromBox(b.minX, b.maxX, b.minZ, b.maxZ);
+      }
+
+      // Other parked cars in the nearby parking lot (skip your own stall & active car!)
+      if (this.city && this.city.parkingLotStalls) {
+        for (const st of this.city.parkingLotStalls) {
+          if (st === this.activeStall || st.taken || st.spec.id === this.activeCarId) continue;
+          if (!st.mesh || !st.mesh.visible) continue;
+          if (Math.abs(st.x - x) > 5.0 || Math.abs(st.z - z) > 5.0) continue;
+          pushFromBox(st.x - 0.96, st.x + 0.96, st.z - 2.12, st.z + 2.12);
+        }
+      }
+    }
+
+    return { x, z, bumped };
+  }
+
+  /**
+   * Real 2D Free-Drive Simulation inside Parking Lots & Driveways:
+   * W/↑ Gas, S/↓ Brake & Reverse, A/D or ←/→ Real Wheel Steering, SPACE Nitro — merges seamlessly onto ANY avenue!
+   */
+  _updateFreeDriving(dt) {
+    const perf = getCarSpec(this.activeCarId || this.selectedCarId).perf;
+    const wantsNitro = this.keys.nitro && this.nitro > 4 && this.freeDriveSpeed >= -0.2;
+    this.nitroActive = wantsNitro;
+
+    if (wantsNitro) {
+      this.nitro = Math.max(0, this.nitro - (30 / perf.nitroMult) * dt);
+    } else {
+      this.nitro = Math.min(100, this.nitro + (8.5 * perf.nitroMult) * dt);
+    }
+
+    const maxFwd = (wantsNitro ? 30 : 21) * perf.speedMult * (this.activeEffects.turbo > 0 ? 1.30 : 1.0) * (this.activeEffects.slow > 0 ? 0.65 : 1.0);
+    const maxRev = -11.5;
+
+    if (this.keys.up || wantsNitro) {
+      const accel = wantsNitro ? 34 : 21;
+      this.freeDriveSpeed = Math.min(maxFwd, this.freeDriveSpeed + accel * dt);
+    } else if (this.keys.down) {
+      if (this.freeDriveSpeed > 0.6) {
+        this.freeDriveSpeed = Math.max(0, this.freeDriveSpeed - 38 * dt);
+      } else {
+        this.freeDriveSpeed = Math.max(maxRev, this.freeDriveSpeed - 16 * dt);
+      }
+    } else {
+      // Smooth rolling drag back to a stop when off the pedals
+      const drag = 14.0 * dt;
+      if (Math.abs(this.freeDriveSpeed) <= drag) this.freeDriveSpeed = 0;
+      else this.freeDriveSpeed -= Math.sign(this.freeDriveSpeed) * drag;
+    }
+
+    // Real front-wheel steering (reverses direction when backing up, just like a real car!)
+    const invertSign = this.activeEffects.invert > 0 ? -1 : 1;
+    const steerInput = ((this.keys.left ? 1 : 0) - (this.keys.right ? 1 : 0)) * invertSign;
+    if (Math.abs(this.freeDriveSpeed) > 0.22 && steerInput !== 0) {
+      const speedFactor = Math.min(1, Math.abs(this.freeDriveSpeed) / 3.8);
+      const dirSign = this.freeDriveSpeed >= 0 ? 1 : -1;
+      this.carYaw += steerInput * 2.55 * speedFactor * dirSign * dt;
+    }
+
+    // Brake lights & nitro exhaust flames
+    this.playerCar.userData.tailMat.emissiveIntensity = this.keys.down ? 8.5 : 3.4;
+    for (const flame of this.playerCar.userData.nitroFlames) {
+      flame.visible = this.nitroActive;
+      if (this.nitroActive) flame.scale.set(1, 1, 0.8 + Math.random() * 0.55);
+    }
+
+    const fx = -Math.sin(this.carYaw);
+    const fz = -Math.cos(this.carYaw);
+    const stepX = this.worldX + fx * this.freeDriveSpeed * dt;
+    const stepZ = this.worldZ + fz * this.freeDriveSpeed * dt;
+
+    const col = this._resolveFreeDriveCollisions(stepX, stepZ, this.carYaw);
+    this.worldX = col.x;
+    this.worldZ = col.z;
+    if (col.bumped) {
+      this.freeDriveSpeed *= 0.42;
+      this.shakeIntensity = Math.max(this.shakeIntensity, 0.14);
+    }
+
+    const targetRoll = steerInput * Math.min(1, Math.abs(this.freeDriveSpeed) / 14) * 0.055;
+    const targetPitch = this.keys.up ? 0.022 : this.keys.down ? -0.026 : 0;
+    this.playerRoll += (targetRoll - this.playerRoll) * Math.min(1, dt * 10);
+    this.playerPitch += (targetPitch - this.playerPitch) * Math.min(1, dt * 8);
+
+    this.playerCar.position.set(this.worldX, 0.06, this.worldZ);
+    this.playerCar.rotation.set(this.playerPitch, this.carYaw, this.playerRoll);
+    this._spinWheels(this.playerCar, this.freeDriveSpeed, dt);
+    this.speed = Math.abs(this.freeDriveSpeed);
+
+    // Keep live street traffic rolling past the parking lot driveway & check Parking Tower unlock!
+    if (this.obstacles.length < 8 && Math.random() < dt * 1.8) {
+      this._spawnAmbientCityTraffic();
+    }
+    this._updatePickupsAndEffects(dt);
+    this._updateCoins(dt, null);
+    this._updateTrafficCars(dt, null);
+    this._checkParkingTowerDelivery();
+
+    // Seamlessly merge into high-speed Highway Chase Mode once you drive completely out onto ANY paved avenue!
+    if (this.remergeCooldown > 0) {
+      this.remergeCooldown = Math.max(0, this.remergeCooldown - dt);
+    }
+    const ix = worldToNearestGridIndex(this.worldX);
+    const iz = worldToNearestGridIndex(this.worldZ);
+    const dx = Math.abs(this.worldX - AVENUE_COORDS[ix]);
+    const dz = Math.abs(this.worldZ - AVENUE_COORDS[iz]);
+    const enteredNS = dx < 5.25 && Math.abs(this.worldZ) <= 165;
+    const enteredEW = dz < 5.25 && Math.abs(this.worldX) <= 165;
+
+    if (this.remergeCooldown <= 0 && (enteredNS || enteredEW)) {
+      const useNS = enteredNS && (!enteredEW || dx <= dz);
+      const axisCandidates = useNS ? [0, 2] : [1, 3];
+      const travelSign = this.freeDriveSpeed < -0.5 ? -1 : 1;
+      const tvx = fx * travelSign;
+      const tvz = fz * travelSign;
+
+      // Pick the street direction closest to how you exited (never heading straight off the outer Ring Boulevard!)
+      let chosenH = axisCandidates[0];
+      let bestScore = -999;
+      for (const hIdx of axisCandidates) {
+        const ch = HEADINGS[hIdx];
+        let sc = tvx * ch.fx + tvz * ch.fz;
+        // Avoid heading immediately into the dead-end cap at +/-162
+        const alongCoord = useNS ? this.worldZ : this.worldX;
+        const dirSign = useNS ? ch.fz : ch.fx;
+        if (alongCoord * dirSign > 142) sc -= 4.0;
+        if (sc > bestScore) {
+          bestScore = sc;
+          chosenH = hIdx;
+        }
+      }
+
+      this.headingIdx = chosenH;
+      this.roadGridIdx = useNS ? ix : iz;
+      const h = HEADINGS[this.headingIdx];
+      const roadCenter = gridIndexToWorld(this.roadGridIdx);
+      const rawLane = useNS
+        ? (this.worldX - roadCenter) * h.rx
+        : (this.worldZ - roadCenter) * h.rz;
+      this.laneX = THREE.MathUtils.clamp(rawLane, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH);
+      this.laneVX = 0;
+      this.speed = Math.max(24, Math.abs(this.freeDriveSpeed));
+      this.freeDriving = false;
+      this.freeDriveSpeed = 0;
+      this.remergeCooldown = 0;
+      this.turning = null;
+      this.queuedTurn = 0;
+      this.copDistance = Math.max(12, this.copDistance);
+
+      // Seed clean pursuit trail right behind your exit point so the waiting police roar into chase!
+      this.playerTrail = [];
+      for (let d = 24; d >= 0; d -= 2) {
+        this.playerTrail.push({ x: this.worldX - h.fx * d, z: this.worldZ - h.fz * d, yaw: h.yaw });
+      }
+      this.lastTrailX = this.worldX;
+      this.lastTrailZ = this.worldZ;
+
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, freeDriving: false, prompt: '' });
+      }
+      this.hudAccum = 1;
+      return;
+    }
+
+    const mph = Math.round(Math.abs(this.freeDriveSpeed) * 2.24);
+    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+    this.sound.update(dt, {
+      active: true,
+      speedRatio: THREE.MathUtils.clamp(Math.abs(this.freeDriveSpeed) / 45, 0.05, 0.85),
+      copCloseness,
+      steerIntensity: Math.abs(steerInput) * (Math.abs(this.freeDriveSpeed) > 1 ? 0.5 : 0),
+      nitroActive: this.nitroActive,
+      busted: false
+    });
     this._emitHudUpdate(mph, copCloseness, dt);
   }
 
@@ -2670,14 +3391,18 @@ export class HighwayGame {
       if (this.coinStreakTimer <= 0) this.coinStreak = 0;
     }
 
+    const px = this.onFoot ? this.foot.x : this.worldX;
+    const pz = this.onFoot ? this.foot.z : this.worldZ;
+    const magnetOn = this.activeEffects.magnet > 0 && !(this.onFoot && this.insidePortal);
+
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const coin = this.coins[i];
       coin.rotation.y += dt * 3.4;
       coin.position.y = 0.85 + Math.sin(this.sirenClock * 4.2 + coin.userData.phase) * 0.14;
 
-      const relX = coin.position.x - this.worldX;
-      const relZ = coin.position.z - this.worldZ;
-      const distSq = relX * relX + relZ * relZ;
+      let relX = coin.position.x - px;
+      let relZ = coin.position.z - pz;
+      let distSq = relX * relX + relZ * relZ;
 
       if (distSq > 210 * 210) {
         this.scene.remove(coin);
@@ -2685,14 +3410,32 @@ export class HighwayGame {
         continue;
       }
 
-      const along = relX * h.fx + relZ * h.fz;
-      const across = Math.abs(relX * h.rx + relZ * h.rz);
+      // Coin Magnet Power-Up pulls nearby gold coins straight into your Car OR Person!
+      if (magnetOn && distSq < 18 * 18 && distSq > 0.25) {
+        const pull = Math.min(1, dt * 11.5);
+        coin.position.x -= relX * pull;
+        coin.position.z -= relZ * pull;
+        relX = coin.position.x - px;
+        relZ = coin.position.z - pz;
+        distSq = relX * relX + relZ * relZ;
+      }
+
+      let grabbed = false;
+      if (h && !this.onFoot) {
+        const along = relX * h.fx + relZ * h.fz;
+        const across = Math.abs(relX * h.rx + relZ * h.rz);
+        grabbed = across < 1.65 && Math.abs(along) < 2.35;
+      } else if (!(this.onFoot && this.insidePortal)) {
+        const r = this.onFoot ? 1.55 : 2.1;
+        grabbed = distSq < r * r;
+      }
 
       // Generous satisfying coin pickup radius!
-      if (across < 1.65 && Math.abs(along) < 2.35) {
-        this.runCoins += 1;
-        this.totalCoins += 1;
-        this.score += 50;
+      if (grabbed) {
+        const coinValue = this.activeEffects.magnet > 0 ? 2 : 1;
+        this.runCoins += coinValue;
+        this.totalCoins += coinValue;
+        this.score += 50 * coinValue;
         this.nitro = Math.min(100, this.nitro + 5);
         this.coinStreak += 1;
         this.coinStreakTimer = 1.6;
@@ -2717,7 +3460,7 @@ export class HighwayGame {
         continue;
       }
 
-      if (along < -28 && coin.userData.headingIdx === this.headingIdx) {
+      if (h && !this.onFoot && (relX * h.fx + relZ * h.fz) < -28 && coin.userData.headingIdx === this.headingIdx) {
         this.scene.remove(coin);
         this.coins.splice(i, 1);
       }
@@ -3008,24 +3751,56 @@ export class HighwayGame {
         continue;
       }
 
-      // 1. CAR MODE COLLISION: slamming into moving traffic crashes & busts you!
+      // 1. CAR MODE COLLISION: slamming into moving traffic crashes & busts you (UNLESS Shield absorbs the hit!)
       if (!this.onFoot && playerH) {
         const alongP = relX * playerH.fx + relZ * playerH.fz;
         const acrossP = Math.abs(relX * playerH.rx + relZ * playerH.rz);
         if (acrossP < 1.88 && Math.abs(alongP) < 4.15) {
+          if (this.activeEffects.shield > 0) {
+            this.activeEffects.shield = 0;
+            this.sound.playShieldBreak();
+            this.shakeIntensity = 0.55;
+            this.copDistance = Math.min(28, this.copDistance + 5);
+            this.fx.spawnSparks(car.position.x, 1.0, car.position.z, 34, {
+              speedMin: 5,
+              speedMax: 14,
+              upMin: 3,
+              upMax: 9,
+              biasZ: 0
+            });
+            this.scene.remove(car);
+            this.obstacles.splice(i, 1);
+            this.hudAccum = 1;
+            continue;
+          }
           this._triggerBust(`You crashed into a ${u.label} in traffic and the cops caught you!`, car);
           return true;
         }
       }
 
-      // 2. RUNNING / ON-FOOT MODE COLLISION: speeding traffic cars RUN YOU OVER & KILL YOU!
-      //    (Stay behind the stone sidewalk walls — or time an epic jump over the car roof!)
+      // 2. RUNNING / ON-FOOT MODE COLLISION: speeding traffic cars RUN YOU OVER & KILL YOU (UNLESS Shield absorbs it!)
       if (this.onFoot && !this.insidePortal && curSpd > 3.5) {
         const dx = this.foot.x - car.position.x;
         const dz = this.foot.z - car.position.z;
         const localAlong = dx * ch.fx + dz * ch.fz;
         const localAcross = Math.abs(dx * ch.rx + dz * ch.rz);
         if (localAcross < 1.24 && Math.abs(localAlong) < 2.48 && this.foot.y < 1.30) {
+          if (this.activeEffects.shield > 0) {
+            this.activeEffects.shield = 0;
+            this.sound.playShieldBreak();
+            this.shakeIntensity = 0.45;
+            this.foot.vy = 8.2;
+            this.foot.onGround = false;
+            this.fx.spawnSparks(this.foot.x, this.foot.y + 0.9, this.foot.z, 28, {
+              speedMin: 4,
+              speedMax: 12,
+              upMin: 3,
+              upMax: 8,
+              biasZ: 0
+            });
+            this.hudAccum = 1;
+            continue;
+          }
           this.fx.spawnSparks(this.foot.x, this.foot.y + 0.8, this.foot.z, 36, {
             speedMin: 4,
             speedMax: 12,
@@ -3312,27 +4087,29 @@ export class HighwayGame {
       return;
     }
 
-    // Smoothly orbit cameraYaw right behind the car's REAL heading (full smooth 90-degree turn!)
-    const targetYaw = this.turning ? this.carYaw : HEADINGS[this.headingIdx].yaw;
-    const yawRate = this.turning ? 8.5 : 7.0;
+    // Smoothly orbit cameraYaw right behind the car's REAL heading (tight maneuver cam in Parking Lots, wide pursuit cam on avenues!)
+    const targetYaw = (this.turning || this.freeDriving) ? this.carYaw : HEADINGS[this.headingIdx].yaw;
+    const yawRate = this.freeDriving ? 6.4 : this.turning ? 8.5 : 7.0;
     this.cameraYaw += shortestAngleDelta(this.cameraYaw, targetYaw) * Math.min(1, dt * yawRate);
 
     const fx = -Math.sin(this.cameraYaw);
     const fz = -Math.cos(this.cameraYaw);
-    // Wide cinematic pursuit framing so BOTH rows behind you (Police + Tank + FBI + SWAT) AND the Helicopter ahead stay 100% visible!
-    const baseDist = this.nitroActive ? 18.6 : 17.8;
+    // Closer, crisper framing while maneuvering out of a Parking Lot; wide cinematic framing on streets!
+    const baseDist = this.freeDriving ? 10.4 : (this.nitroActive ? 18.6 : 17.8);
+    const camHeight = this.freeDriving ? 4.2 : 5.45;
+    const lookAhead = this.freeDriving ? 5.2 : 9.5;
 
     const desiredX = this.worldX - fx * baseDist + sx;
     const desiredZ = this.worldZ - fz * baseDist;
 
     this.camera.position.x += (desiredX - this.camera.position.x) * Math.min(1, dt * 11);
-    this.camera.position.y += (5.45 - this.camera.position.y) * Math.min(1, dt * 6) + sy;
+    this.camera.position.y += (camHeight - this.camera.position.y) * Math.min(1, dt * 6) + sy;
     this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 11);
 
     this.camera.lookAt(
-      this.worldX + fx * 9.5,
+      this.worldX + fx * lookAhead,
       1.35,
-      this.worldZ + fz * 9.5
+      this.worldZ + fz * lookAhead
     );
   }
 
@@ -3342,6 +4119,14 @@ export class HighwayGame {
     this.hudAccum += dt;
     if (this.hudAccum < 0.065) return;
     this.hudAccum = 0;
+
+    const effects = [];
+    for (const [id, timeLeft] of Object.entries(this.activeEffects)) {
+      if (timeLeft > 0.05) {
+        const def = PICKUP_TYPES[id];
+        effects.push({ id, kind: def.kind, label: def.label, hex: def.hex, timeLeft: Number(timeLeft.toFixed(1)) });
+      }
+    }
 
     this.callbacks.onHudUpdate({
       score: Math.floor(this.score),
@@ -3356,6 +4141,10 @@ export class HighwayGame {
       wantedLevel: this.wantedLevel,
       onFoot: this.onFoot,
       insideBuilding: this.insidePortal ? this.insidePortal.name : null,
+      deliveringCar: (!this.onFoot && this.activeCarId && !this.ownedSet.has(this.activeCarId))
+        ? getCarSpec(this.activeCarId).name
+        : null,
+      effects,
       mapState: {
         x: this.onFoot ? this.foot.x : this.worldX,
         z: this.onFoot ? this.foot.z : this.worldZ,
@@ -3367,7 +4156,15 @@ export class HighwayGame {
         tank: this.tankUnit && this.tankUnit.visible ? { x: this.tankUnit.position.x, z: this.tankUnit.position.z } : null,
         heli: this.heliUnit && this.heliUnit.visible ? { x: this.heliUnit.position.x, z: this.heliUnit.position.z } : null,
         fbi: this.fbiUnit && this.fbiUnit.visible ? { x: this.fbiUnit.position.x, z: this.fbiUnit.position.z } : null,
-        swat: this.swatUnit && this.swatUnit.visible ? { x: this.swatUnit.position.x, z: this.swatUnit.position.z } : null
+        swat: this.swatUnit && this.swatUnit.visible ? { x: this.swatUnit.position.x, z: this.swatUnit.position.z } : null,
+        delivering: !!(this.activeCarId && !this.ownedSet.has(this.activeCarId)),
+        dropoff: PARKING_TOWER_DROPOFF,
+        parkingLots: PARKING_LOT_DEFS,
+        pickups: this.pickups.map((p) => ({
+          x: p.position.x,
+          z: p.position.z,
+          kind: p.userData.kind
+        }))
       }
     });
   }

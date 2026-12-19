@@ -3358,3 +3358,146 @@ export function createPlayerCharacterUnit() {
 
   return root;
 }
+
+/**
+ * Road Power-Ups (Good!) & Depower-Ups (Hazards!) usable by BOTH Cars and People On Foot!
+ */
+export const PICKUP_TYPES = {
+  turbo:  { id: 'turbo',  kind: 'powerup', label: '⚡ TURBO BOOST',    color: 0x00f0ff, hex: '#00f0ff', duration: 7.5 },
+  shield: { id: 'shield', kind: 'powerup', label: '🛡️ SHIELD',         color: 0x24ff88, hex: '#24ff88', duration: 10.0 },
+  magnet: { id: 'magnet', kind: 'powerup', label: '🧲 COIN MAGNET 2×', color: 0xffd24d, hex: '#ffd24d', duration: 10.0 },
+  slow:   { id: 'slow',   kind: 'depower', label: '🐌 OIL SLOW-MO',    color: 0xa855f7, hex: '#a855f7', duration: 5.5 },
+  invert: { id: 'invert', kind: 'depower', label: '🔀 INVERTED STEER', color: 0xff2a6d, hex: '#ff2a6d', duration: 4.5 },
+  heat:   { id: 'heat',   kind: 'depower', label: '🚨 COP HEAT SPIKE', color: 0xff2044, hex: '#ff2044', duration: 6.0 }
+};
+
+let pickupAssetCache = null;
+
+function getPickupAssets() {
+  if (pickupAssetCache) return pickupAssetCache;
+  pickupAssetCache = {
+    groundRing: new THREE.RingGeometry(0.95, 1.28, 24),
+    haloRing: new THREE.TorusGeometry(0.76, 0.075, 10, 24),
+    turboCore: new THREE.OctahedronGeometry(0.52, 0),
+    shieldCore: new THREE.IcosahedronGeometry(0.50, 1),
+    magnetCore: new THREE.TorusGeometry(0.36, 0.13, 10, 18, Math.PI * 1.25),
+    hazardCore: new THREE.OctahedronGeometry(0.50, 0),
+    hazardBar: new THREE.BoxGeometry(1.18, 0.16, 0.16),
+    mats: {}
+  };
+  pickupAssetCache.groundRing.rotateX(-Math.PI / 2);
+
+  for (const def of Object.values(PICKUP_TYPES)) {
+    const isGood = def.kind === 'powerup';
+    pickupAssetCache.mats[def.id] = {
+      core: new THREE.MeshStandardMaterial({
+        color: def.color,
+        emissive: def.color,
+        emissiveIntensity: isGood ? 1.85 : 2.1,
+        roughness: 0.18,
+        metalness: 0.72
+      }),
+      ring: new THREE.MeshBasicMaterial({
+        color: def.color,
+        transparent: true,
+        opacity: isGood ? 0.84 : 0.90,
+        side: THREE.DoubleSide
+      }),
+      dark: new THREE.MeshStandardMaterial({
+        color: 0x161224,
+        roughness: 0.4,
+        metalness: 0.65
+      })
+    };
+  }
+  return pickupAssetCache;
+}
+
+/**
+ * Creates a crisp, unmistakably readable floating 3D Road Power-Up (halo + glowing crystal/shield/magnet)
+ * or Depower-Up (hazard X-frame + spiked core) using cached shared geometries & materials for locked 60 FPS!
+ */
+export function createRoadPickupMesh(typeId) {
+  const def = PICKUP_TYPES[typeId] || PICKUP_TYPES.turbo;
+  const a = getPickupAssets();
+  const m = a.mats[def.id];
+  const root = new THREE.Group();
+
+  // Glowing ground ring flat on the road asphalt
+  const ground = new THREE.Mesh(a.groundRing, m.ring);
+  ground.position.y = 0.055;
+  root.add(ground);
+
+  // Floating & spinning icon pivot at waist/hood height (reachable by both cars AND people on foot!)
+  const spinGroup = new THREE.Group();
+  spinGroup.position.y = 1.05;
+  root.add(spinGroup);
+
+  if (def.kind === 'powerup') {
+    const halo = new THREE.Mesh(a.haloRing, m.ring);
+    spinGroup.add(halo);
+
+    if (def.id === 'turbo') {
+      const bolt = new THREE.Mesh(a.turboCore, m.core);
+      bolt.scale.set(0.75, 1.25, 0.75);
+      spinGroup.add(bolt);
+    } else if (def.id === 'shield') {
+      const orb = new THREE.Mesh(a.shieldCore, m.core);
+      spinGroup.add(orb);
+    } else {
+      // Horseshoe Coin Magnet
+      const mag = new THREE.Mesh(a.magnetCore, m.core);
+      mag.rotation.z = Math.PI * 0.875;
+      spinGroup.add(mag);
+    }
+  } else {
+    // Depower-Up Hazard: distinct dark spiked diamond + glowing hazard X bars so you NEVER confuse it with a power-up!
+    const core = new THREE.Mesh(a.hazardCore, m.dark);
+    core.scale.set(0.92, 0.92, 0.92);
+    spinGroup.add(core);
+
+    const bar1 = new THREE.Mesh(a.hazardBar, m.core);
+    bar1.rotation.z = Math.PI * 0.25;
+    spinGroup.add(bar1);
+
+    const bar2 = new THREE.Mesh(a.hazardBar, m.core);
+    bar2.rotation.z = -Math.PI * 0.25;
+    spinGroup.add(bar2);
+
+    const halo = new THREE.Mesh(a.haloRing, m.ring);
+    halo.rotation.x = Math.PI * 0.35;
+    spinGroup.add(halo);
+  }
+
+  root.userData = {
+    typeId: def.id,
+    kind: def.kind,
+    spinGroup,
+    ground,
+    phase: Math.random() * Math.PI * 2
+  };
+  return root;
+}
+
+/**
+ * Translucent glowing emerald Shield Bubble that wraps your car OR your on-foot character while Shield is active!
+ */
+export function createShieldAuraMesh() {
+  const geo = new THREE.SphereGeometry(1, 20, 14);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x24ff88,
+    transparent: true,
+    opacity: 0.20,
+    wireframe: false,
+    depthWrite: false
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  const wire = new THREE.Mesh(
+    geo,
+    new THREE.MeshBasicMaterial({ color: 0x66ffb2, transparent: true, opacity: 0.32, wireframe: true, depthWrite: false })
+  );
+  wire.scale.setScalar(1.015);
+  mesh.add(wire);
+  mesh.visible = false;
+  return mesh;
+}

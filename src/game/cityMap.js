@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { CAR_CATALOG } from './cars.js';
 import { buildCityInteriors } from './interiors.js';
+import { createPlayerCar } from './models.js';
 import {
   createBarkTexture,
   createBillboardTexture,
@@ -54,8 +56,62 @@ export const MAP_LANDMARKS = [
   { bx: 108, bz: 0, label: 'TECH HUB', color: '#44ffd2' },
   { bx: -108, bz: 108, label: 'HOTEL', color: '#ff8fab' },
   { bx: 0, bz: 108, label: 'HOSPITAL', color: '#ff595e' },
-  { bx: 108, bz: 108, label: 'WORK LOFTS', color: '#c4b5fd' }
+  { bx: 108, bz: 108, label: 'P TOWER', color: '#24ff88', isParkingTower: true }
 ];
+
+// 8 Verified Zero-Collision Downtown Surface Parking Lots holding EXACTLY 100 unique cars (1 of each CAR_CATALOG[0..99]!)
+export const PARKING_LOT_DEFS = [
+  { id: 'tech_lot',     name: 'EAST TECH LOT',        short: 'TECH LOT',     cx: 82,   cz: 0,    w: 28, d: 20, cols: 6, rows: 2, roadIdx: 2, axis: 'ns', headingIdx: 0 }, // 12 cars
+  { id: 'apex_w_lot',   name: 'APEX WEST LOT',        short: 'APEX W LOT',   cx: -26,  cz: -76,  w: 28, d: 20, cols: 5, rows: 2, roadIdx: 1, axis: 'ew', headingIdx: 1 }, // 10 cars
+  { id: 'apex_e_lot',   name: 'APEX EAST LOT',        short: 'APEX E LOT',   cx: 26,   cz: -76,  w: 34, d: 22, cols: 7, rows: 2, roadIdx: 1, axis: 'ew', headingIdx: 1 }, // 14 cars
+  { id: 'metro_lot',    name: 'METRO BANK LOT',       short: 'METRO LOT',    cx: -82,  cz: -34,  w: 34, d: 18, cols: 6, rows: 2, roadIdx: 1, axis: 'ns', headingIdx: 2 }, // 12 cars
+  { id: 'hosp_lot',     name: 'HOSPITAL LOT',         short: 'HOSP LOT',     cx: 20,   cz: 78,   w: 26, d: 24, cols: 5, rows: 2, roadIdx: 2, axis: 'ew', headingIdx: 1 }, // 10 cars
+  { id: 'bank_lot',     name: 'FIRST NAT BANK LOT',   short: 'BANK LOT',     cx: -82,  cz: -138, w: 34, d: 24, cols: 7, rows: 2, roadIdx: 1, axis: 'ns', headingIdx: 2 }, // 14 cars
+  { id: 'police_lot',   name: 'POLICE HQ LOT',        short: 'POLICE LOT',   cx: 134,  cz: -92,  w: 34, d: 24, cols: 7, rows: 2, roadIdx: 3, axis: 'ns', headingIdx: 2 }, // 14 cars
+  { id: 'hotel_lot',    name: 'GRAND HOTEL LOT',      short: 'HOTEL LOT',    cx: -82,  cz: 124,  w: 34, d: 24, cols: 7, rows: 2, roadIdx: 1, axis: 'ns', headingIdx: 0 }  // 14 cars
+]; // Total: 12 + 10 + 14 + 12 + 10 + 14 + 14 + 14 = EXACTLY 100 CARS!
+
+export const PARKING_TOWER_DROPOFF = {
+  x: 68,
+  z: 94,
+  altX: 92,
+  altZ: 74,
+  radius: 5.4,
+  towerX: 92,
+  towerZ: 94
+};
+
+// Single-source-of-truth open driveway gaps through concrete sidewalk barriers (all 8 Parking Lots + BOTH SE Parking Tower Circles!)
+export const DRIVEWAY_OPENINGS = [
+  { axis: 'ns', coord: 54,   side: 1,  center: 0,    halfW: 6.5, isTower: false }, // East Tech Lot
+  { axis: 'ns', coord: 54,   side: 1,  center: 94,   halfW: 7.5, isTower: true  }, // SE Parking Tower West Circle (68, 94)
+  { axis: 'ew', coord: 54,   side: 1,  center: 92,   halfW: 7.5, isTower: true  }, // SE Parking Tower North Circle (92, 74)
+  { axis: 'ns', coord: -54,  side: -1, center: -34,  halfW: 6.5, isTower: false }, // Metro Bank Lot
+  { axis: 'ns', coord: -54,  side: -1, center: 124,  halfW: 6.5, isTower: false }, // Grand Hotel Lot
+  { axis: 'ns', coord: 162,  side: -1, center: -92,  halfW: 6.5, isTower: false }, // Police HQ Lot
+  { axis: 'ew', coord: -54,  side: -1, center: -26,  halfW: 6.5, isTower: false }, // Apex West Lot
+  { axis: 'ew', coord: -54,  side: -1, center: 26,   halfW: 6.5, isTower: false }, // Apex East Lot
+  { axis: 'ew', coord: 54,   side: 1,  center: 20,   halfW: 6.5, isTower: false }, // Hospital Lot
+  { axis: 'ns', coord: -54,  side: -1, center: -138, halfW: 6.5, isTower: false }  // First Nat Bank Lot
+];
+
+// Map every car ID (0..99) to its assigned Parking Lot so the Garage can tell players where to find each car!
+export const CAR_LOT_LOOKUP = {};
+{
+  let idx = 0;
+  for (const lot of PARKING_LOT_DEFS) {
+    const count = lot.cols * lot.rows;
+    for (let k = 0; k < count && idx < CAR_CATALOG.length; k++, idx++) {
+      CAR_LOT_LOOKUP[CAR_CATALOG[idx].id] = {
+        lotId: lot.id,
+        lotName: lot.name,
+        lotShort: lot.short,
+        cx: lot.cx,
+        cz: lot.cz
+      };
+    }
+  }
+}
 
 /**
  * ONE Handcrafted, Hyper-Realistic Downtown City Map:
@@ -77,13 +133,17 @@ export class CityMap {
     this.exteriorDoors = [];
     this.buildingColliders = [];
     this.worldColliders = [];
+    this.parkingLots = [];
+    this.parkingLotStalls = [];
+    this.dropoffBeacon = null;
 
     this._initMaterials();
     this._buildRoadNetwork();
     this._buildCentralFountainPlaza();
     this._buildLandmarkDistricts();
+    this._buildParkingLots();
     this._buildOuterSkylineBackdrop();
-    // Lazy-build interiors ONLY when entering Spectate Mode -> 0 startup & driving lag!
+    // Lazy-build interiors ONLY when entering Spectate or On-Foot Mode -> 0 startup & driving lag!
     this.interiors = null;
   }
 
@@ -422,7 +482,7 @@ export class CityMap {
 
     const instRoad = makeInst(roadGeo, this.roadMat, 24, true);
     const instInter = makeInst(interGeo, this.interMat, 16, true);
-    const instBarrier = makeInst(barrierGeo, this.concreteMat, 64, false);
+    const instBarrier = makeInst(barrierGeo, this.concreteMat, 96, false);
     const instPole = makeInst(poleGeo, this.steelMat, 140, false);
     const instArm = makeInst(armGeo, this.steelMat, 140, false);
     const instBulb = makeInst(bulbGeo, this.bulbMat, 120, false);
@@ -459,6 +519,32 @@ export class CityMap {
       }
     }
 
+    // Open paved driveway openings through the sidewalk barriers (all 8 Parking Lots + BOTH SE Parking Tower Circles!)
+    const drivewayGaps = DRIVEWAY_OPENINGS;
+
+    const splitBarrier = (axis, coord, side, segMin, segMax) => {
+      let pieces = [[segMin, segMax]];
+      for (const g of drivewayGaps) {
+        if (g.axis !== axis || g.coord !== coord || g.side !== side) continue;
+        const gMin = g.center - g.halfW;
+        const gMax = g.center + g.halfW;
+        const next = [];
+        for (const [a, b] of pieces) {
+          if (gMax <= a || gMin >= b) {
+            next.push([a, b]);
+          } else {
+            if (gMin - a >= 1.5) next.push([a, gMin]);
+            if (b - gMax >= 1.5) next.push([gMax, b]);
+          }
+        }
+        pieces = next;
+      }
+      return pieces;
+    };
+
+    const hitsDriveway = (axis, coord, side, posAlong) =>
+      drivewayGaps.some((g) => g.axis === axis && g.coord === coord && g.side === side && Math.abs(posAlong - g.center) < g.halfW + 1.5);
+
     // 12 North-South road segments (4 avenues x 3 block spans)
     for (let ix = 0; ix <= 3; ix++) {
       const x = AVENUE_COORDS[ix];
@@ -467,10 +553,15 @@ export class CityMap {
         push(instRoad, x, 0, cz);
         for (const side of [-1, 1]) {
           const bx = x + side * 7.72;
-          push(instBarrier, bx, 0, cz);
-          // Solid concrete sidewalk barrier wall (0.94m tall -> must JUMP over!)
-          this._addWorldBox(bx, 0, cz, 0.72, 0.94, barrierLen, true);
+          const pieces = splitBarrier('ns', x, side, cz - barrierLen * 0.5, cz + barrierLen * 0.5);
+          for (const [z0, z1] of pieces) {
+            const len = z1 - z0;
+            const midZ = (z0 + z1) * 0.5;
+            push(instBarrier, bx, 0, midZ, 0, 0, 0, 1, 1, len / barrierLen);
+            this._addWorldBox(bx, 0, midZ, 0.72, 0.94, len, true);
+          }
           for (const dz of [-26, 26]) {
+            if (hitsDriveway('ns', x, side, cz + dz)) continue;
             push(instPole, x + side * 8.45, 4.0, cz + dz);
             this._addWorldBox(x + side * 8.45, 0, cz + dz, 0.34, 4.0, 0.34, false);
             push(instArm, x + side * 7.15, 7.95, cz + dz);
@@ -489,10 +580,15 @@ export class CityMap {
         push(instRoad, cx, 0, z, 0, Math.PI * 0.5, 0);
         for (const side of [-1, 1]) {
           const bz = z + side * 7.72;
-          push(instBarrier, cx, 0, bz, 0, Math.PI * 0.5, 0);
-          // Solid concrete sidewalk barrier wall (0.94m tall -> must JUMP over!)
-          this._addWorldBox(cx, 0, bz, barrierLen, 0.94, 0.72, true);
+          const pieces = splitBarrier('ew', z, side, cx - barrierLen * 0.5, cx + barrierLen * 0.5);
+          for (const [x0, x1] of pieces) {
+            const len = x1 - x0;
+            const midX = (x0 + x1) * 0.5;
+            push(instBarrier, midX, 0, bz, 0, Math.PI * 0.5, 0, 1, 1, len / barrierLen);
+            this._addWorldBox(midX, 0, bz, len, 0.94, 0.72, true);
+          }
           for (const dx of [-26, 26]) {
+            if (hitsDriveway('ew', z, side, cx + dx)) continue;
             push(instPole, cx + dx, 4.0, z + side * 8.45);
             this._addWorldBox(cx + dx, 0, z + side * 8.45, 0.34, 4.0, 0.34, false);
             push(instArm, cx + dx, 7.95, z + side * 7.15, 0, Math.PI * 0.5, 0);
@@ -1417,7 +1513,70 @@ export class CityMap {
           this._addWorldBox(blk.position.x + px, 0, blk.position.z + pz, 1.2, 16, 1.2, false);
         }
       }
-      this._addSign(blk, 'P  PARKING', 'PUBLIC GARAGE • OPEN', 15, 4.0, -33.4, 12.5, -14, -Math.PI / 2, '#0c3b8a', '#ffffff');
+      this._addSign(blk, 'P  PARKING TOWER', 'UNLOCK DROP-OFF • DRIVE HERE', 16, 4.2, -33.4, 12.5, -14, -Math.PI / 2, '#073b22', '#24ff88');
+
+      // Glowing Paved Parking Tower Unlock Drop-Off Bays (BOTH West & North open driveways straight from the avenues!)
+      const dropPadMat = new THREE.MeshStandardMaterial({ color: 0x162420, roughness: 0.85 });
+      const dropLineMat = new THREE.MeshBasicMaterial({ color: 0x24ff88 });
+
+      // 1. West Drop-Off Bay (world x = 68, z = 94) with full paved driveway apron to East Civic Ave (x = 54)
+      const dropPad = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 14.4), dropPadMat);
+      dropPad.rotation.x = -Math.PI / 2;
+      dropPad.position.set(-40.5, 0.058, -14);
+      blk.add(dropPad);
+      for (const ez of [-6.9, 6.9]) {
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 0.28), dropLineMat);
+        edge.rotation.x = -Math.PI / 2;
+        edge.position.set(-40.5, 0.072, -14 + ez);
+        blk.add(edge);
+      }
+
+      // 2. North Drop-Off Bay (world x = 92, z = 74) with full paved driveway apron to South Civic Ave (z = 54)
+      const dropPadN = new THREE.Mesh(new THREE.PlaneGeometry(14.4, 20.5), dropPadMat);
+      dropPadN.rotation.x = -Math.PI / 2;
+      dropPadN.position.set(-16, 0.058, -37.5);
+      blk.add(dropPadN);
+      for (const ex of [-6.9, 6.9]) {
+        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 20.5), dropLineMat);
+        edge.rotation.x = -Math.PI / 2;
+        edge.position.set(-16 + ex, 0.072, -37.5);
+        blk.add(edge);
+      }
+
+      const dropRingMat = new THREE.MeshBasicMaterial({
+        color: 0x24ff88,
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide
+      });
+      const dropRing = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 32), dropRingMat);
+      dropRing.rotation.x = -Math.PI / 2;
+      dropRing.position.set(-40, 0.095, -14);
+      blk.add(dropRing);
+
+      const dropBeamMat = new THREE.MeshBasicMaterial({
+        color: 0x24ff88,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const dropBeam = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 22, 20, 1, true), dropBeamMat);
+      dropBeam.position.set(-40, 11, -14);
+      blk.add(dropBeam);
+
+      // North-facing Drop-Off Circle & glowing emerald beacon beam (world x = 92, z = 74)
+      const dropRingN = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 32), dropRingMat);
+      dropRingN.rotation.x = -Math.PI / 2;
+      dropRingN.position.set(-16, 0.095, -34);
+      blk.add(dropRingN);
+
+      const dropBeamN = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 22, 20, 1, true), dropBeamMat);
+      dropBeamN.position.set(-16, 11, -34);
+      blk.add(dropBeamN);
+
+      this.dropoffBeacon = { ring: dropRing, ringN: dropRingN, beam: dropBeam, beamN: dropBeamN, ringMat: dropRingMat, beamMat: dropBeamMat };
 
       // Brick Work Lofts & Business Center
       addOfficeBuilding(blk, 22, -10, 26, 30, 32, 2, true);
@@ -1433,6 +1592,224 @@ export class CityMap {
       bb.position.set(22, 36, -26.2);
       bb.rotation.y = Math.PI;
       blk.add(bb);
+    }
+  }
+
+  /**
+   * Builds 8 realistic paved downtown Surface Parking Lots holding 1 of EACH of the 100 unique cars!
+   * Car 3D meshes are lazy-built & distance-culled per lot (140m) for locked 60 FPS driving!
+   */
+  _buildParkingLots() {
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.90, metalness: 0.06 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0xe6b822, roughness: 0.65 });
+    const unlockRingGeo = new THREE.RingGeometry(1.75, 2.08, 24);
+    unlockRingGeo.rotateX(-Math.PI / 2);
+    const unlockRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffcf38,
+      transparent: true,
+      opacity: 0.80,
+      side: THREE.DoubleSide
+    });
+
+    const lotPlates = [
+      'LOT-001', 'PKN-102', 'CTY-203', 'URB-304', 'DWT-405', 'MTR-506', 'STR-607', 'GTW-708', 'SPD-809', 'VEL-910'
+    ];
+
+    let carCursor = 0;
+    for (const def of PARKING_LOT_DEFS) {
+      // Static paved asphalt surface + crisp white painted stall stripes (always visible & ultra-cheap!)
+      const pad = new THREE.Mesh(new THREE.PlaneGeometry(def.w, def.d), asphaltMat);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(def.cx, 0.065, def.cz);
+      pad.receiveShadow = true;
+      this.scene.add(pad);
+
+      // Paved Driveway Apron connecting this Parking Lot straight out through the open road barrier onto the avenue!
+      const roadCoord = gridIndexToWorld(def.roadIdx);
+      if (def.axis === 'ns') {
+        const edgeX = def.cx > roadCoord ? def.cx - def.w * 0.5 : def.cx + def.w * 0.5;
+        const roadEdgeX = def.cx > roadCoord ? roadCoord + 6.8 : roadCoord - 6.8;
+        const apLen = Math.abs(edgeX - roadEdgeX) + 1.0;
+        const apron = new THREE.Mesh(new THREE.PlaneGeometry(apLen, 12.2), asphaltMat);
+        apron.rotation.x = -Math.PI / 2;
+        apron.position.set((edgeX + roadEdgeX) * 0.5, 0.062, def.cz);
+        this.scene.add(apron);
+        for (const ez of [-5.8, 5.8]) {
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(apLen, 0.22), lineMat);
+          line.rotation.x = -Math.PI / 2;
+          line.position.set((edgeX + roadEdgeX) * 0.5, 0.074, def.cz + ez);
+          this.scene.add(line);
+        }
+      } else {
+        const edgeZ = def.cz > roadCoord ? def.cz - def.d * 0.5 : def.cz + def.d * 0.5;
+        const roadEdgeZ = def.cz > roadCoord ? roadCoord + 6.8 : roadCoord - 6.8;
+        const apLen = Math.abs(edgeZ - roadEdgeZ) + 1.0;
+        const apron = new THREE.Mesh(new THREE.PlaneGeometry(12.2, apLen), asphaltMat);
+        apron.rotation.x = -Math.PI / 2;
+        apron.position.set(def.cx, 0.062, (edgeZ + roadEdgeZ) * 0.5);
+        this.scene.add(apron);
+        for (const ex of [-5.8, 5.8]) {
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(0.22, apLen), lineMat);
+          line.rotation.x = -Math.PI / 2;
+          line.position.set(def.cx + ex, 0.074, (edgeZ + roadEdgeZ) * 0.5);
+          this.scene.add(line);
+        }
+      }
+
+      // Painted stall stripes & lazy-built car group (for E-W lots, carve a 6.8m exit lane right through the street-facing row!)
+      const usableW = def.w - 2.0;
+      const rowOffset = def.d * 0.27;
+      const roadSideRow = def.axis === 'ew' ? (def.cz < roadCoord ? 1 : 0) : -1;
+
+      const getRowStallCenters = (r) => {
+        const centers = [];
+        if (r === roadSideRow) {
+          const gapHalf = 3.45; // 6.9m clear exit throat right onto the driveway apron!
+          const leftCount = Math.floor(def.cols / 2);
+          const rightCount = def.cols - leftCount;
+          const halfSpan = usableW * 0.5 - gapHalf;
+          const leftStep = halfSpan / leftCount;
+          const rightStep = halfSpan / rightCount;
+          for (let c = 0; c < leftCount; c++) {
+            centers.push(def.cx - usableW * 0.5 + (c + 0.5) * leftStep);
+          }
+          for (let c = 0; c < rightCount; c++) {
+            centers.push(def.cx + gapHalf + (c + 0.5) * rightStep);
+          }
+          return { centers, leftCount, leftStep, rightStep, gapHalf };
+        }
+        const step = usableW / def.cols;
+        for (let c = 0; c < def.cols; c++) {
+          centers.push(def.cx - usableW * 0.5 + (c + 0.5) * step);
+        }
+        return { centers, step };
+      };
+
+      for (let r = 0; r < def.rows; r++) {
+        const rz = r === 0 ? -rowOffset : rowOffset;
+        const layout = getRowStallCenters(r);
+        if (r === roadSideRow) {
+          for (let c = 0; c <= layout.leftCount; c++) {
+            const lx = def.cx - usableW * 0.5 + c * layout.leftStep;
+            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 5.2), lineMat);
+            stripe.rotation.x = -Math.PI / 2;
+            stripe.position.set(lx, 0.075, def.cz + rz);
+            this.scene.add(stripe);
+          }
+          const rightCount = def.cols - layout.leftCount;
+          for (let c = 0; c <= rightCount; c++) {
+            const lx = def.cx + layout.gapHalf + c * layout.rightStep;
+            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 5.2), lineMat);
+            stripe.rotation.x = -Math.PI / 2;
+            stripe.position.set(lx, 0.075, def.cz + rz);
+            this.scene.add(stripe);
+          }
+        } else {
+          for (let c = 0; c <= def.cols; c++) {
+            const lx = def.cx - usableW * 0.5 + c * layout.step;
+            const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 5.2), lineMat);
+            stripe.rotation.x = -Math.PI / 2;
+            stripe.position.set(lx, 0.075, def.cz + rz);
+            this.scene.add(stripe);
+          }
+        }
+      }
+
+      // Parking lot sign post at corner
+      const signPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 3.6, 6), this.steelMat);
+      signPole.position.set(def.cx - def.w * 0.5 + 0.8, 1.8, def.cz - def.d * 0.5 + 0.8);
+      this.scene.add(signPole);
+      this._addSign(
+        this.scene,
+        `P  ${def.short}`,
+        `${def.cols * def.rows} CARS • DRIVE TO TOWER`,
+        4.6, 1.45,
+        def.cx - def.w * 0.5 + 0.8, 3.7, def.cz - def.d * 0.5 + 0.8,
+        0, '#0c2d68', '#ffcf38'
+      );
+
+      // Lazy-built car group for this parking lot (zero startup lag!)
+      const carGroup = new THREE.Group();
+      carGroup.visible = false;
+      this.scene.add(carGroup);
+
+      const stalls = [];
+      for (let r = 0; r < def.rows; r++) {
+        const rz = r === 0 ? -rowOffset : rowOffset;
+        const yaw = r === 0 ? Math.PI : 0; // Both rows nose-in cleanly facing the central aisle!
+        const { centers } = getRowStallCenters(r);
+        for (let c = 0; c < centers.length && carCursor < CAR_CATALOG.length; c++) {
+          const spec = CAR_CATALOG[carCursor];
+          const sx = centers[c];
+          const sz = def.cz + rz;
+
+          // Yellow concrete wheel stop in front of each stall
+          const stop = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 0.22), curbMat);
+          stop.position.set(sx, 0.11, sz + (r === 0 ? -2.25 : 2.25));
+          this.scene.add(stop);
+
+          const stall = {
+            spec,
+            carIdx: carCursor,
+            plate: `${lotPlates[carCursor % lotPlates.length].slice(0, 4)}${String(100 + carCursor).slice(-3)}`,
+            x: sx,
+            z: sz,
+            yaw,
+            lot: def,
+            mesh: null,
+            ring: null,
+            taken: false
+          };
+          stalls.push(stall);
+          this.parkingLotStalls.push(stall);
+          carCursor++;
+        }
+      }
+
+      this.parkingLots.push({
+        def,
+        group: carGroup,
+        built: false,
+        stalls,
+        ringGeo: unlockRingGeo,
+        ringMat: unlockRingMat
+      });
+    }
+  }
+
+  /**
+   * Lazily spawns & distance-culls the 8 downtown parking lots (100 unique cars total!) at locked 60 FPS!
+   */
+  updateParkingLots(camX, camZ, ownedSet, hiddenCarId = null) {
+    const maxDistSq = 138 * 138;
+    for (const lot of this.parkingLots) {
+      const dx = lot.def.cx - camX;
+      const dz = lot.def.cz - camZ;
+      const near = dx * dx + dz * dz <= maxDistSq;
+      if (near && !lot.built) {
+        lot.built = true;
+        for (const st of lot.stalls) {
+          const car = createPlayerCar(st.spec, st.plate);
+          car.position.set(st.x, 0.06, st.z);
+          car.rotation.set(0, st.yaw, 0);
+          lot.group.add(car);
+          st.mesh = car;
+
+          const ring = new THREE.Mesh(lot.ringGeo, lot.ringMat);
+          ring.position.set(st.x, 0.085, st.z);
+          lot.group.add(ring);
+          st.ring = ring;
+        }
+      }
+      lot.group.visible = near;
+      if (near && lot.built) {
+        for (const st of lot.stalls) {
+          const isHidden = st.taken || st.spec.id === hiddenCarId;
+          if (st.mesh) st.mesh.visible = !isHidden;
+          if (st.ring) st.ring.visible = !isHidden && !(ownedSet && ownedSet.has(st.spec.id));
+        }
+      }
     }
   }
 
@@ -1505,6 +1882,15 @@ export class CityMap {
 
     if (this.stockTickerTex) {
       this.stockTickerTex.offset.x += dt * 0.16;
+    }
+
+    if (this.dropoffBeacon) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.fountainClock * 4.5);
+      this.dropoffBeacon.ringMat.opacity = 0.50 + pulse * 0.48;
+      this.dropoffBeacon.beamMat.opacity = 0.09 + pulse * 0.14;
+      const sc = 0.96 + pulse * 0.08;
+      this.dropoffBeacon.ring.scale.set(sc, sc, 1);
+      this.dropoffBeacon.ringN.scale.set(sc, sc, 1);
     }
 
     if (this.fountainMistSprites) {

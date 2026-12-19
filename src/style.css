@@ -1107,3 +1107,65 @@ body.spectating.dragging #game-canvas {
 body.on-foot #game-canvas {
   cursor: crosshair;
 }
+
+.delivery-banner {
+  position: fixed;
+  left: 50%;
+  top: 86px;
+  transform: translateX(-50%);
+  padding: 9px 20px;
+  border-radius: 999px;
+  background: rgba(11, 16, 28, 0.90);
+  border: 2px solid var(--accent-gold);
+  color: #ffe896;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.55), 0 0 22px rgba(255, 190, 46, 0.35);
+  pointer-events: none;
+  z-index: 18;
+  white-space: nowrap;
+}
+
+.delivery-banner.unlocked {
+  border-color: #24ff88;
+  color: #b4ffd6;
+  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.55), 0 0 26px rgba(36, 255, 136, 0.55);
+}
+
+.active-effects {
+  position: fixed;
+  left: 50%;
+  top: 128px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 17;
+}
+
+.effect-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 14, 26, 0.88);
+  border: 2px solid #00f0ff;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.effect-pill.depower {
+  animation: depowerPulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes depowerPulse {
+  from { transform: scale(1); filter: brightness(1); }
+  to { transform: scale(1.05); filter: brightness(1.22); }
+}
