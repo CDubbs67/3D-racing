@@ -372,9 +372,17 @@ body.phone-mode #touch-controls {
   display: flex;
 }
 
-body.phone-mode .controls-hint,
-body.phone-mode .key-guide {
-  display: none;
+.phone-only-guide {
+  display: none !important;
+}
+
+body.phone-mode .desktop-only-guide,
+body.phone-mode .controls-hint {
+  display: none !important;
+}
+
+body.phone-mode .phone-only-guide {
+  display: flex !important;
 }
 
 body.phone-mode .speed-panel {

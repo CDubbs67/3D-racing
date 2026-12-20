@@ -146,12 +146,20 @@
           <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
         </div>
 
-        <div class="key-guide">
+        <div class="key-guide desktop-only-guide">
           <span><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd> Steer</span>
           <span><kbd>Q</kbd>/<kbd>E</kbd> Turn at Intersections</span>
           <span><kbd>G</kbd> Exit Car (1st-Person Heist)</span>
           <span><kbd>SPACE</kbd> Nitro Boost</span>
           <span><kbd>M</kbd> Audio</span>
+        </div>
+
+        <div class="key-guide phone-only-guide">
+          <span><strong>🕹️ Drag Circle</strong> Steer / Move &amp; Sprint</span>
+          <span><strong>👆 Swipe Screen</strong> Look Around</span>
+          <span><strong>↶ L / ↷ R</strong> Turn Corners</span>
+          <span><strong>⚡ NITRO</strong> Boost • <strong>🚶 GET OUT</strong> On Foot</span>
+          <span><strong>✋ USE</strong> Doors / Loot • <strong>⬆️ JUMP</strong> Jump Walls</span>
         </div>
       </div>
     </div>
@@ -255,11 +263,15 @@
         <div class="hud-panel minimap-panel">
           <canvas id="spec-minimap-canvas" width="164" height="164"></canvas>
         </div>
-        <div class="hud-panel spectate-controls-guide">
+        <div class="hud-panel spectate-controls-guide desktop-only-guide">
           <span><strong>Drag Mouse</strong> or <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Look 360°</span>
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly Anywhere</span>
           <span><kbd>SPACE</kbd>/<kbd>E</kbd> Up • <kbd>Q</kbd>/<kbd>C</kbd> Down</span>
           <span><kbd>SHIFT</kbd> Turbo • <strong>Scroll</strong> Speed</span>
+        </div>
+        <div class="hud-panel spectate-controls-guide phone-only-guide">
+          <span><strong>👆 Swipe Screen</strong> Look Around 360°</span>
+          <span>Tap <strong>EXIT SPECTATE</strong> Above to Return</span>
         </div>
       </div>
     </div>

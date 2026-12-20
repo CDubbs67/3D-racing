@@ -506,6 +506,7 @@ function closeGarage() {
 
 // --- Temporary Free-Fly Spectate Mode ---
 function openSpectate(fromScreen) {
+  if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) return;
   spectateReturnScreen = fromScreen;
   if (!garageScreen.classList.contains('hidden')) {
     game.setGarageOpen(false);
@@ -717,6 +718,10 @@ const footKeyMap = {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) {
+    return;
+  }
+
   if (game.spectateActive) {
     if (e.code === 'Escape' || (e.code === 'KeyF' && !e.repeat)) {
       e.preventDefault();
