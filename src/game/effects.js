@@ -338,10 +338,10 @@ export class EffectsManager {
   /**
    * Ongoing burning engine fire, dark rising smoke column, and popping embers on wrecked car (capped for locked 60 FPS!)
    */
-  emitWreckFire(x, z, dt) {
+  emitWreckFire(x, z, dt, baseY = 0.72) {
     this.wreckFireTimer -= dt;
     if (this.wreckFireTimer <= 0 && this.particles.length < this.maxParticles) {
-      this.wreckFireTimer = 0.10;
+      this.wreckFireTimer = 0.095;
       const mat = new THREE.SpriteMaterial({
         map: this.fireTex,
         color: new THREE.Color(0xffb84d),
@@ -352,7 +352,7 @@ export class EffectsManager {
         rotation: Math.random() * Math.PI * 2
       });
       const sprite = new THREE.Sprite(mat);
-      sprite.position.set(x + (Math.random() - 0.5) * 0.85, 0.72, z + (Math.random() - 0.5) * 0.85);
+      sprite.position.set(x + (Math.random() - 0.5) * 0.85, baseY, z + (Math.random() - 0.5) * 0.85);
       const sz = 0.7 + Math.random() * 0.55;
       sprite.scale.set(sz, sz, 1);
       this.scene.add(sprite);
@@ -373,7 +373,7 @@ export class EffectsManager {
 
     this.wreckSmokeTimer -= dt;
     if (this.wreckSmokeTimer <= 0 && this.particles.length < this.maxParticles) {
-      this.wreckSmokeTimer = 0.16;
+      this.wreckSmokeTimer = 0.15;
       const mat = new THREE.SpriteMaterial({
         map: this.smokeTex,
         color: new THREE.Color(0x22252c),
@@ -383,7 +383,7 @@ export class EffectsManager {
         rotation: Math.random() * Math.PI * 2
       });
       const sprite = new THREE.Sprite(mat);
-      sprite.position.set(x + (Math.random() - 0.5) * 0.75, 1.05, z + (Math.random() - 0.5) * 0.75);
+      sprite.position.set(x + (Math.random() - 0.5) * 0.75, baseY + 0.33, z + (Math.random() - 0.5) * 0.75);
       const sz = 0.95 + Math.random() * 0.45;
       sprite.scale.set(sz, sz, 1);
       this.scene.add(sprite);
@@ -407,7 +407,7 @@ export class EffectsManager {
     this.wreckSparkTimer -= dt;
     if (this.wreckSparkTimer <= 0 && this.particles.length < this.maxParticles - 4) {
       this.wreckSparkTimer = 0.24 + Math.random() * 0.20;
-      this.spawnSparks(x, 0.85, z, 3, {
+      this.spawnSparks(x, baseY + 0.13, z, 3, {
         speedMin: 1.5,
         speedMax: 4.5,
         upMin: 3.5,

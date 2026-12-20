@@ -385,11 +385,11 @@ export class HighwayGame {
       this.cameraYaw = pPose.yaw;
 
       if (this.city && this.city.parkingLotStalls) {
-      for (const st of this.city.parkingLotStalls) st.taken = false;
-    }
-    this.activeStall = null;
-    this.activeCarId = this.selectedCarId;
-    this._swapPlayerCarMesh(this.selectedCarId);
+        for (const st of this.city.parkingLotStalls) st.taken = false;
+      }
+      this.activeStall = null;
+      this.activeCarId = this.selectedCarId;
+      this._swapPlayerCarMesh(this.selectedCarId);
       this.playerCar.position.set(pPose.x, 0, pPose.z);
       this.playerCar.rotation.set(0, pPose.yaw, pPose.roll);
 
@@ -408,11 +408,11 @@ export class HighwayGame {
       this.copLead.visible = true;
       this.copWing.visible = true;
       if (this.city && this.city.parkingLotStalls) {
-      for (const st of this.city.parkingLotStalls) st.taken = false;
-    }
-    this.activeStall = null;
-    this.activeCarId = this.selectedCarId;
-    this._swapPlayerCarMesh(this.selectedCarId);
+        for (const st of this.city.parkingLotStalls) st.taken = false;
+      }
+      this.activeStall = null;
+      this.activeCarId = this.selectedCarId;
+      this._swapPlayerCarMesh(this.selectedCarId);
     }
   }
 
@@ -1540,6 +1540,21 @@ export class HighwayGame {
     this.obstacles.push(car);
   }
 
+  _launchHitCar(car, fx, fz, rx, rz, baseSpeed = 35) {
+    const u = car.userData;
+    u.hit = true;
+    u.onFire = true;
+    const sideSign = Math.random() > 0.5 ? 1 : -1;
+    const launchSpd = 18 + Math.min(18, baseSpeed * 0.38) + Math.random() * 6;
+    u.vx = fx * launchSpd + rx * sideSign * (7.5 + Math.random() * 6);
+    u.vy = 13.5 + Math.random() * 5.0;
+    u.vz = fz * launchSpd + rz * sideSign * (7.5 + Math.random() * 6);
+    u.rx = (Math.random() > 0.5 ? 1 : -1) * (3.6 + Math.random() * 3.0);
+    u.ry = sideSign * (4.5 + Math.random() * 3.2);
+    u.rz = sideSign * (2.8 + Math.random() * 3.0);
+    u.wallSparksCd = 0;
+  }
+
   _triggerBust(reason, hitObstacle = null) {
     if (this.state !== 'playing') return;
     this.state = 'busting';
@@ -1559,16 +1574,7 @@ export class HighwayGame {
       const impactX = (this.worldX + hitObstacle.position.x) * 0.5;
       const impactZ = (this.worldZ + hitObstacle.position.z) * 0.5;
       this.fx.spawnExplosion(impactX, 0.55, impactZ, this.speed);
-
-      hitObstacle.userData.hit = true;
-      const sideSign = Math.random() > 0.5 ? 1 : -1;
-      // Heavy realistic car-crash spin-out impulse (skids & rolls cleanly instead of launching like a plastic cone!)
-      hitObstacle.userData.vx = h.fx * (12 + Math.random() * 6) + h.rx * sideSign * (7 + Math.random() * 4);
-      hitObstacle.userData.vy = 3.2 + Math.random() * 1.8;
-      hitObstacle.userData.vz = h.fz * (12 + Math.random() * 6) + h.rz * sideSign * (7 + Math.random() * 4);
-      hitObstacle.userData.rx = (Math.random() - 0.5) * 1.6;
-      hitObstacle.userData.ry = sideSign * (4.2 + Math.random() * 3.0);
-      hitObstacle.userData.rz = sideSign * (1.2 + Math.random() * 1.4);
+      this._launchHitCar(hitObstacle, h.fx, h.fz, h.rx, h.rz, this.speed);
     } else {
       this.crashOnFire = false;
       this.fx.spawnSparks(this.worldX, 0.7, this.worldZ, 42, { speedMin: 5, speedMax: 14, upMin: 2, upMax: 7, biasZ: 0 });
@@ -2296,17 +2302,17 @@ export class HighwayGame {
           // 3-waypoint switchback climb: Entry -> Mid-Landing -> Opposite Flight Exit!
           const wps = goingUp
             ? [
-                { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
-                { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
-                { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
-                { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
-              ]
+              { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
+              { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+              { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+              { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
+            ]
             : [
-                { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
-                { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
-                { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
-                { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
-              ];
+              { x: stair.cx + stair.offsetX, z: stair.cz + stair.halfRun + 0.3 },
+              { x: stair.cx + stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+              { x: stair.cx - stair.offsetX, z: stair.cz - stair.halfRun - 0.7 },
+              { x: stair.cx - stair.offsetX, z: stair.cz + stair.halfRun + 0.8 }
+            ];
           const wp = wps[Math.min(fc.stairPhase, wps.length - 1)];
           targetX = wp.x;
           targetZ = wp.z;
@@ -3761,7 +3767,7 @@ export class HighwayGame {
             this.activeEffects.shield = 0;
             this.sound.playShieldBreak();
             this.shakeIntensity = 0.55;
-            this.copDistance = Math.min(28, this.copDistance + 5);
+            this.copDistance = Math.min(45, this.copDistance + 5);
             this.fx.spawnSparks(car.position.x, 1.0, car.position.z, 34, {
               speedMin: 5,
               speedMax: 14,
@@ -3769,8 +3775,9 @@ export class HighwayGame {
               upMax: 9,
               biasZ: 0
             });
-            this.scene.remove(car);
-            this.obstacles.splice(i, 1);
+            // Fiery explosion + launch the burning car soaring & flipping off your Shield!
+            this.fx.spawnExplosion(car.position.x, 0.75, car.position.z, this.speed);
+            this._launchHitCar(car, playerH.fx, playerH.fz, playerH.rx, playerH.rz, this.speed);
             this.hudAccum = 1;
             continue;
           }
@@ -3790,7 +3797,7 @@ export class HighwayGame {
             this.activeEffects.shield = 0;
             this.sound.playShieldBreak();
             this.shakeIntensity = 0.45;
-            this.foot.vy = 8.2;
+            this.foot.vy = 7.4;
             this.foot.onGround = false;
             this.fx.spawnSparks(this.foot.x, this.foot.y + 0.9, this.foot.z, 28, {
               speedMin: 4,
@@ -3799,6 +3806,9 @@ export class HighwayGame {
               upMax: 8,
               biasZ: 0
             });
+            // Fiery explosion + blast the burning car flying off your Shield!
+            this.fx.spawnExplosion(car.position.x, 0.75, car.position.z, curSpd);
+            this._launchHitCar(car, ch.fx, ch.fz, ch.rx, ch.rz, curSpd);
             this.hudAccum = 1;
             continue;
           }
@@ -3814,6 +3824,7 @@ export class HighwayGame {
         }
       }
     }
+    this._updateCrashedCars(dt);
     return false;
   }
 
@@ -3849,10 +3860,16 @@ export class HighwayGame {
 
     const h = HEADINGS[this.headingIdx];
 
-    // Rapidly skid player car to a halt in true world space
+    // Rapidly skid player car to a halt in true world space (solidly blocked by barriers & buildings!)
     this.speed = Math.max(0, this.speed - 38 * dt);
-    this.worldX += h.fx * this.speed * dt;
-    this.worldZ += h.fz * this.speed * dt;
+    const pCol = this._resolveFreeDriveCollisions(
+      this.worldX + h.fx * this.speed * dt,
+      this.worldZ + h.fz * this.speed * dt,
+      this.carYaw
+    );
+    this.worldX = pCol.x;
+    this.worldZ = pCol.z;
+    if (pCol.bumped) this.speed *= 0.4;
     this._spinWheels(this.playerCar, this.speed, dt);
 
     this.carYaw += this.playerSpinVel * dt;
@@ -3874,22 +3891,8 @@ export class HighwayGame {
       this.fx.emitWreckFire(this.worldX + fx * 1.45, this.worldZ + fz * 1.45, dt);
     }
 
-    // Animate launched obstacle flying & bouncing in world space
-    for (const obs of this.obstacles) {
-      if (obs.userData.hit) {
-        obs.position.x += obs.userData.vx * dt;
-        obs.position.y += obs.userData.vy * dt;
-        obs.position.z += obs.userData.vz * dt;
-        obs.userData.vy -= 26 * dt;
-        obs.rotation.x += obs.userData.rx * dt;
-        obs.rotation.y += obs.userData.ry * dt;
-        obs.rotation.z += obs.userData.rz * dt;
-        if (obs.position.y < 0) {
-          obs.position.y = 0;
-          obs.userData.vy *= -0.35;
-        }
-      }
-    }
+    // Animate crashed traffic car with REAL solid ground, sidewalk barrier & building collisions (ZERO clipping!)
+    this._updateCrashedCars(dt);
 
     // Smart NON-CLIPPING police box-in relative to current heading (F, R)!
     const leftClear = this.laneX - (-ROAD_HALF_WIDTH);
@@ -3978,7 +3981,205 @@ export class HighwayGame {
     }
   }
 
+  _updateCrashedCars(dt) {
+    if (!this._crashMat) this._crashMat = new THREE.Matrix4();
+    const rotMat = this._crashMat;
+    const refX = this.onFoot ? this.foot.x : this.worldX;
+    const refZ = this.onFoot ? this.foot.z : this.worldZ;
+
+    for (let i = this.obstacles.length - 1; i >= 0; i--) {
+      const obs = this.obstacles[i];
+      const u = obs.userData;
+      if (!u || !u.hit) continue;
+
+      if (this.state === 'playing') {
+        const rx = obs.position.x - refX;
+        const rz = obs.position.z - refZ;
+        if (rx * rx + rz * rz > 225 * 225) {
+          this.scene.remove(obs);
+          this.obstacles.splice(i, 1);
+          continue;
+        }
+      }
+
+      // Exact 3D lowest-corner height for ANY 360° pitch/roll flip (car box: x ±1.02, y 0..1.38, z ±2.28)
+      const calcMinGroundY = () => {
+        rotMat.makeRotationFromEuler(obs.rotation);
+        const e = rotMat.elements; // Column-major: row 1 (Y) is e[1], e[5], e[9]
+        const m10 = e[1];
+        const m11 = e[5];
+        const m12 = e[9];
+        const centerY = 0.69 * m11;
+        const extentY = Math.abs(m10) * 1.02 + Math.abs(m11) * 0.69 + Math.abs(m12) * 2.28;
+        return Math.max(0, extentY - centerY);
+      };
+
+      const minGroundBefore = calcMinGroundY();
+      const onGroundNow = obs.position.y <= minGroundBefore + 0.08 && Math.abs(u.vy) < 1.2;
+
+      // Light air drag while flying high; stronger skid friction once bouncing/sliding on asphalt!
+      const hDrag = Math.exp((onGroundNow ? -2.8 : -0.32) * dt);
+      const rDrag = Math.exp((onGroundNow ? -3.4 : -0.35) * dt);
+      u.vx *= hDrag;
+      u.vz *= hDrag;
+      u.rx *= rDrag;
+      u.ry *= rDrag;
+      u.rz *= rDrag;
+
+      // Advance 3D parabolic flight & full 360° tumbling spin!
+      u.vy -= 26 * dt;
+      let nx = obs.position.x + u.vx * dt;
+      let ny = obs.position.y + u.vy * dt;
+      let nz = obs.position.z + u.vz * dt;
+      obs.rotation.x += u.rx * dt;
+      obs.rotation.y += u.ry * dt;
+      obs.rotation.z += u.rz * dt;
+
+      // Solid 3D wall & building bounce (can fly OVER low 0.94m barriers, NEVER passes through buildings!)
+      const carR = 1.65;
+      let wallHit = false;
+      let pushX = 0;
+      let pushZ = 0;
+
+      const bounceBox = (minX, maxX, minZ, maxZ) => {
+        const clX = THREE.MathUtils.clamp(nx, minX, maxX);
+        const clZ = THREE.MathUtils.clamp(nz, minZ, maxZ);
+        const dx = nx - clX;
+        const dz = nz - clZ;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < carR * carR) {
+          wallHit = true;
+          if (dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const push = carR - d + 0.02;
+            const px = (dx / d) * push;
+            const pz = (dz / d) * push;
+            nx += px;
+            nz += pz;
+            pushX += px;
+            pushZ += pz;
+          } else {
+            const dl = nx - minX;
+            const dr = maxX - nx;
+            const dtb = nz - minZ;
+            const dbb = maxZ - nz;
+            const m = Math.min(dl, dr, dtb, dbb);
+            if (m === dl) { nx -= dl + carR; pushX -= 1; }
+            else if (m === dr) { nx += dr + carR; pushX += 1; }
+            else if (m === dtb) { nz -= dtb + carR; pushZ -= 1; }
+            else { nz += dbb + carR; pushZ += 1; }
+          }
+        }
+      };
+
+      // Keep inside city perimeter
+      if (nx < -168) { nx = -168; wallHit = true; pushX += 1; }
+      if (nx > 168) { nx = 168; wallHit = true; pushX -= 1; }
+      if (nz < -168) { nz = -168; wallHit = true; pushZ += 1; }
+      if (nz > 168) { nz = 168; wallHit = true; pushZ -= 1; }
+
+      // Central Grand Water Fountain basin (when below 9m)
+      if (ny < 9.0) {
+        const fDist = Math.hypot(nx, nz);
+        if (fDist < 19.6 && fDist > 0.001) {
+          const sx = nx / fDist;
+          const sz = nz / fDist;
+          nx = sx * 19.6;
+          nz = sz * 19.6;
+          wallHit = true;
+          pushX += sx;
+          pushZ += sz;
+        }
+      }
+
+      // ALL Downtown Buildings (tall skyscrapers — solid at every height!)
+      for (const b of this.city.buildingColliders) {
+        if (nx < b.minX - 2.6 || nx > b.maxX + 2.6 || nz < b.minZ - 2.6 || nz > b.maxZ + 2.6) continue;
+        bounceBox(b.minX, b.maxX, b.minZ, b.maxZ);
+      }
+
+      // Concrete sidewalk barriers & pillars (only collide if car is low enough to hit them; can soar cleanly OVER them!)
+      for (const b of this.city.worldColliders) {
+        if (ny > b.maxY + 0.15) continue;
+        if (nx < b.minX - 2.4 || nx > b.maxX + 2.4 || nz < b.minZ - 2.4 || nz > b.maxZ + 2.4) continue;
+        bounceBox(b.minX, b.maxX, b.minZ, b.maxZ);
+      }
+
+      obs.position.x = nx;
+      obs.position.z = nz;
+
+      if (wallHit) {
+        const pLen = Math.hypot(pushX, pushZ);
+        if (pLen > 0.001) {
+          const wnx = pushX / pLen;
+          const wnz = pushZ / pLen;
+          const vn = u.vx * wnx + u.vz * wnz;
+          if (vn < 0) {
+            u.vx -= 1.55 * vn * wnx;
+            u.vz -= 1.55 * vn * wnz;
+          }
+        }
+        u.vx *= 0.62;
+        u.vz *= 0.62;
+        u.ry = -u.ry * 0.65;
+        u.wallSparksCd = (u.wallSparksCd || 0) - dt;
+        if (u.wallSparksCd <= 0 && Math.hypot(u.vx, u.vz) > 2.2) {
+          u.wallSparksCd = 0.12;
+          this.fx.spawnSparks(obs.position.x, Math.max(0.7, ny), obs.position.z, 12, {
+            speedMin: 4,
+            speedMax: 12,
+            upMin: 2,
+            upMax: 7,
+            biasZ: 0
+          });
+        }
+      }
+
+      // Keep the flying/bouncing car strictly above the asphalt at ALL 360° flip angles (ZERO underground clipping!)
+      let minGroundY = calcMinGroundY();
+      if (ny <= minGroundY) {
+        ny = minGroundY;
+        if (u.vy < -2.2) {
+          u.vy = -u.vy * 0.46;
+          u.vx *= 0.78;
+          u.vz *= 0.78;
+          u.rx *= 0.65;
+          u.rz *= 0.65;
+          this.fx.spawnSparks(obs.position.x, 0.25, obs.position.z, 10, {
+            speedMin: 3,
+            speedMax: 10,
+            upMin: 2,
+            upMax: 6,
+            biasZ: 0
+          });
+        } else {
+          u.vy = 0;
+          // Gravity topples any tilted/nose-standing car naturally flat onto its 4 wheels or flat onto its roof!
+          const targetRx = Math.round(obs.rotation.x / Math.PI) * Math.PI;
+          const targetRz = Math.round(obs.rotation.z / Math.PI) * Math.PI;
+          const settle = Math.min(1, dt * 6.5);
+          obs.rotation.x += (targetRx - obs.rotation.x) * settle;
+          obs.rotation.z += (targetRz - obs.rotation.z) * settle;
+          u.rx *= Math.exp(-8 * dt);
+          u.rz *= Math.exp(-8 * dt);
+          ny = calcMinGroundY();
+        }
+      }
+      obs.position.y = ny;
+
+      // Trail roaring flames, dark smoke & glowing embers from every burning launched car (in mid-air & on the street!)
+      if (u.onFire) {
+        const dxCam = obs.position.x - refX;
+        const dzCam = obs.position.z - refZ;
+        if (dxCam * dxCam + dzCam * dzCam < 95 * 95) {
+          this.fx.emitWreckFire(obs.position.x, obs.position.z, dt, obs.position.y + 0.55);
+        }
+      }
+    }
+  }
+
   _updateGameOver(dt) {
+    this._updateCrashedCars(dt);
     if (this.heliUnit && this.heliUnit.visible) {
       this.heliUnit.userData.mainRotor.rotation.y += dt * 32;
       this.heliUnit.userData.tailRotor.rotation.x += dt * 44;
