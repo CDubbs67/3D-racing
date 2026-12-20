@@ -211,6 +211,8 @@ export class HighwayGame {
     this._initVehicles();
 
     this.clock = new THREE.Clock();
+    this._fpsFrames = 0;
+    this._fpsLastTime = performance.now();
     this._boundResize = () => this._onResize();
     window.addEventListener('resize', this._boundResize);
 
@@ -219,6 +221,19 @@ export class HighwayGame {
       const dt = Math.min(this.clock.getDelta(), 0.05);
       this._update(dt);
       this._render();
+
+      // Lightweight live FPS counter updated 4x/sec (zero per-frame DOM writes!)
+      this._fpsFrames++;
+      const now = performance.now();
+      const elapsed = now - this._fpsLastTime;
+      if (elapsed >= 250) {
+        const fps = Math.round((this._fpsFrames * 1000) / elapsed);
+        this._fpsFrames = 0;
+        this._fpsLastTime = now;
+        if (this.callbacks.onFpsUpdate) {
+          this.callbacks.onFpsUpdate(fps);
+        }
+      }
     };
     this._loop();
   }
@@ -229,10 +244,10 @@ export class HighwayGame {
       antialias: true,
       powerPreference: 'high-performance'
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
   }
@@ -257,9 +272,10 @@ export class HighwayGame {
     this.scene.add(this.skyDome);
 
     // Urban dusk atmospheric depth fog (seamlessly blends distant city edge)
+    this.scene.background = new THREE.Color(0x362f40);
     this.scene.fog = new THREE.FogExp2(0x362f40, 0.0086);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 300);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 360);
 
     // Physically balanced dusk city lighting
     this.hemiLight = new THREE.HemisphereLight(0x9ab8e8, 0x3b2c2a, 1.12);
@@ -267,16 +283,15 @@ export class HighwayGame {
 
     this.sunLight = new THREE.DirectionalLight(0xffb574, 2.35);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.mapSize.set(512, 512);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 120;
-    this.sunLight.shadow.camera.left = -16;
-    this.sunLight.shadow.camera.right = 16;
-    this.sunLight.shadow.camera.top = 16;
-    this.sunLight.shadow.camera.bottom = -16;
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.camera.far = 110;
+    this.sunLight.shadow.camera.left = -14;
+    this.sunLight.shadow.camera.right = 14;
+    this.sunLight.shadow.camera.top = 14;
+    this.sunLight.shadow.camera.bottom = -14;
+    this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.03;
-    this.sunLight.shadow.radius = 2.5;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -452,7 +467,7 @@ export class HighwayGame {
       // Restore normal gameplay camera range, fog, shadows & clean title preview vehicles
       if (this.city) this.city.setInteriorsVisible(false);
       this.renderer.shadowMap.autoUpdate = true;
-      this.camera.far = 300;
+      this.camera.far = 360;
       this.camera.fov = 66;
       this.camera.updateProjectionMatrix();
       this.scene.fog.density = 0.0086;
@@ -559,7 +574,7 @@ export class HighwayGame {
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.scene.add(this.playerCar);
 
-    this.copLead = createPoliceCar(true);
+    this.copLead = createPoliceCar(false);
     this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.6);
     this.scene.add(this.copLead);
 
@@ -1387,7 +1402,7 @@ export class HighwayGame {
    * Right lanes cruise with traffic (14..21 m/s); left lanes drive oncoming (15..22 m/s), always leaving open lanes!
    */
   _spawnObstacleAhead(distAhead = 132, forcedCount = null) {
-    if (this.obstacles.length >= 12) return;
+    if (this.obstacles.length >= 9) return;
     const h = HEADINGS[this.headingIdx];
     const center = gridIndexToWorld(this.roadGridIdx);
 
@@ -1417,7 +1432,7 @@ export class HighwayGame {
 
     const chosen = laneIndices.slice(0, Math.min(count, 2));
     for (let i = 0; i < chosen.length; i++) {
-      if (this.obstacles.length >= 12) break;
+      if (this.obstacles.length >= 9) break;
       const laneIdx = chosen[i];
       const laneOffset = LANES[laneIdx];
       const jitter = i === 0 ? 0 : (Math.random() - 0.5) * 14;
@@ -1440,7 +1455,7 @@ export class HighwayGame {
       const idx = (this.trafficCarCounter++ * 7 + 5) % CAR_CATALOG.length;
       const spec = CAR_CATALOG[idx];
       const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
-      const car = createPlayerCar(spec, plate);
+      const car = createPlayerCar(spec, plate, { lite: true });
       car.position.set(cx, 0, cz);
       car.rotation.set(0, dirH.yaw, 0);
       car.userData.isTraffic = true;
@@ -1463,7 +1478,7 @@ export class HighwayGame {
    * Spawns ambient moving civilian traffic on nearby downtown avenues (keeps streets alive while on foot!)
    */
   _spawnAmbientCityTraffic() {
-    if (this.obstacles.length >= 12) return;
+    if (this.obstacles.length >= 9) return;
     const refX = this.onFoot ? this.foot.x : this.worldX;
     const refZ = this.onFoot ? this.foot.z : this.worldZ;
 
@@ -1485,7 +1500,7 @@ export class HighwayGame {
     const idx = (this.trafficCarCounter++ * 11 + 2) % CAR_CATALOG.length;
     const spec = CAR_CATALOG[idx];
     const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
-    const car = createPlayerCar(spec, plate);
+    const car = createPlayerCar(spec, plate, { lite: true });
     car.position.set(cx, 0, cz);
     car.rotation.set(0, dirH.yaw, 0);
     car.userData.isTraffic = true;

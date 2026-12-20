@@ -7,6 +7,7 @@ const gameoverScreen = document.getElementById('gameover-screen');
 const garageScreen = document.getElementById('garage-screen');
 const hud = document.getElementById('hud');
 const sirenVignette = document.getElementById('siren-vignette');
+const fpsMeter = document.getElementById('fps-meter');
 
 // HUD elements
 const hudScore = document.getElementById('hud-score');
@@ -202,6 +203,12 @@ let previewedCarId = null;
 let activeGarageFilter = 'All';
 
 const game = new HighwayGame(canvas, {
+  onFpsUpdate(fps) {
+    if (!fpsMeter) return;
+    fpsMeter.textContent = `${fps} FPS`;
+    fpsMeter.classList.toggle('low', fps < 30);
+    fpsMeter.classList.toggle('mid', fps >= 30 && fps < 50);
+  },
   onStateChange(state) {
     if (state === 'playing') {
       startScreen.classList.add('hidden');
@@ -312,12 +319,9 @@ const game = new HighwayGame(canvas, {
       sirenVignette.style.opacity = '0';
       return;
     }
-    const alpha = Math.min(0.4, closeness * 0.34).toFixed(2);
-    const color = isRed
-      ? `rgba(255, 32, 68, ${alpha})`
-      : `rgba(34, 136, 255, ${alpha})`;
-    sirenVignette.style.opacity = '1';
-    sirenVignette.style.boxShadow = `inset 0 0 110px 16px ${color}`;
+    sirenVignette.classList.toggle('red', isRed);
+    sirenVignette.classList.toggle('blue', !isRed);
+    sirenVignette.style.opacity = String(Math.min(1, closeness * 0.95).toFixed(2));
   },
   onGameOver(summary) {
     goReason.textContent = summary.reason;

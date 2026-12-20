@@ -39,14 +39,23 @@ body,
   display: none !important;
 }
 
-/* Siren Vignette */
+/* Siren Vignette (GPU-composited radial edge glow — zero expensive full-screen box-shadow blur repaints!) */
 #siren-vignette {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 5;
   opacity: 0;
-  transition: opacity 0.15s ease;
+  will-change: opacity;
+  transition: opacity 0.14s linear;
+}
+
+#siren-vignette.red {
+  background: radial-gradient(ellipse at center, rgba(255, 32, 68, 0) 62%, rgba(255, 32, 68, 0.34) 100%);
+}
+
+#siren-vignette.blue {
+  background: radial-gradient(ellipse at center, rgba(34, 136, 255, 0) 62%, rgba(34, 136, 255, 0.34) 100%);
 }
 
 /* HUD Layout */
@@ -384,7 +393,7 @@ kbd {
   color: var(--nitro-cyan);
 }
 
-/* Overlays (Title & Game Over) */
+/* Overlays (Title & Game Over — clean translucent vignette without full-screen GPU backdrop-filter blur!) */
 .overlay {
   position: fixed;
   inset: 0;
@@ -392,8 +401,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, rgba(10, 14, 28, 0.45) 0%, rgba(5, 7, 15, 0.82) 100%);
-  backdrop-filter: blur(4px);
+  background: radial-gradient(circle at center, rgba(10, 14, 28, 0.50) 0%, rgba(5, 7, 15, 0.84) 100%);
   padding: 20px;
 }
 
@@ -1168,4 +1176,31 @@ body.on-foot #game-canvas {
 @keyframes depowerPulse {
   from { transform: scale(1); filter: brightness(1); }
   to { transform: scale(1.05); filter: brightness(1.22); }
+}
+
+.fps-meter {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(10, 14, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #24ff88;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.fps-meter.mid {
+  color: #ffd24d;
+  border-color: rgba(255, 210, 77, 0.45);
+}
+
+.fps-meter.low {
+  color: #ff4260;
+  border-color: rgba(255, 66, 96, 0.55);
 }
