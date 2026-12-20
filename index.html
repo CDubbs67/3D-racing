@@ -23,70 +23,22 @@
 
     <!-- Live Gameplay HUD -->
     <div id="hud" class="hidden">
-      <div class="hud-top">
-        <!-- Score & Distance -->
-        <div class="hud-panel stats-panel">
-          <div class="stat-group">
-            <span class="stat-label">SCORE</span>
-            <span id="hud-score" class="stat-value">0</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="stat-group">
-            <span class="stat-label">DISTANCE</span>
-            <span id="hud-distance" class="stat-value">0.00 km</span>
-          </div>
-          <div class="stat-divider"></div>
-          <div class="stat-group">
-            <span class="stat-label">COINS</span>
-            <span id="hud-coins" class="stat-value coin-val">🪙 0</span>
-          </div>
-        </div>
-
-        <!-- Police Wanted Status -->
-        <div class="hud-panel chase-panel">
-          <div class="chase-header">
-            <span class="siren-dot red"></span>
-            <span id="hud-chase-status" class="chase-title">POLICE IN PURSUIT</span>
-            <span id="hud-wanted-stars" class="wanted-stars">★☆☆☆☆</span>
-            <span class="siren-dot blue"></span>
-          </div>
-          <div class="chase-sub" style="justify-content:center;">
-            <span id="hud-best">BEST: 0</span>
-          </div>
-        </div>
-
-        <!-- Quick Controls -->
-        <div class="hud-controls">
-          <button id="btn-toggle-foot" class="hud-btn hud-foot-btn" title="Exit / Enter Car (G)">
-            🚶 EXIT CAR (G)
-          </button>
-          <button id="btn-hud-spectate" class="hud-btn hud-spectate-btn" title="Free-Fly Spectate Mode (F)">
-            👁️ FLY
-          </button>
-          <button id="btn-sound" class="hud-btn" title="Toggle Sound (M)">
-            🔊
-          </button>
-        </div>
-      </div>
-
       <!-- First-Person On-Foot Center Crosshair, Active Effects, Location Pill & Context Interact Prompt -->
       <div id="active-effects" class="active-effects"></div>
       <div id="fp-location-pill" class="fp-location-pill hidden">🏃 ON FOOT — CLICK TO LOOK AROUND</div>
       <div id="fp-crosshair" class="fp-crosshair hidden" aria-hidden="true"></div>
       <div id="fp-interact-prompt" class="fp-interact-prompt hidden">[E] INTERACT</div>
 
-      <!-- Bottom HUD: City Mini-Map, Controls & Speedometer -->
+      <!-- Bottom HUD: Controls & Speedometer -->
       <div class="hud-bottom">
         <div class="hud-bottom-left">
-          <div class="hud-panel minimap-panel">
-            <canvas id="minimap-canvas" width="164" height="164"></canvas>
-          </div>
           <div id="controls-hint" class="controls-hint">
             <span><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> Steer</span>
             <span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>
             <span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>
             <span><kbd>SPACE</kbd> Nitro</span>
             <span><kbd>G</kbd> Exit Car</span>
+            <span><kbd>M</kbd> Sound</span>
           </div>
         </div>
 

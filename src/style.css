@@ -1089,7 +1089,7 @@ body.spectating.dragging #game-canvas {
 .fp-location-pill {
   position: fixed;
   left: 50%;
-  top: 88px;
+  top: 18px;
   transform: translateX(-50%);
   padding: 6px 16px;
   border-radius: 999px;
@@ -1137,7 +1137,7 @@ body.on-foot #game-canvas {
 .active-effects {
   position: fixed;
   left: 50%;
-  top: 128px;
+  top: 52px;
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;

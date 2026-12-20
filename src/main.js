@@ -221,7 +221,7 @@ const game = new HighwayGame(canvas, {
       if (document.pointerLockElement === canvas && document.exitPointerLock) {
         document.exitPointerLock();
       }
-      btnToggleFoot.textContent = '🚶 EXIT CAR (G)';
+      if (btnToggleFoot) btnToggleFoot.textContent = '🚶 EXIT CAR (G)';
       controlsHint.innerHTML = info.freeDriving
         ? '<span><kbd>W</kbd> Gas</span>' +
           '<span><kbd>S</kbd> Brake / Reverse</span>' +
@@ -232,9 +232,10 @@ const game = new HighwayGame(canvas, {
           '<span><kbd>Q</kbd>/<kbd>E</kbd> Turn Left/Right</span>' +
           '<span><kbd>W</kbd>/<kbd>S</kbd> Gas/Brake</span>' +
           '<span><kbd>SPACE</kbd> Nitro</span>' +
-          '<span><kbd>G</kbd> Exit Car</span>';
+          '<span><kbd>G</kbd> Exit Car</span>' +
+          '<span><kbd>M</kbd> Sound</span>';
     } else {
-      btnToggleFoot.textContent = '🚗 GET IN CAR (G)';
+      if (btnToggleFoot) btnToggleFoot.textContent = '🚗 GET IN CAR (G)';
       fpLocationPill.textContent = info.insideBuilding
         ? `🏛️ INSIDE ${info.insideBuilding} • CLIMB STAIRS & LOOT!`
         : '🏃 FIRST-PERSON ON FOOT • CLICK SCREEN FOR MOUSE LOOK';
@@ -261,13 +262,13 @@ const game = new HighwayGame(canvas, {
     drawMinimap(info.mapState, specMinimapCanvas, specMinimapCtx);
   },
   onHudUpdate(data) {
-    hudScore.textContent = data.score.toLocaleString();
-    hudDistance.textContent = `${data.distanceKm} km`;
-    hudCoins.textContent = `🪙 ${data.coins.toLocaleString()}`;
+    if (hudScore) hudScore.textContent = data.score.toLocaleString();
+    if (hudDistance) hudDistance.textContent = `${data.distanceKm} km`;
+    if (hudCoins) hudCoins.textContent = `🪙 ${data.coins.toLocaleString()}`;
     hudSpeed.textContent = String(data.speedMph);
     hudNitroPct.textContent = `${data.nitro}%`;
     hudNitroFill.style.width = `${data.nitro}%`;
-    hudBest.textContent = `BEST: ${data.bestScore.toLocaleString()}`;
+    if (hudBest) hudBest.textContent = `BEST: ${data.bestScore.toLocaleString()}`;
 
     const wl = data.wantedLevel || 1;
     if (hudWantedStars) {
@@ -280,9 +281,11 @@ const game = new HighwayGame(canvas, {
       'FBI JOINED CHASE!',
       'MAX HEAT • SWAT CONVOY!'
     ];
-    hudChaseStatus.textContent = data.copCloseness > 0.78
-      ? 'WARNING: CLOSING IN!'
-      : heatTitles[wl - 1] || 'POLICE IN PURSUIT';
+    if (hudChaseStatus) {
+      hudChaseStatus.textContent = data.copCloseness > 0.78
+        ? 'WARNING: CLOSING IN!'
+        : heatTitles[wl - 1] || 'POLICE IN PURSUIT';
+    }
 
     if (activeEffectsEl) {
       const list = data.effects || [];
@@ -339,7 +342,7 @@ function syncCoinBadges() {
   titleCoins.textContent = `🪙 ${st.coins.toLocaleString()}`;
   goTotalCoins.textContent = `🪙 ${st.coins.toLocaleString()}`;
   garageCoins.textContent = st.coins.toLocaleString();
-  hudCoins.textContent = `🪙 ${st.coins.toLocaleString()}`;
+  if (hudCoins) hudCoins.textContent = `🪙 ${st.coins.toLocaleString()}`;
 }
 
 function getFilteredCars(st) {
@@ -531,9 +534,12 @@ document.getElementById('btn-title-spectate').addEventListener('click', () => {
   openSpectate('title');
 });
 
-document.getElementById('btn-hud-spectate').addEventListener('click', () => {
-  openSpectate('playing');
-});
+const btnHudSpectate = document.getElementById('btn-hud-spectate');
+if (btnHudSpectate) {
+  btnHudSpectate.addEventListener('click', () => {
+    openSpectate('playing');
+  });
+}
 
 document.getElementById('btn-go-spectate').addEventListener('click', () => {
   openSpectate('gameover');
@@ -543,10 +549,12 @@ document.getElementById('btn-exit-spectate').addEventListener('click', () => {
   closeSpectate();
 });
 
-btnToggleFoot.addEventListener('click', () => {
-  game.toggleOnFoot();
-  btnToggleFoot.blur();
-});
+if (btnToggleFoot) {
+  btnToggleFoot.addEventListener('click', () => {
+    game.toggleOnFoot();
+    btnToggleFoot.blur();
+  });
+}
 
 // Mouse look (Pointer Lock + Drag fallback) for both Free-Fly Spectate & First-Person On-Foot Mode!
 let specDragging = false;
@@ -628,11 +636,13 @@ garageCards.addEventListener('wheel', (e) => {
   }
 }, { passive: false });
 
-btnSound.addEventListener('click', () => {
-  const on = game.toggleSound();
-  btnSound.textContent = on ? '🔊' : '🔇';
-  btnSound.blur();
-});
+if (btnSound) {
+  btnSound.addEventListener('click', () => {
+    const on = game.toggleSound();
+    btnSound.textContent = on ? '🔊' : '🔇';
+    btnSound.blur();
+  });
+}
 
 // Keyboard Controls
 const keyMap = {
@@ -741,7 +751,7 @@ window.addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyM' && !e.repeat) {
       const on = game.toggleSound();
-      btnSound.textContent = on ? '🔊' : '🔇';
+      if (btnSound) btnSound.textContent = on ? '🔊' : '🔇';
     }
     return;
   }
@@ -760,7 +770,7 @@ window.addEventListener('keydown', (e) => {
     game.queueTurn(1);
   } else if (e.code === 'KeyM' && !e.repeat) {
     const on = game.toggleSound();
-    btnSound.textContent = on ? '🔊' : '🔇';
+    if (btnSound) btnSound.textContent = on ? '🔊' : '🔇';
   } else if ((e.code === 'Enter' || e.code === 'Space') && game.state === 'title' && garageScreen.classList.contains('hidden')) {
     e.preventDefault();
     game.startGame();

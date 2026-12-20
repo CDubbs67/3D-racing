@@ -3164,15 +3164,54 @@ const _charBinCache = new Map();
 
 /**
  * Zero-dependency loader for our compact vertex-colored M3D1 binary character meshes
- * converted from the user's 3MF file (works identically on localhost, dist/, and static root publish!).
+ * converted from the user's 3MF file. Automatically verifies the M3D1 magic header and
+ * checks root ./models/, ./public/models/, and module-relative paths so it works identically
+ * on localhost, GitHub Pages / root static publish, and Vite dist/ publish!
  */
 function loadCharacterGeometry(url, maxY = null) {
   let bufPromise = _charBinCache.get(url);
   if (!bufPromise) {
-    bufPromise = fetch(url).then((res) => {
-      if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
-      return res.arrayBuffer();
-    });
+    const fileName = url.split('/').pop();
+    const candidates = [
+      url,
+      `./models/${fileName}`,
+      `./public/models/${fileName}`,
+      `./dist/models/${fileName}`
+    ];
+    try {
+      if (typeof import.meta !== 'undefined' && import.meta.url) {
+        candidates.push(new URL(`../../models/${fileName}`, import.meta.url).href);
+        candidates.push(new URL(`../../public/models/${fileName}`, import.meta.url).href);
+      }
+    } catch {
+      // Ignore URL errors in non-standard loaders
+    }
+    const uniqueCandidates = [...new Set(candidates)];
+
+    bufPromise = (async () => {
+      let lastErr = null;
+      for (const cand of uniqueCandidates) {
+        try {
+          const res = await fetch(cand);
+          if (!res.ok) continue;
+          const ab = await res.arrayBuffer();
+          if (ab.byteLength < 16) continue;
+          const dv = new DataView(ab);
+          // Verify "M3D1" magic bytes so HTML 404 fallback pages never fool the loader
+          if (
+            dv.getUint8(0) === 77 &&
+            dv.getUint8(1) === 51 &&
+            dv.getUint8(2) === 68 &&
+            dv.getUint8(3) === 49
+          ) {
+            return ab;
+          }
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error(`Failed to load M3D1 model: ${url}`);
+    })();
     _charBinCache.set(url, bufPromise);
   }
 
