@@ -370,8 +370,13 @@ kbd {
   touch-action: none;
 }
 
-body.phone-mode #touch-controls {
+body.phone-mode.in-gameplay #touch-controls,
+body.phone-mode.spectating #touch-controls {
   display: flex;
+}
+
+body.phone-mode.spectating .spectate-bottom {
+  display: none;
 }
 
 .phone-only-guide {

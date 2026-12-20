@@ -14,6 +14,7 @@ const touchJoystick = document.getElementById('touch-joystick');
 const touchJoystickKnob = document.getElementById('touch-joystick-knob');
 const touchCarActions = document.getElementById('touch-car-actions');
 const touchFootActions = document.getElementById('touch-foot-actions');
+const touchSpectateActions = document.getElementById('touch-spectate-actions');
 const touchUseBtn = document.getElementById('touch-use-btn');
 
 let isPhoneMode = false;
@@ -225,6 +226,11 @@ const game = new HighwayGame(canvas, {
       garageScreen.classList.add('hidden');
       spectateHud.classList.add('hidden');
       hud.classList.remove('hidden');
+      document.body.classList.add('in-gameplay');
+      document.body.classList.remove('spectating');
+      if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
+      if (touchCarActions) touchCarActions.classList.remove('hidden');
+      if (touchFootActions) touchFootActions.classList.add('hidden');
     }
   },
   onModeChange(info) {
@@ -355,6 +361,8 @@ const game = new HighwayGame(canvas, {
       goNewBest.classList.add('hidden');
     }
     gameoverScreen.classList.remove('hidden');
+    document.body.classList.remove('in-gameplay');
+    resetJoystick();
   }
 });
 
@@ -490,6 +498,8 @@ function openGarage(fromScreen) {
   gameoverScreen.classList.add('hidden');
   hud.classList.add('hidden');
   garageScreen.classList.remove('hidden');
+  document.body.classList.remove('in-gameplay', 'spectating');
+  resetJoystick();
   renderGarage(true);
 }
 
@@ -516,7 +526,12 @@ function openSpectate(fromScreen) {
   gameoverScreen.classList.add('hidden');
   hud.classList.add('hidden');
   spectateHud.classList.remove('hidden');
+  document.body.classList.remove('in-gameplay');
   document.body.classList.add('spectating');
+  if (touchCarActions) touchCarActions.classList.add('hidden');
+  if (touchFootActions) touchFootActions.classList.add('hidden');
+  if (touchSpectateActions) touchSpectateActions.classList.remove('hidden');
+  resetJoystick();
   game.setSpectateMode(true);
 }
 
@@ -524,7 +539,9 @@ function closeSpectate() {
   if (!game.spectateActive) return;
   game.setSpectateMode(false);
   spectateHud.classList.add('hidden');
-  document.body.classList.remove('spectating', 'dragging');
+  document.body.classList.remove('spectating', 'dragging', 'in-gameplay');
+  if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
+  resetJoystick();
   // Since spectate resets the world cleanly, return straight to the clean Title screen
   startScreen.classList.remove('hidden');
 }
@@ -1046,3 +1063,5 @@ bindTapTouchButton('touch-enter-car-btn', () => {
 bindHoldTouchButton('touch-jump-btn', () => game.setFootKey('jump', true), () => game.setFootKey('jump', false));
 bindTapTouchButton('touch-use-btn', () => game.interactOnFoot());
 bindTapTouchButton('touch-cam-btn', () => game.toggleFootView());
+bindHoldTouchButton('touch-spec-up-btn', () => game.setSpectateKey('up', true), () => game.setSpectateKey('up', false));
+bindHoldTouchButton('touch-spec-down-btn', () => game.setSpectateKey('down', true), () => game.setSpectateKey('down', false));

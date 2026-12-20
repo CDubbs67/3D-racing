@@ -61,35 +61,41 @@
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- Touch Controls for Phone / Tablet Mode -->
-      <div id="touch-controls">
-        <div id="touch-joystick" class="touch-joystick" aria-label="Move Joystick">
-          <div class="joystick-ring">
-            <span class="joy-arrow joy-up">▲</span>
-            <span class="joy-arrow joy-down">▼</span>
-            <span class="joy-arrow joy-left">◀</span>
-            <span class="joy-arrow joy-right">▶</span>
-          </div>
-          <div id="touch-joystick-knob" class="joystick-knob"></div>
+    <!-- Touch Controls for Phone / Tablet Mode (Active in Gameplay & Spectate Mode!) -->
+    <div id="touch-controls">
+      <div id="touch-joystick" class="touch-joystick" aria-label="Move Joystick">
+        <div class="joystick-ring">
+          <span class="joy-arrow joy-up">▲</span>
+          <span class="joy-arrow joy-down">▼</span>
+          <span class="joy-arrow joy-left">◀</span>
+          <span class="joy-arrow joy-right">▶</span>
+        </div>
+        <div id="touch-joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <div class="touch-right">
+        <!-- Car Mode Phone Actions -->
+        <div id="touch-car-actions" class="touch-action-grid">
+          <button id="touch-turn-left-btn" class="touch-btn small" aria-label="Turn Left">↶ L</button>
+          <button id="touch-turn-right-btn" class="touch-btn small" aria-label="Turn Right">↷ R</button>
+          <button id="touch-exit-car-btn" class="touch-btn foot-toggle" aria-label="Get Out of Car">🚶 GET OUT</button>
+          <button id="touch-nitro-btn" class="touch-btn nitro" aria-label="Nitro Boost">⚡ NITRO</button>
         </div>
 
-        <div class="touch-right">
-          <!-- Car Mode Phone Actions -->
-          <div id="touch-car-actions" class="touch-action-grid">
-            <button id="touch-turn-left-btn" class="touch-btn small" aria-label="Turn Left">↶ L</button>
-            <button id="touch-turn-right-btn" class="touch-btn small" aria-label="Turn Right">↷ R</button>
-            <button id="touch-exit-car-btn" class="touch-btn foot-toggle" aria-label="Get Out of Car">🚶 GET OUT</button>
-            <button id="touch-nitro-btn" class="touch-btn nitro" aria-label="Nitro Boost">⚡ NITRO</button>
-          </div>
+        <!-- On-Foot Mode Phone Actions -->
+        <div id="touch-foot-actions" class="touch-action-grid hidden">
+          <button id="touch-cam-btn" class="touch-btn small" aria-label="Toggle Camera">👁️ CAM</button>
+          <button id="touch-enter-car-btn" class="touch-btn foot-toggle" aria-label="Get In Car">🚗 GET IN</button>
+          <button id="touch-use-btn" class="touch-btn use-btn" aria-label="Interact">✋ USE</button>
+          <button id="touch-jump-btn" class="touch-btn jump-btn" aria-label="Jump">⬆️ JUMP</button>
+        </div>
 
-          <!-- On-Foot Mode Phone Actions -->
-          <div id="touch-foot-actions" class="touch-action-grid hidden">
-            <button id="touch-cam-btn" class="touch-btn small" aria-label="Toggle Camera">👁️ CAM</button>
-            <button id="touch-enter-car-btn" class="touch-btn foot-toggle" aria-label="Get In Car">🚗 GET IN</button>
-            <button id="touch-use-btn" class="touch-btn use-btn" aria-label="Interact">✋ USE</button>
-            <button id="touch-jump-btn" class="touch-btn jump-btn" aria-label="Jump">⬆️ JUMP</button>
-          </div>
+        <!-- Spectate Mode Phone Actions -->
+        <div id="touch-spectate-actions" class="touch-action-grid hidden">
+          <button id="touch-spec-up-btn" class="touch-btn jump-btn" aria-label="Fly Up">⬆️ UP</button>
+          <button id="touch-spec-down-btn" class="touch-btn foot-toggle" aria-label="Fly Down">⬇️ DOWN</button>
         </div>
       </div>
     </div>
@@ -260,18 +266,11 @@
       </div>
 
       <div class="spectate-bottom">
-        <div class="hud-panel minimap-panel">
-          <canvas id="spec-minimap-canvas" width="164" height="164"></canvas>
-        </div>
         <div class="hud-panel spectate-controls-guide desktop-only-guide">
           <span><strong>Drag Mouse</strong> or <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Look 360°</span>
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly Anywhere</span>
           <span><kbd>SPACE</kbd>/<kbd>E</kbd> Up • <kbd>Q</kbd>/<kbd>C</kbd> Down</span>
           <span><kbd>SHIFT</kbd> Turbo • <strong>Scroll</strong> Speed</span>
-        </div>
-        <div class="hud-panel spectate-controls-guide phone-only-guide">
-          <span><strong>👆 Swipe Screen</strong> Look Around 360°</span>
-          <span>Tap <strong>EXIT SPECTATE</strong> Above to Return</span>
         </div>
       </div>
     </div>
