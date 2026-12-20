@@ -3,13 +3,11 @@ import { SoundEngine } from './audio.js';
 import { CAR_CATALOG, getCarSpec } from './cars.js';
 import {
   AVENUE_COORDS,
-  CAR_LOT_LOOKUP,
   CityMap,
   DRIVEWAY_OPENINGS,
   GRID_MAX,
   GRID_MIN,
   PARKING_LOT_DEFS,
-  PARKING_TOWER_DROPOFF,
   gridIndexToWorld,
   worldToNearestGridIndex
 } from './cityMap.js';
@@ -320,8 +318,7 @@ export class HighwayGame {
       coins: this.totalCoins,
       ownedCars: [...this.ownedCars],
       selectedCarId: this.selectedCarId,
-      catalog: CAR_CATALOG,
-      lotLookup: CAR_LOT_LOOKUP
+      catalog: CAR_CATALOG
     };
   }
 
@@ -528,11 +525,20 @@ export class HighwayGame {
       return { ok: true, action: 'equipped', state: this.getGarageState() };
     }
 
-    return {
-      ok: false,
-      reason: 'Find this car in a Parking Lot and drive it to the Parking Tower to unlock!',
-      state: this.getGarageState()
-    };
+    if (this.totalCoins >= spec.price) {
+      this.totalCoins -= spec.price;
+      this.ownedCars.push(spec.id);
+      this.ownedSet.add(spec.id);
+      this.selectedCarId = spec.id;
+      this.activeCarId = spec.id;
+      this._swapPlayerCarMesh(spec.id);
+      this._saveProgress();
+      this.sound.init();
+      this.sound.playCoin(6);
+      return { ok: true, action: 'bought', state: this.getGarageState() };
+    }
+
+    return { ok: false, reason: 'Not enough coins', state: this.getGarageState() };
   }
 
   _swapPlayerCarMesh(carId) {
@@ -602,7 +608,7 @@ export class HighwayGame {
         onGround: true,
         z: 0,
         yaw: 0,
-        speed: i === 0 ? 5.95 : 5.45,
+        speed: i === 0 ? 5.2 : 4.7,
         inBuilding: false,
         breachTimer: 0,
         stairTarget: null,
@@ -871,48 +877,6 @@ export class HighwayGame {
     this.copWing.rotation.set(0, h.yaw, 0);
 
     this._resetOnFootState();
-    this.hudAccum = 1;
-  }
-
-  /**
-   * Unlocks the car you're currently riding permanently ONLY when you physically drive INSIDE
-   * either of the two glowing emerald drop-off circles at the SE Parking Tower!
-   */
-  _checkParkingTowerDelivery() {
-    if (!this.activeCarId || this.ownedSet.has(this.activeCarId)) return;
-    const dWest = Math.hypot(this.worldX - PARKING_TOWER_DROPOFF.x, this.worldZ - PARKING_TOWER_DROPOFF.z);
-    const dNorth = Math.hypot(this.worldX - PARKING_TOWER_DROPOFF.altX, this.worldZ - PARKING_TOWER_DROPOFF.altZ);
-    const r = PARKING_TOWER_DROPOFF.radius || 5.4;
-    if (dWest > r && dNorth > r) return;
-
-    const spec = getCarSpec(this.activeCarId);
-    this.ownedCars.push(spec.id);
-    this.ownedSet.add(spec.id);
-    this.selectedCarId = spec.id;
-    this.runCoins += 50;
-    this.totalCoins += 50;
-    this.score += 1500;
-    this.copDistance = Math.min(28, this.copDistance + 10);
-    this._saveProgress();
-
-    this.sound.playCoin(8);
-    this.fx.spawnSparks(this.worldX, 1.4, this.worldZ, 38, {
-      speedMin: 4,
-      speedMax: 13,
-      upMin: 3,
-      upMax: 9,
-      biasZ: 0,
-      lifeMin: 0.35,
-      lifeMax: 0.85
-    });
-
-    if (this.callbacks.onCarUnlocked) {
-      this.callbacks.onCarUnlocked({
-        car: spec,
-        ownedCount: this.ownedCars.length,
-        totalCount: CAR_CATALOG.length
-      });
-    }
     this.hudAccum = 1;
   }
 
@@ -2168,18 +2132,15 @@ export class HighwayGame {
           this.parkedCarPos.x, 1.0, this.parkedCarPos.z, 5.8
         );
       }
-      // 1b. Steal & Ride ANY of the 100 unique cars parked in the 8 downtown Parking Lots!
+      // 1b. Ride ANY of the 100 unique cars parked in the 8 downtown Parking Lots!
       if (this.city && this.city.parkingLotStalls) {
         for (const st of this.city.parkingLotStalls) {
           if (st.taken || st.spec.id === this.activeCarId) continue;
-          const unlocked = this.ownedSet.has(st.spec.id);
           consider(
             {
               type: 'lot_car',
               stall: st,
-              prompt: unlocked
-                ? `[E] DRIVE ${st.spec.name} (UNLOCKED)`
-                : `[E] STEAL ${st.spec.name} → BRING TO PARKING TOWER!`
+              prompt: `[E] DRIVE ${st.spec.name}`
             },
             st.x, 1.0, st.z, 4.7
           );
@@ -2483,7 +2444,7 @@ export class HighwayGame {
       (this.caffeineBoostTimer > 0 ? 1.35 : 1.0) *
       (this.activeEffects.turbo > 0 ? 1.45 : 1.0) *
       (this.activeEffects.slow > 0 ? 0.58 : 1.0);
-    const moveSpeed = (k.sprint ? 11.4 : 6.6) * boostMult;
+    const moveSpeed = (k.sprint ? 12.6 : 7.4) * boostMult;
     let moving = false;
 
     // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
@@ -2747,18 +2708,18 @@ export class HighwayGame {
     const h = HEADINGS[this.headingIdx];
     const perf = getCarSpec(this.activeCarId || this.selectedCarId).perf;
     const progression = Math.min(1, this.distance / 3200);
-    this.baseSpeed = (35 + progression * 29) * perf.speedMult;
+    this.baseSpeed = (40 + progression * 30) * perf.speedMult;
 
     const wantsNitro = this.keys.nitro && this.nitro > 4;
     this.nitroActive = wantsNitro;
 
     let targetSpeed = this.baseSpeed;
     if (this.nitroActive) {
-      targetSpeed *= 1.38;
+      targetSpeed *= 1.40;
       this.nitro = Math.max(0, this.nitro - (36 / perf.nitroMult) * dt);
     } else {
       this.nitro = Math.min(100, this.nitro + (8.5 * perf.nitroMult) * dt);
-      if (this.keys.up) targetSpeed += 6.5 * perf.speedMult;
+      if (this.keys.up) targetSpeed += 9.5 * perf.speedMult;
       if (this.keys.down) targetSpeed = Math.max(16, targetSpeed - 18);
     }
     if (this.activeEffects.turbo > 0) targetSpeed *= 1.32;
@@ -2822,10 +2783,10 @@ export class HighwayGame {
     for (const op of DRIVEWAY_OPENINGS) {
       if (op.axis !== h.axis || Math.abs(roadCenter - op.coord) > 1.0) continue;
       if (Math.abs(alongRoad - op.center) > op.halfW - 0.4) continue;
-      const edgeThreshold = op.isTower ? ROAD_HALF_WIDTH - 2.6 : ROAD_HALF_WIDTH - 0.6;
+      const edgeThreshold = ROAD_HALF_WIDTH - 0.6;
       if (lateralWorld * op.side >= edgeThreshold && steerWorld * op.side > 0) {
         this.freeDriving = true;
-        this.freeDriveSpeed = Math.min(op.isTower ? 18 : 20, Math.max(12, this.speed * 0.48));
+        this.freeDriveSpeed = Math.min(20, Math.max(12, this.speed * 0.48));
         this.remergeCooldown = 0.75;
         this.turning = null;
         this.queuedTurn = 0;
@@ -2960,14 +2921,17 @@ export class HighwayGame {
     const mph = Math.round(this.speed * 2.24);
     if (mph > this.topSpeedMph) this.topSpeedMph = mph;
 
-    // Police chase pressure
-    if (this.nitroActive) {
-      this.copDistance = Math.min(28, this.copDistance + 6.5 * dt);
+    // You're faster than the cops! Clean driving, Gas, Nitro & Turbo pull away; only braking/scraping/slow-mo lets them catch up!
+    if (this.nitroActive || this.activeEffects.turbo > 0) {
+      this.copDistance = Math.min(45, this.copDistance + 10.5 * dt);
     } else if (this.keys.down) {
-      this.copDistance = Math.max(0, this.copDistance - 11.0 * dt);
+      this.copDistance = Math.max(0, this.copDistance - 9.0 * dt);
+    } else if (this.activeEffects.slow > 0) {
+      this.copDistance = Math.max(2.0, this.copDistance - 5.0 * dt);
+    } else if (this.keys.up) {
+      this.copDistance = Math.min(45, this.copDistance + 5.8 * dt);
     } else {
-      const desiredCopDist = Math.max(6.5, 16 - progression * 5.5);
-      this.copDistance += (desiredCopDist - this.copDistance) * dt * 0.45;
+      this.copDistance = Math.min(45, this.copDistance + 2.4 * dt);
     }
 
     if (this.copDistance <= 0.25) {
@@ -2999,7 +2963,6 @@ export class HighwayGame {
 
     this._updatePickupsAndEffects(dt);
     this._updateCoins(dt, h);
-    this._checkParkingTowerDelivery();
 
     if (this._updateTrafficCars(dt, h)) {
       return;
@@ -3185,7 +3148,6 @@ export class HighwayGame {
     this._updatePickupsAndEffects(dt);
     this._updateCoins(dt, null);
     this._updateTrafficCars(dt, null);
-    this._checkParkingTowerDelivery();
 
     // Seamlessly merge into high-speed Highway Chase Mode once you drive completely out onto ANY paved avenue!
     if (this.remergeCooldown > 0) {
@@ -3517,9 +3479,9 @@ export class HighwayGame {
     else if (this.distance >= 900) nextWanted = 2;
     this.wantedLevel = Math.max(prevWanted, nextWanted);
 
-    const t = THREE.MathUtils.clamp(this.copDistance / 28, 0, 1);
-    // Row 1: BOTH Police Cruisers tight behind your rear bumper (4.6m..5.9m)
-    const copBack = 4.6 + t * 1.3;
+    const t = THREE.MathUtils.clamp(this.copDistance / 45, 0, 1);
+    // Row 1: Police Cruisers visibly drop back (4.6m..12.4m behind) as you outrun them!
+    const copBack = 4.6 + t * 7.8;
     const pt = this._sampleTrailBack(copBack);
     const rx = Math.cos(pt.yaw);
     const rz = -Math.sin(pt.yaw);
@@ -3544,9 +3506,9 @@ export class HighwayGame {
     this._spinWheels(this.copLead, this.speed, dt);
     this._spinWheels(this.copWing, this.speed, dt);
 
-    // Row 2 Center (9.1m..10.4m back — 100% INSIDE the chase camera frame!): Military M1A2 Tank joins at 160m+!
+    // Row 2 Center: Military M1A2 Tank trails behind the lead police cruisers
     if (this.wantedLevel >= 2) {
-      const tankPt = this._sampleTrailBack(9.1 + t * 1.3);
+      const tankPt = this._sampleTrailBack(9.1 + t * 7.8);
       const tRx = Math.cos(tankPt.yaw);
       const tRz = -Math.sin(tankPt.yaw);
       const tankSway = Math.sin(this.sirenClock * 0.7) * 0.35;
@@ -3612,9 +3574,9 @@ export class HighwayGame {
       this.heliUnit.userData.searchHub.lookAt(spotX, 0.25, spotZ);
     }
 
-    // Row 2 Left Flank (8.6m..9.8m back — 100% VISIBLE beside Tank & Police!): FBI Tactical SUV joins at 540m+!
+    // Row 2 Left Flank: FBI Tactical SUV
     if (this.wantedLevel >= 4) {
-      const fbiPt = this._sampleTrailBack(8.6 + t * 1.2);
+      const fbiPt = this._sampleTrailBack(8.6 + t * 7.8);
       const fRx = Math.cos(fbiPt.yaw);
       const fRz = -Math.sin(fbiPt.yaw);
       const fx = fbiPt.x + fRx * (-4.25 + Math.sin(this.sirenClock * 1.5) * 0.22);
@@ -3633,9 +3595,9 @@ export class HighwayGame {
       this._spinWheels(this.fbiUnit, this.speed, dt);
     }
 
-    // Row 2 Right Flank (8.9m..10.1m back — 100% VISIBLE beside Tank & Police!): SWAT BearCat joins at 760m+!
+    // Row 2 Right Flank: SWAT BearCat
     if (this.wantedLevel >= 5) {
-      const swatPt = this._sampleTrailBack(8.9 + t * 1.2);
+      const swatPt = this._sampleTrailBack(8.9 + t * 7.8);
       const sRx = Math.cos(swatPt.yaw);
       const sRz = -Math.sin(swatPt.yaw);
       const sx = swatPt.x + sRx * (4.25 - Math.sin(this.sirenClock * 1.3) * 0.22);
@@ -4141,9 +4103,6 @@ export class HighwayGame {
       wantedLevel: this.wantedLevel,
       onFoot: this.onFoot,
       insideBuilding: this.insidePortal ? this.insidePortal.name : null,
-      deliveringCar: (!this.onFoot && this.activeCarId && !this.ownedSet.has(this.activeCarId))
-        ? getCarSpec(this.activeCarId).name
-        : null,
       effects,
       mapState: {
         x: this.onFoot ? this.foot.x : this.worldX,
@@ -4157,8 +4116,6 @@ export class HighwayGame {
         heli: this.heliUnit && this.heliUnit.visible ? { x: this.heliUnit.position.x, z: this.heliUnit.position.z } : null,
         fbi: this.fbiUnit && this.fbiUnit.visible ? { x: this.fbiUnit.position.x, z: this.fbiUnit.position.z } : null,
         swat: this.swatUnit && this.swatUnit.visible ? { x: this.swatUnit.position.x, z: this.swatUnit.position.z } : null,
-        delivering: !!(this.activeCarId && !this.ownedSet.has(this.activeCarId)),
-        dropoff: PARKING_TOWER_DROPOFF,
         parkingLots: PARKING_LOT_DEFS,
         pickups: this.pickups.map((p) => ({
           x: p.position.x,

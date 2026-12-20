@@ -15,9 +15,6 @@ const hudCoins = document.getElementById('hud-coins');
 const hudSpeed = document.getElementById('hud-speed');
 const hudNitroPct = document.getElementById('hud-nitro-pct');
 const hudNitroFill = document.getElementById('hud-nitro-fill');
-const hudCopBar = document.getElementById('hud-cop-bar');
-const hudCopMarker = document.getElementById('hud-cop-marker');
-const hudCopDistance = document.getElementById('hud-cop-distance');
 const hudChaseStatus = document.getElementById('hud-chase-status');
 const hudWantedStars = document.getElementById('hud-wanted-stars');
 const hudBest = document.getElementById('hud-best');
@@ -26,7 +23,6 @@ const btnToggleFoot = document.getElementById('btn-toggle-foot');
 const fpCrosshair = document.getElementById('fp-crosshair');
 const fpInteractPrompt = document.getElementById('fp-interact-prompt');
 const fpLocationPill = document.getElementById('fp-location-pill');
-const deliveryBanner = document.getElementById('delivery-banner');
 const activeEffectsEl = document.getElementById('active-effects');
 const controlsHint = document.getElementById('controls-hint');
 const minimapCanvas = document.getElementById('minimap-canvas');
@@ -111,21 +107,6 @@ function drawMinimap(ms, targetCanvas = minimapCanvas, targetCtx = minimapCtx) {
       ctx.arc(toMap(pk.x), toMap(pk.z), 2.3, 0, Math.PI * 2);
       ctx.fill();
     }
-  }
-
-  // Highlight the SE Parking Tower Unlock Drop-Off Bay with a pulsing emerald beacon!
-  if (ms.dropoff) {
-    const dx = toMap(ms.dropoff.x);
-    const dz = toMap(ms.dropoff.z);
-    ctx.strokeStyle = '#24ff88';
-    ctx.lineWidth = ms.delivering ? 2.4 : 1.4;
-    ctx.beginPath();
-    ctx.arc(dx, dz, ms.delivering ? 6.5 : 4.2, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = '#24ff88';
-    ctx.beginPath();
-    ctx.arc(dx, dz, 2.5, 0, Math.PI * 2);
-    ctx.fill();
   }
 
   // Draw pursuing police cruisers & escalating units (Tank, FBI, SWAT, Helicopter)
@@ -219,7 +200,6 @@ let garageReturnScreen = 'title'; // 'title' | 'gameover'
 let spectateReturnScreen = 'title'; // 'title' | 'playing' | 'gameover'
 let previewedCarId = null;
 let activeGarageFilter = 'All';
-let unlockBannerTimer = null;
 
 const game = new HighwayGame(canvas, {
   onStateChange(state) {
@@ -230,18 +210,6 @@ const game = new HighwayGame(canvas, {
       spectateHud.classList.add('hidden');
       hud.classList.remove('hidden');
     }
-  },
-  onCarUnlocked(info) {
-    if (unlockBannerTimer) clearTimeout(unlockBannerTimer);
-    deliveryBanner.textContent = `🔓 UNLOCKED ${info.car.name}! (${info.ownedCount}/${info.totalCount}) — EQUIP ANYTIME IN GARAGE!`;
-    deliveryBanner.classList.remove('hidden');
-    deliveryBanner.classList.add('unlocked');
-    unlockBannerTimer = setTimeout(() => {
-      unlockBannerTimer = null;
-      deliveryBanner.classList.remove('unlocked');
-      deliveryBanner.classList.add('hidden');
-    }, 4200);
-    syncCoinBadges();
   },
   onModeChange(info) {
     const onFoot = !!info.onFoot;
@@ -301,12 +269,6 @@ const game = new HighwayGame(canvas, {
     hudNitroFill.style.width = `${data.nitro}%`;
     hudBest.textContent = `BEST: ${data.bestScore.toLocaleString()}`;
 
-    const pct = Math.max(8, Math.min(96, Math.round(data.copCloseness * 96)));
-    hudCopBar.style.width = `${pct}%`;
-    hudCopMarker.style.left = `${pct}%`;
-    hudCopDistance.textContent = data.copDistance > 0
-      ? `COPS: ${data.copDistance}m ${data.onFoot ? 'AWAY' : 'BEHIND'}`
-      : 'COPS RIGHT ON YOU!';
     const wl = data.wantedLevel || 1;
     if (hudWantedStars) {
       hudWantedStars.textContent = '★'.repeat(wl) + '☆'.repeat(5 - wl);
@@ -321,15 +283,6 @@ const game = new HighwayGame(canvas, {
     hudChaseStatus.textContent = data.copCloseness > 0.78
       ? 'WARNING: CLOSING IN!'
       : heatTitles[wl - 1] || 'POLICE IN PURSUIT';
-
-    if (!unlockBannerTimer) {
-      if (data.deliveringCar) {
-        deliveryBanner.textContent = `🚗 DRIVE ${data.deliveringCar} INTO THE GREEN CIRCLE AT PARKING TOWER (SE) TO UNLOCK!`;
-        deliveryBanner.classList.remove('hidden', 'unlocked');
-      } else {
-        deliveryBanner.classList.add('hidden');
-      }
-    }
 
     if (activeEffectsEl) {
       const list = data.effects || [];
@@ -401,7 +354,7 @@ function renderGarage(scrollActiveIntoView = false) {
   const st = game.getGarageState();
   syncCoinBadges();
 
-  garageOwnedCount.textContent = `${st.ownedCars.length} / ${st.catalog.length} UNLOCKED`;
+  garageOwnedCount.textContent = `${st.ownedCars.length} / ${st.catalog.length} OWNED`;
 
   // Filter tabs
   const tiers = ['All', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend'];
@@ -414,7 +367,7 @@ function renderGarage(scrollActiveIntoView = false) {
       : t === 'Owned'
         ? st.ownedCars.length
         : st.catalog.filter((c) => c.tier === t).length;
-    btn.textContent = `${t === 'Owned' ? 'Unlocked' : t} (${count})`;
+    btn.textContent = `${t} (${count})`;
     btn.addEventListener('click', () => {
       activeGarageFilter = t;
       const list = getFilteredCars(game.getGarageState());
@@ -435,13 +388,10 @@ function renderGarage(scrollActiveIntoView = false) {
   const activeCar = st.catalog.find((c) => c.id === previewedCarId) || st.catalog[0];
   const isOwned = st.ownedCars.includes(activeCar.id);
   const isEquipped = st.selectedCarId === activeCar.id;
-  const lotInfo = st.lotLookup ? st.lotLookup[activeCar.id] : null;
 
-  garageCarMeta.textContent = `#${activeCar.index} / ${st.catalog.length} • ${activeCar.tier.toUpperCase()} • ${lotInfo ? lotInfo.lotName : activeCar.finish.toUpperCase()}`;
+  garageCarMeta.textContent = `#${activeCar.index} / ${st.catalog.length} • ${activeCar.tier.toUpperCase()} • ${activeCar.finish.toUpperCase()}`;
   garageCarName.textContent = activeCar.name;
-  garageCarTagline.textContent = isOwned
-    ? activeCar.tagline
-    : `Find at ${lotInfo ? lotInfo.lotName : 'a Parking Lot'} & drive to Parking Tower (SE) to unlock!`;
+  garageCarTagline.textContent = activeCar.tagline;
   gStatSpeed.style.width = `${activeCar.stats.speed}%`;
   gStatHandling.style.width = `${activeCar.stats.handling}%`;
   gStatNitro.style.width = `${activeCar.stats.nitro}%`;
@@ -452,8 +402,11 @@ function renderGarage(scrollActiveIntoView = false) {
   } else if (isOwned) {
     btnGarageAction.textContent = 'EQUIP CAR';
     btnGarageAction.disabled = false;
+  } else if (st.coins >= activeCar.price) {
+    btnGarageAction.textContent = `BUY FOR 🪙 ${activeCar.price.toLocaleString()}`;
+    btnGarageAction.disabled = false;
   } else {
-    btnGarageAction.textContent = `🔒 DELIVER TO PARKING TOWER`;
+    btnGarageAction.textContent = `NEED 🪙 ${activeCar.price.toLocaleString()}`;
     btnGarageAction.disabled = true;
   }
 
@@ -462,7 +415,6 @@ function renderGarage(scrollActiveIntoView = false) {
   for (const car of list) {
     const owned = st.ownedCars.includes(car.id);
     const equipped = st.selectedCarId === car.id;
-    const cLot = st.lotLookup ? st.lotLookup[car.id] : null;
     const card = document.createElement('button');
     card.className = `car-card${car.id === previewedCarId ? ' active' : ''}`;
     card.innerHTML = `
@@ -473,7 +425,7 @@ function renderGarage(scrollActiveIntoView = false) {
       <div class="car-swatch" style="background: ${car.swatch}"></div>
       <div class="car-card-name">${car.name}</div>
       <div class="car-card-status${owned ? ' owned' : ''}">
-        ${equipped ? '✓ EQUIPPED' : owned ? '✓ UNLOCKED' : `🔒 ${cLot ? cLot.lotShort : 'LOCKED'}`}
+        ${equipped ? '✓ EQUIPPED' : owned ? '✓ OWNED' : `🪙 ${car.price.toLocaleString()}`}
       </div>
     `;
     card.addEventListener('click', () => {

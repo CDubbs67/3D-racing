@@ -56,7 +56,7 @@ export const MAP_LANDMARKS = [
   { bx: 108, bz: 0, label: 'TECH HUB', color: '#44ffd2' },
   { bx: -108, bz: 108, label: 'HOTEL', color: '#ff8fab' },
   { bx: 0, bz: 108, label: 'HOSPITAL', color: '#ff595e' },
-  { bx: 108, bz: 108, label: 'P TOWER', color: '#24ff88', isParkingTower: true }
+  { bx: 108, bz: 108, label: 'PARKING', color: '#94a3b8' }
 ];
 
 // 8 Verified Zero-Collision Downtown Surface Parking Lots holding EXACTLY 100 unique cars (1 of each CAR_CATALOG[0..99]!)
@@ -71,28 +71,16 @@ export const PARKING_LOT_DEFS = [
   { id: 'hotel_lot',    name: 'GRAND HOTEL LOT',      short: 'HOTEL LOT',    cx: -82,  cz: 124,  w: 34, d: 24, cols: 7, rows: 2, roadIdx: 1, axis: 'ns', headingIdx: 0 }  // 14 cars
 ]; // Total: 12 + 10 + 14 + 12 + 10 + 14 + 14 + 14 = EXACTLY 100 CARS!
 
-export const PARKING_TOWER_DROPOFF = {
-  x: 68,
-  z: 94,
-  altX: 92,
-  altZ: 74,
-  radius: 5.4,
-  towerX: 92,
-  towerZ: 94
-};
-
-// Single-source-of-truth open driveway gaps through concrete sidewalk barriers (all 8 Parking Lots + BOTH SE Parking Tower Circles!)
+// Single-source-of-truth open driveway gaps through concrete sidewalk barriers (all 8 Parking Lots!)
 export const DRIVEWAY_OPENINGS = [
-  { axis: 'ns', coord: 54,   side: 1,  center: 0,    halfW: 6.5, isTower: false }, // East Tech Lot
-  { axis: 'ns', coord: 54,   side: 1,  center: 94,   halfW: 7.5, isTower: true  }, // SE Parking Tower West Circle (68, 94)
-  { axis: 'ew', coord: 54,   side: 1,  center: 92,   halfW: 7.5, isTower: true  }, // SE Parking Tower North Circle (92, 74)
-  { axis: 'ns', coord: -54,  side: -1, center: -34,  halfW: 6.5, isTower: false }, // Metro Bank Lot
-  { axis: 'ns', coord: -54,  side: -1, center: 124,  halfW: 6.5, isTower: false }, // Grand Hotel Lot
-  { axis: 'ns', coord: 162,  side: -1, center: -92,  halfW: 6.5, isTower: false }, // Police HQ Lot
-  { axis: 'ew', coord: -54,  side: -1, center: -26,  halfW: 6.5, isTower: false }, // Apex West Lot
-  { axis: 'ew', coord: -54,  side: -1, center: 26,   halfW: 6.5, isTower: false }, // Apex East Lot
-  { axis: 'ew', coord: 54,   side: 1,  center: 20,   halfW: 6.5, isTower: false }, // Hospital Lot
-  { axis: 'ns', coord: -54,  side: -1, center: -138, halfW: 6.5, isTower: false }  // First Nat Bank Lot
+  { axis: 'ns', coord: 54,   side: 1,  center: 0,    halfW: 6.5 }, // East Tech Lot
+  { axis: 'ns', coord: -54,  side: -1, center: -34,  halfW: 6.5 }, // Metro Bank Lot
+  { axis: 'ns', coord: -54,  side: -1, center: 124,  halfW: 6.5 }, // Grand Hotel Lot
+  { axis: 'ns', coord: 162,  side: -1, center: -92,  halfW: 6.5 }, // Police HQ Lot
+  { axis: 'ew', coord: -54,  side: -1, center: -26,  halfW: 6.5 }, // Apex West Lot
+  { axis: 'ew', coord: -54,  side: -1, center: 26,   halfW: 6.5 }, // Apex East Lot
+  { axis: 'ew', coord: 54,   side: 1,  center: 20,   halfW: 6.5 }, // Hospital Lot
+  { axis: 'ns', coord: -54,  side: -1, center: -138, halfW: 6.5 }  // First Nat Bank Lot
 ];
 
 // Map every car ID (0..99) to its assigned Parking Lot so the Garage can tell players where to find each car!
@@ -1513,70 +1501,7 @@ export class CityMap {
           this._addWorldBox(blk.position.x + px, 0, blk.position.z + pz, 1.2, 16, 1.2, false);
         }
       }
-      this._addSign(blk, 'P  PARKING TOWER', 'UNLOCK DROP-OFF • DRIVE HERE', 16, 4.2, -33.4, 12.5, -14, -Math.PI / 2, '#073b22', '#24ff88');
-
-      // Glowing Paved Parking Tower Unlock Drop-Off Bays (BOTH West & North open driveways straight from the avenues!)
-      const dropPadMat = new THREE.MeshStandardMaterial({ color: 0x162420, roughness: 0.85 });
-      const dropLineMat = new THREE.MeshBasicMaterial({ color: 0x24ff88 });
-
-      // 1. West Drop-Off Bay (world x = 68, z = 94) with full paved driveway apron to East Civic Ave (x = 54)
-      const dropPad = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 14.4), dropPadMat);
-      dropPad.rotation.x = -Math.PI / 2;
-      dropPad.position.set(-40.5, 0.058, -14);
-      blk.add(dropPad);
-      for (const ez of [-6.9, 6.9]) {
-        const edge = new THREE.Mesh(new THREE.PlaneGeometry(16.5, 0.28), dropLineMat);
-        edge.rotation.x = -Math.PI / 2;
-        edge.position.set(-40.5, 0.072, -14 + ez);
-        blk.add(edge);
-      }
-
-      // 2. North Drop-Off Bay (world x = 92, z = 74) with full paved driveway apron to South Civic Ave (z = 54)
-      const dropPadN = new THREE.Mesh(new THREE.PlaneGeometry(14.4, 20.5), dropPadMat);
-      dropPadN.rotation.x = -Math.PI / 2;
-      dropPadN.position.set(-16, 0.058, -37.5);
-      blk.add(dropPadN);
-      for (const ex of [-6.9, 6.9]) {
-        const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 20.5), dropLineMat);
-        edge.rotation.x = -Math.PI / 2;
-        edge.position.set(-16 + ex, 0.072, -37.5);
-        blk.add(edge);
-      }
-
-      const dropRingMat = new THREE.MeshBasicMaterial({
-        color: 0x24ff88,
-        transparent: true,
-        opacity: 0.88,
-        side: THREE.DoubleSide
-      });
-      const dropRing = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 32), dropRingMat);
-      dropRing.rotation.x = -Math.PI / 2;
-      dropRing.position.set(-40, 0.095, -14);
-      blk.add(dropRing);
-
-      const dropBeamMat = new THREE.MeshBasicMaterial({
-        color: 0x24ff88,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false
-      });
-      const dropBeam = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 22, 20, 1, true), dropBeamMat);
-      dropBeam.position.set(-40, 11, -14);
-      blk.add(dropBeam);
-
-      // North-facing Drop-Off Circle & glowing emerald beacon beam (world x = 92, z = 74)
-      const dropRingN = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 32), dropRingMat);
-      dropRingN.rotation.x = -Math.PI / 2;
-      dropRingN.position.set(-16, 0.095, -34);
-      blk.add(dropRingN);
-
-      const dropBeamN = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.6, 22, 20, 1, true), dropBeamMat);
-      dropBeamN.position.set(-16, 11, -34);
-      blk.add(dropBeamN);
-
-      this.dropoffBeacon = { ring: dropRing, ringN: dropRingN, beam: dropBeam, beamN: dropBeamN, ringMat: dropRingMat, beamMat: dropBeamMat };
+      this._addSign(blk, 'P  PARKING TOWER', 'DOWNTOWN MULTI-LEVEL GARAGE', 16, 4.2, -33.4, 12.5, -14, -Math.PI / 2, '#0c2448', '#78d2ff');
 
       // Brick Work Lofts & Business Center
       addOfficeBuilding(blk, 22, -10, 26, 30, 32, 2, true);
@@ -1723,7 +1648,7 @@ export class CityMap {
       this._addSign(
         this.scene,
         `P  ${def.short}`,
-        `${def.cols * def.rows} CARS • DRIVE TO TOWER`,
+        `${def.cols * def.rows} CARS • PUBLIC PARKING`,
         4.6, 1.45,
         def.cx - def.w * 0.5 + 0.8, 3.7, def.cz - def.d * 0.5 + 0.8,
         0, '#0c2d68', '#ffcf38'
@@ -1795,11 +1720,6 @@ export class CityMap {
           car.rotation.set(0, st.yaw, 0);
           lot.group.add(car);
           st.mesh = car;
-
-          const ring = new THREE.Mesh(lot.ringGeo, lot.ringMat);
-          ring.position.set(st.x, 0.085, st.z);
-          lot.group.add(ring);
-          st.ring = ring;
         }
       }
       lot.group.visible = near;
@@ -1807,7 +1727,6 @@ export class CityMap {
         for (const st of lot.stalls) {
           const isHidden = st.taken || st.spec.id === hiddenCarId;
           if (st.mesh) st.mesh.visible = !isHidden;
-          if (st.ring) st.ring.visible = !isHidden && !(ownedSet && ownedSet.has(st.spec.id));
         }
       }
     }
@@ -1882,15 +1801,6 @@ export class CityMap {
 
     if (this.stockTickerTex) {
       this.stockTickerTex.offset.x += dt * 0.16;
-    }
-
-    if (this.dropoffBeacon) {
-      const pulse = 0.55 + 0.45 * Math.sin(this.fountainClock * 4.5);
-      this.dropoffBeacon.ringMat.opacity = 0.50 + pulse * 0.48;
-      this.dropoffBeacon.beamMat.opacity = 0.09 + pulse * 0.14;
-      const sc = 0.96 + pulse * 0.08;
-      this.dropoffBeacon.ring.scale.set(sc, sc, 1);
-      this.dropoffBeacon.ringN.scale.set(sc, sc, 1);
     }
 
     if (this.fountainMistSprites) {
