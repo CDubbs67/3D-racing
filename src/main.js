@@ -2,12 +2,21 @@ import { AVENUE_COORDS, MAP_LANDMARKS } from './game/cityMap.js';
 import { HighwayGame } from './game/HighwayGame.js';
 
 const canvas = document.getElementById('game-canvas');
+const devicePromptScreen = document.getElementById('device-prompt-screen');
+const btnSwitchDevice = document.getElementById('btn-switch-device');
 const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const garageScreen = document.getElementById('garage-screen');
 const hud = document.getElementById('hud');
 const sirenVignette = document.getElementById('siren-vignette');
 const fpsMeter = document.getElementById('fps-meter');
+const touchJoystick = document.getElementById('touch-joystick');
+const touchJoystickKnob = document.getElementById('touch-joystick-knob');
+const touchCarActions = document.getElementById('touch-car-actions');
+const touchFootActions = document.getElementById('touch-foot-actions');
+const touchUseBtn = document.getElementById('touch-use-btn');
+
+let isPhoneMode = false;
 
 // HUD elements
 const hudScore = document.getElementById('hud-score');
@@ -224,6 +233,9 @@ const game = new HighwayGame(canvas, {
     fpCrosshair.classList.toggle('hidden', !onFoot);
     fpLocationPill.classList.toggle('hidden', !onFoot);
     if (!onFoot) {
+      if (touchCarActions) touchCarActions.classList.remove('hidden');
+      if (touchFootActions) touchFootActions.classList.add('hidden');
+      if (touchUseBtn) touchUseBtn.classList.remove('ready');
       fpInteractPrompt.classList.add('hidden');
       if (document.pointerLockElement === canvas && document.exitPointerLock) {
         document.exitPointerLock();
@@ -242,10 +254,14 @@ const game = new HighwayGame(canvas, {
           '<span><kbd>G</kbd> Exit Car</span>' +
           '<span><kbd>M</kbd> Sound</span>';
     } else {
+      if (touchCarActions) touchCarActions.classList.add('hidden');
+      if (touchFootActions) touchFootActions.classList.remove('hidden');
       if (btnToggleFoot) btnToggleFoot.textContent = '🚗 GET IN CAR (G)';
       fpLocationPill.textContent = info.insideBuilding
         ? `🏛️ INSIDE ${info.insideBuilding} • CLIMB STAIRS & LOOT!`
-        : '🏃 FIRST-PERSON ON FOOT • CLICK SCREEN FOR MOUSE LOOK';
+        : isPhoneMode
+          ? '🏃 ON FOOT • SWIPE SCREEN TO LOOK AROUND'
+          : '🏃 FIRST-PERSON ON FOOT • CLICK SCREEN FOR MOUSE LOOK';
       controlsHint.innerHTML =
         '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>' +
         '<span><kbd>SHIFT</kbd> Sprint</span>' +
@@ -257,10 +273,12 @@ const game = new HighwayGame(canvas, {
   },
   onInteractPrompt(text) {
     if (text && game.onFoot) {
-      fpInteractPrompt.textContent = text;
+      fpInteractPrompt.textContent = isPhoneMode ? text.replace(/\[E(?: \/ G)?\]\s*/i, '✋ ') : text;
       fpInteractPrompt.classList.remove('hidden');
+      if (touchUseBtn) touchUseBtn.classList.add('ready');
     } else {
       fpInteractPrompt.classList.add('hidden');
+      if (touchUseBtn) touchUseBtn.classList.remove('ready');
     }
   },
   onSpectateUpdate(info) {
@@ -566,6 +584,7 @@ let specLastX = 0;
 let specLastY = 0;
 
 canvas.addEventListener('mousedown', (e) => {
+  if (isPhoneMode) return;
   if (game.onFoot && game.state === 'playing') {
     if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
       try {
@@ -587,6 +606,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+  if (isPhoneMode) return;
   if (game.onFoot && game.state === 'playing') {
     if (document.pointerLockElement === canvas) {
       game.rotateFootCamera(-e.movementX * 0.0028, -e.movementY * 0.0024);
@@ -775,7 +795,7 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyM' && !e.repeat) {
     const on = game.toggleSound();
     if (btnSound) btnSound.textContent = on ? '🔊' : '🔇';
-  } else if ((e.code === 'Enter' || e.code === 'Space') && game.state === 'title' && garageScreen.classList.contains('hidden')) {
+  } else if ((e.code === 'Enter' || e.code === 'Space') && game.state === 'title' && garageScreen.classList.contains('hidden') && (!devicePromptScreen || devicePromptScreen.classList.contains('hidden'))) {
     e.preventDefault();
     game.startGame();
   } else if ((e.code === 'KeyR' || e.code === 'Enter') && game.state === 'gameover' && garageScreen.classList.contains('hidden')) {
@@ -796,26 +816,228 @@ window.addEventListener('keyup', (e) => {
   }
 });
 
-// Touch Controls
-function bindTouchButton(id, action) {
-  const btn = document.getElementById(id);
-  if (!btn) return;
-  const start = (e) => {
-    e.preventDefault();
-    game.setInput(action, true);
-  };
-  const end = (e) => {
-    e.preventDefault();
-    game.setInput(action, false);
-  };
-  btn.addEventListener('touchstart', start, { passive: false });
-  btn.addEventListener('touchend', end, { passive: false });
-  btn.addEventListener('touchcancel', end, { passive: false });
-  btn.addEventListener('mousedown', start);
-  btn.addEventListener('mouseup', end);
-  btn.addEventListener('mouseleave', end);
+// --- Device Selection (Phone / Tablet vs Computer) ---
+function setDeviceMode(phone) {
+  isPhoneMode = !!phone;
+  document.body.classList.toggle('phone-mode', isPhoneMode);
+  if (btnSwitchDevice) {
+    btnSwitchDevice.textContent = isPhoneMode ? '📱 CONTROLS: PHONE (TAP TO SWITCH)' : '💻 CONTROLS: COMPUTER (CLICK TO SWITCH)';
+  }
+  if (devicePromptScreen) devicePromptScreen.classList.add('hidden');
+  if (game.state === 'title' && garageScreen.classList.contains('hidden') && !game.spectateActive) {
+    startScreen.classList.remove('hidden');
+  }
 }
 
-bindTouchButton('touch-left-btn', 'left');
-bindTouchButton('touch-right-btn', 'right');
-bindTouchButton('touch-nitro-btn', 'nitro');
+const btnChoosePhone = document.getElementById('btn-choose-phone');
+const btnChooseComputer = document.getElementById('btn-choose-computer');
+if (btnChoosePhone) btnChoosePhone.addEventListener('click', () => setDeviceMode(true));
+if (btnChooseComputer) btnChooseComputer.addEventListener('click', () => setDeviceMode(false));
+if (btnSwitchDevice) {
+  btnSwitchDevice.addEventListener('click', () => {
+    setDeviceMode(!isPhoneMode);
+  });
+}
+
+// --- Phone Mode Draggable Circular Virtual Joystick (Multi-Touch Pointer Events!) ---
+let joyPointerId = null;
+let joyCenterX = 0;
+let joyCenterY = 0;
+const JOY_MAX_RADIUS = 44;
+
+function applyJoystickVector(nx, ny, mag) {
+  const dead = 0.22;
+  const left = nx < -dead;
+  const right = nx > dead;
+  const up = ny < -dead;
+  const down = ny > dead;
+
+  if (game.spectateActive) {
+    game.setSpectateKey('left', left);
+    game.setSpectateKey('right', right);
+    game.setSpectateKey('forward', up);
+    game.setSpectateKey('back', down);
+    game.setSpectateKey('fast', mag > 0.85);
+    return;
+  }
+
+  if (game.onFoot) {
+    game.setFootKey('left', left);
+    game.setFootKey('right', right);
+    game.setFootKey('forward', up);
+    game.setFootKey('back', down);
+    game.setFootKey('sprint', mag > 0.78);
+    game.setInput('left', false);
+    game.setInput('right', false);
+    game.setInput('up', false);
+    game.setInput('down', false);
+  } else {
+    game.setInput('left', left);
+    game.setInput('right', right);
+    game.setInput('up', up);
+    game.setInput('down', down);
+    game.setFootKey('left', false);
+    game.setFootKey('right', false);
+    game.setFootKey('forward', false);
+    game.setFootKey('back', false);
+    game.setFootKey('sprint', false);
+  }
+}
+
+function resetJoystick() {
+  joyPointerId = null;
+  if (touchJoystickKnob) {
+    touchJoystickKnob.style.transform = 'translate3d(0px, 0px, 0px)';
+  }
+  applyJoystickVector(0, 0, 0);
+}
+
+if (touchJoystick) {
+  touchJoystick.addEventListener('pointerdown', (e) => {
+    if (joyPointerId !== null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    joyPointerId = e.pointerId;
+    touchJoystick.setPointerCapture(e.pointerId);
+    const rect = touchJoystick.getBoundingClientRect();
+    joyCenterX = rect.left + rect.width * 0.5;
+    joyCenterY = rect.top + rect.height * 0.5;
+    const dx = e.clientX - joyCenterX;
+    const dy = e.clientY - joyCenterY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, JOY_MAX_RADIUS);
+    const ang = Math.atan2(dy, dx);
+    const kx = dist > 0.001 ? Math.cos(ang) * clamped : 0;
+    const ky = dist > 0.001 ? Math.sin(ang) * clamped : 0;
+    if (touchJoystickKnob) {
+      touchJoystickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+    }
+    applyJoystickVector(kx / JOY_MAX_RADIUS, ky / JOY_MAX_RADIUS, clamped / JOY_MAX_RADIUS);
+  });
+
+  touchJoystick.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    const dx = e.clientX - joyCenterX;
+    const dy = e.clientY - joyCenterY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, JOY_MAX_RADIUS);
+    const ang = Math.atan2(dy, dx);
+    const kx = dist > 0.001 ? Math.cos(ang) * clamped : 0;
+    const ky = dist > 0.001 ? Math.sin(ang) * clamped : 0;
+    if (touchJoystickKnob) {
+      touchJoystickKnob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0px)`;
+    }
+    applyJoystickVector(kx / JOY_MAX_RADIUS, ky / JOY_MAX_RADIUS, clamped / JOY_MAX_RADIUS);
+  });
+
+  touchJoystick.addEventListener('pointerup', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    resetJoystick();
+  });
+
+  touchJoystick.addEventListener('pointercancel', (e) => {
+    if (e.pointerId !== joyPointerId) return;
+    resetJoystick();
+  });
+}
+
+// --- Phone Mode Screen Touchpad for Camera View (Multi-Touch: works simultaneously with the Joystick!) ---
+let lookPointerId = null;
+let lookLastX = 0;
+let lookLastY = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!isPhoneMode) return;
+  if (e.pointerId === joyPointerId || lookPointerId !== null) return;
+  if (game.state !== 'playing' && !game.spectateActive) return;
+  e.preventDefault();
+  lookPointerId = e.pointerId;
+  lookLastX = e.clientX;
+  lookLastY = e.clientY;
+  try {
+    canvas.setPointerCapture(e.pointerId);
+  } catch {
+    // Ignore capture errors
+  }
+  if (!game.onFoot && !game.spectateActive) {
+    game.setCarCameraDrag(true);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!isPhoneMode || e.pointerId !== lookPointerId) return;
+  e.preventDefault();
+  const dx = e.clientX - lookLastX;
+  const dy = e.clientY - lookLastY;
+  lookLastX = e.clientX;
+  lookLastY = e.clientY;
+
+  if (game.spectateActive) {
+    game.rotateSpectateCamera(-dx * 0.0052, -dy * 0.0044);
+  } else if (game.onFoot && game.state === 'playing') {
+    game.rotateFootCamera(-dx * 0.0056, -dy * 0.0046);
+  } else if (game.state === 'playing') {
+    game.rotateCarCamera(-dx * 0.0060, -dy * 0.0038);
+  }
+});
+
+const endLookTouch = (e) => {
+  if (e.pointerId !== lookPointerId) return;
+  lookPointerId = null;
+  game.setCarCameraDrag(false);
+};
+canvas.addEventListener('pointerup', endLookTouch);
+canvas.addEventListener('pointercancel', endLookTouch);
+
+// --- Phone Mode Hold & Tap Action Buttons ---
+function bindHoldTouchButton(id, onPress, onRelease) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  let activePid = null;
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    activePid = e.pointerId;
+    btn.setPointerCapture(e.pointerId);
+    btn.classList.add('pressed');
+    onPress();
+  });
+  const end = (e) => {
+    if (activePid !== null && e.pointerId !== activePid) return;
+    activePid = null;
+    btn.classList.remove('pressed');
+    onRelease();
+  };
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+}
+
+function bindTapTouchButton(id, onTap) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.classList.add('pressed');
+    onTap();
+  });
+  const end = () => btn.classList.remove('pressed');
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+}
+
+bindHoldTouchButton('touch-nitro-btn', () => game.setInput('nitro', true), () => game.setInput('nitro', false));
+bindTapTouchButton('touch-turn-left-btn', () => game.queueTurn(-1));
+bindTapTouchButton('touch-turn-right-btn', () => game.queueTurn(1));
+bindTapTouchButton('touch-exit-car-btn', () => {
+  resetJoystick();
+  game.toggleOnFoot();
+});
+bindTapTouchButton('touch-enter-car-btn', () => {
+  resetJoystick();
+  game.toggleOnFoot();
+});
+bindHoldTouchButton('touch-jump-btn', () => game.setFootKey('jump', true), () => game.setFootKey('jump', false));
+bindTapTouchButton('touch-use-btn', () => game.interactOnFoot());
+bindTapTouchButton('touch-cam-btn', () => game.toggleFootView());

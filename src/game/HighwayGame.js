@@ -105,8 +105,11 @@ export class HighwayGame {
     this.playerPitch = 0;
     this.playerSpinVel = 0;
 
-    // Smoothly orbiting camera yaw matching real 2D heading & turns
+    // Smoothly orbiting camera yaw matching real 2D heading & turns (plus optional phone touchpad glance!)
     this.cameraYaw = 0;
+    this.carLookYawOffset = 0;
+    this.carLookPitchOffset = 0;
+    this.carLookDragging = false;
 
     // Optional Intersection Turn State (Bezier curve strictly inside real paved intersection!)
     this.queuedTurn = 0; // -1 = Left, +1 = Right, 0 = Straight
@@ -680,6 +683,16 @@ export class HighwayGame {
     if (!this.onFoot || this.state !== 'playing') return;
     this.foot.yaw += deltaYaw;
     this.foot.pitch = THREE.MathUtils.clamp(this.foot.pitch + deltaPitch, -1.38, 1.38);
+  }
+
+  rotateCarCamera(deltaYaw, deltaPitch) {
+    if (this.onFoot || this.state !== 'playing') return;
+    this.carLookYawOffset = THREE.MathUtils.clamp(this.carLookYawOffset + deltaYaw, -2.6, 2.6);
+    this.carLookPitchOffset = THREE.MathUtils.clamp(this.carLookPitchOffset + deltaPitch, -0.35, 0.55);
+  }
+
+  setCarCameraDrag(active) {
+    this.carLookDragging = !!active;
   }
 
   toggleFootView() {
@@ -4064,28 +4077,36 @@ export class HighwayGame {
       return;
     }
 
-    // Smoothly orbit cameraYaw right behind the car's REAL heading (tight maneuver cam in Parking Lots, wide pursuit cam on avenues!)
+    // Smoothly orbit cameraYaw right behind the car's REAL heading (plus Phone Touchpad look offset!)
+    if (!this.carLookDragging) {
+      this.carLookYawOffset *= Math.exp(-dt * 4.5);
+      this.carLookPitchOffset *= Math.exp(-dt * 4.5);
+      if (Math.abs(this.carLookYawOffset) < 0.002) this.carLookYawOffset = 0;
+      if (Math.abs(this.carLookPitchOffset) < 0.002) this.carLookPitchOffset = 0;
+    }
+
     const targetYaw = (this.turning || this.freeDriving) ? this.carYaw : HEADINGS[this.headingIdx].yaw;
     const yawRate = this.freeDriving ? 6.4 : this.turning ? 8.5 : 7.0;
     this.cameraYaw += shortestAngleDelta(this.cameraYaw, targetYaw) * Math.min(1, dt * yawRate);
 
-    const fx = -Math.sin(this.cameraYaw);
-    const fz = -Math.cos(this.cameraYaw);
+    const viewYaw = this.cameraYaw + this.carLookYawOffset;
+    const fx = -Math.sin(viewYaw);
+    const fz = -Math.cos(viewYaw);
     // Closer, crisper framing while maneuvering out of a Parking Lot; wide cinematic framing on streets!
     const baseDist = this.freeDriving ? 10.4 : (this.nitroActive ? 18.6 : 17.8);
-    const camHeight = this.freeDriving ? 4.2 : 5.45;
+    const camHeight = (this.freeDriving ? 4.2 : 5.45) - this.carLookPitchOffset * 4.2;
     const lookAhead = this.freeDriving ? 5.2 : 9.5;
 
     const desiredX = this.worldX - fx * baseDist + sx;
     const desiredZ = this.worldZ - fz * baseDist;
 
     this.camera.position.x += (desiredX - this.camera.position.x) * Math.min(1, dt * 11);
-    this.camera.position.y += (camHeight - this.camera.position.y) * Math.min(1, dt * 6) + sy;
+    this.camera.position.y += (Math.max(1.6, camHeight) - this.camera.position.y) * Math.min(1, dt * 6) + sy;
     this.camera.position.z += (desiredZ - this.camera.position.z) * Math.min(1, dt * 11);
 
     this.camera.lookAt(
       this.worldX + fx * lookAhead,
-      1.35,
+      1.35 + this.carLookPitchOffset * 2.5,
       this.worldZ + fz * lookAhead
     );
   }

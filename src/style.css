@@ -33,6 +33,7 @@ body,
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 .hidden {
@@ -353,44 +354,231 @@ kbd {
   transition: width 0.08s linear;
 }
 
-/* Touch Controls */
+/* Touch Controls (Active when Phone Mode is selected!) */
 #touch-controls {
   display: none;
   position: fixed;
-  bottom: 18px;
-  left: 16px;
-  right: 16px;
+  bottom: 20px;
+  left: 20px;
+  right: 20px;
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
-  z-index: 12;
+  z-index: 16;
+  touch-action: none;
 }
 
-.touch-left,
+body.phone-mode #touch-controls {
+  display: flex;
+}
+
+body.phone-mode .controls-hint,
+body.phone-mode .key-guide {
+  display: none;
+}
+
+body.phone-mode .speed-panel {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  bottom: auto;
+  margin-bottom: 0;
+  min-width: 136px;
+  padding: 8px 12px;
+}
+
+.touch-joystick {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(20, 30, 52, 0.45) 0%, rgba(10, 15, 28, 0.72) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.48), inset 0 0 18px rgba(0, 217, 255, 0.14);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.joystick-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  pointer-events: none;
+}
+
+.joy-arrow {
+  position: absolute;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.42);
+  pointer-events: none;
+}
+.joy-up { top: 4px; left: 50%; transform: translateX(-50%); }
+.joy-down { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.joy-left { left: 6px; top: 50%; transform: translateY(-50%); }
+.joy-right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+.joystick-knob {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  left: 50%;
+  top: 50%;
+  margin-left: -28px;
+  margin-top: -28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #7ae8ff 0%, #00a8e8 55%, #005f99 100%);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 18px rgba(0, 217, 255, 0.55);
+  pointer-events: none;
+  will-change: transform;
+}
+
 .touch-right {
   display: flex;
-  gap: 10px;
   pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 10px;
+  align-items: center;
+  justify-items: end;
 }
 
 .touch-btn {
-  width: 68px;
-  height: 68px;
+  min-width: 74px;
+  height: 54px;
+  padding: 0 14px;
   border-radius: 16px;
   border: 2px solid rgba(255, 255, 255, 0.28);
-  background: rgba(12, 16, 28, 0.72);
+  background: rgba(12, 16, 28, 0.78);
   color: #fff;
-  font-size: 24px;
+  font-size: 13px;
   font-weight: 900;
+  letter-spacing: 0.05em;
   cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-btn:active,
+.touch-btn.pressed {
+  transform: scale(0.94);
+  background: rgba(45, 226, 255, 0.28);
+  border-color: #2de2ff;
+}
+
+.touch-btn.small {
+  min-width: 64px;
+  height: 46px;
+  font-size: 12px;
 }
 
 .touch-btn.nitro {
-  width: auto;
-  padding: 0 18px;
+  min-width: 96px;
+  height: 60px;
   font-size: 14px;
   border-color: var(--nitro-cyan);
   color: var(--nitro-cyan);
+  box-shadow: 0 0 16px rgba(0, 217, 255, 0.28);
+}
+
+.touch-btn.jump-btn {
+  min-width: 92px;
+  height: 60px;
+  border-color: #24ff88;
+  color: #b4ffd6;
+}
+
+.touch-btn.use-btn {
+  min-width: 84px;
+  height: 60px;
+  border-color: rgba(255, 210, 77, 0.55);
+  color: #ffe896;
+}
+
+.touch-btn.use-btn.ready {
+  background: rgba(255, 190, 46, 0.32);
+  border-color: #ffbe2e;
+  color: #fff;
+  box-shadow: 0 0 18px rgba(255, 190, 46, 0.6);
+}
+
+.touch-btn.foot-toggle {
+  border-color: rgba(45, 226, 255, 0.55);
+  color: #9bf2ff;
+}
+
+/* First-Launch Device Selection Card */
+.device-card {
+  max-width: 560px;
+}
+
+.device-title {
+  font-size: 30px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  margin-bottom: 10px;
+  color: #fff;
+}
+
+.device-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.device-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 14px;
+  border-radius: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  background: rgba(20, 28, 48, 0.86);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.device-btn:hover {
+  transform: translateY(-2px);
+  border-color: var(--nitro-cyan);
+  background: rgba(24, 42, 74, 0.94);
+}
+
+.device-btn.phone:hover {
+  border-color: #24ff88;
+}
+
+.device-icon {
+  font-size: 38px;
+  line-height: 1;
+}
+
+.device-name {
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.device-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.device-switch-btn {
+  font-size: 12px;
+  padding: 10px 14px;
 }
 
 /* Overlays (Title & Game Over — clean translucent vignette without full-screen GPU backdrop-filter blur!) */
@@ -644,14 +832,8 @@ kbd {
     order: 3;
     min-width: 100%;
   }
-  .controls-hint {
-    display: none;
-  }
-  #touch-controls {
-    display: flex;
-  }
-  .speed-panel {
-    margin-bottom: 84px;
+  .device-choices {
+    grid-template-columns: 1fr;
   }
 }
 

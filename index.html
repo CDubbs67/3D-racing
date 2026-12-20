@@ -62,20 +62,65 @@
         </div>
       </div>
 
-      <!-- Touch Controls for Mobile/Tablet -->
+      <!-- Touch Controls for Phone / Tablet Mode -->
       <div id="touch-controls">
-        <div class="touch-left">
-          <button id="touch-left-btn" class="touch-btn" aria-label="Steer Left">◀</button>
-          <button id="touch-right-btn" class="touch-btn" aria-label="Steer Right">▶</button>
+        <div id="touch-joystick" class="touch-joystick" aria-label="Move Joystick">
+          <div class="joystick-ring">
+            <span class="joy-arrow joy-up">▲</span>
+            <span class="joy-arrow joy-down">▼</span>
+            <span class="joy-arrow joy-left">◀</span>
+            <span class="joy-arrow joy-right">▶</span>
+          </div>
+          <div id="touch-joystick-knob" class="joystick-knob"></div>
         </div>
+
         <div class="touch-right">
-          <button id="touch-nitro-btn" class="touch-btn nitro" aria-label="Nitro Boost">⚡ NITRO</button>
+          <!-- Car Mode Phone Actions -->
+          <div id="touch-car-actions" class="touch-action-grid">
+            <button id="touch-turn-left-btn" class="touch-btn small" aria-label="Turn Left">↶ L</button>
+            <button id="touch-turn-right-btn" class="touch-btn small" aria-label="Turn Right">↷ R</button>
+            <button id="touch-exit-car-btn" class="touch-btn foot-toggle" aria-label="Get Out of Car">🚶 GET OUT</button>
+            <button id="touch-nitro-btn" class="touch-btn nitro" aria-label="Nitro Boost">⚡ NITRO</button>
+          </div>
+
+          <!-- On-Foot Mode Phone Actions -->
+          <div id="touch-foot-actions" class="touch-action-grid hidden">
+            <button id="touch-cam-btn" class="touch-btn small" aria-label="Toggle Camera">👁️ CAM</button>
+            <button id="touch-enter-car-btn" class="touch-btn foot-toggle" aria-label="Get In Car">🚗 GET IN</button>
+            <button id="touch-use-btn" class="touch-btn use-btn" aria-label="Interact">✋ USE</button>
+            <button id="touch-jump-btn" class="touch-btn jump-btn" aria-label="Jump">⬆️ JUMP</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- First-Launch Device Choice Prompt (Phone vs Computer) -->
+    <div id="device-prompt-screen" class="overlay">
+      <div class="title-card device-card">
+        <div class="police-badge-bar">
+          <span class="bar-red"></span>
+          <span class="badge-text">CHOOSE YOUR CONTROLS</span>
+          <span class="bar-blue"></span>
+        </div>
+        <h2 class="device-title">HOW ARE YOU PLAYING?</h2>
+        <p class="game-subtitle">Pick your device so we can set up the best controls for you.</p>
+        <div class="device-choices">
+          <button id="btn-choose-phone" class="device-btn phone">
+            <span class="device-icon">📱</span>
+            <span class="device-name">PHONE / TABLET</span>
+            <span class="device-desc">Drag Circle Joystick + Touchpad Look</span>
+          </button>
+          <button id="btn-choose-computer" class="device-btn computer">
+            <span class="device-icon">💻</span>
+            <span class="device-name">COMPUTER</span>
+            <span class="device-desc">Keyboard + Mouse Controls</span>
+          </button>
         </div>
       </div>
     </div>
 
     <!-- Start / Title Screen Overlay -->
-    <div id="start-screen" class="overlay">
+    <div id="start-screen" class="overlay hidden">
       <div class="title-card">
         <div class="police-badge-bar">
           <span class="bar-red"></span>
@@ -98,6 +143,7 @@
           <button id="btn-start" class="primary-btn">START CHASE</button>
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
           <button id="btn-title-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE MAP</button>
+          <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
         </div>
 
         <div class="key-guide">
