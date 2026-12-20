@@ -217,7 +217,16 @@ export class HighwayGame {
     this._fpsFrames = 0;
     this._fpsLastTime = performance.now();
     this._boundResize = () => this._onResize();
+    this._boundOrient = () => {
+      this._onResize();
+      setTimeout(() => this._onResize(), 160);
+      setTimeout(() => this._onResize(), 360);
+    };
     window.addEventListener('resize', this._boundResize);
+    window.addEventListener('orientationchange', this._boundOrient);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this._boundResize);
+    }
 
     this._loop = () => {
       this._animId = requestAnimationFrame(this._loop);
@@ -2185,10 +2194,12 @@ export class HighwayGame {
       }
     } else {
       // Inside a building:
-      // 1. Exit to street from ground-floor exit door
+      // 1. Exit to street from the visible ground-floor interior Exit Double Door
+      const exX = this.insidePortal.exitDoorX ?? this.insidePortal.intX;
+      const exZ = this.insidePortal.exitDoorZ ?? this.insidePortal.intZ;
       consider(
         { type: 'exit_building', prompt: `[E] EXIT ${this.insidePortal.name}` },
-        this.insidePortal.intX, this.insidePortal.intY + 1.4, this.insidePortal.intZ, 4.2
+        exX, this.insidePortal.intY + 1.4, exZ, 4.6
       );
 
       // 2. Open / Close interior doors & Bank Vault Door
@@ -4167,8 +4178,11 @@ export class HighwayGame {
   }
 
   _onResize() {
-    this.camera.aspect = window.innerWidth / window.innerHeight;
+    const w = (window.visualViewport && window.visualViewport.width) || document.documentElement.clientWidth || window.innerWidth;
+    const h = (window.visualViewport && window.visualViewport.height) || document.documentElement.clientHeight || window.innerHeight;
+    if (w < 1 || h < 1) return;
+    this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(w, h);
   }
 }

@@ -23,10 +23,12 @@ body,
 #game-container {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-dark);
   font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text-main);
+  touch-action: manipulation;
 }
 
 #game-canvas {
@@ -358,9 +360,9 @@ kbd {
 #touch-controls {
   display: none;
   position: fixed;
-  bottom: 20px;
-  left: 20px;
-  right: 20px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: max(18px, env(safe-area-inset-left));
+  right: max(18px, env(safe-area-inset-right));
   justify-content: space-between;
   align-items: flex-end;
   pointer-events: none;
@@ -842,6 +844,95 @@ body.phone-mode .speed-panel {
   }
   .device-choices {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Smooth Phone / Tablet Landscape Rotation Support */
+@media (max-height: 520px) {
+  .overlay {
+    padding: 10px max(14px, env(safe-area-inset-left));
+    align-items: center;
+  }
+  .title-card,
+  .busted-card,
+  .device-card {
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    padding: 16px 20px;
+    max-width: 600px;
+  }
+  .game-title {
+    font-size: 32px;
+    margin-bottom: 8px;
+  }
+  .device-title {
+    font-size: 24px;
+    margin-bottom: 6px;
+  }
+  .game-subtitle {
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+  .device-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .device-btn {
+    padding: 14px 10px;
+    gap: 4px;
+  }
+  .device-icon {
+    font-size: 28px;
+  }
+  .obstacle-legend {
+    margin-bottom: 10px;
+    gap: 6px;
+  }
+  .start-actions {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .touch-joystick {
+    width: 108px;
+    height: 108px;
+  }
+  .joystick-knob {
+    width: 46px;
+    height: 46px;
+    margin-left: -23px;
+    margin-top: -23px;
+  }
+  .touch-btn {
+    min-width: 64px;
+    height: 46px;
+    font-size: 12px;
+    padding: 0 10px;
+  }
+  .touch-btn.nitro,
+  .touch-btn.jump-btn,
+  .touch-btn.use-btn {
+    min-width: 82px;
+    height: 50px;
+  }
+  body.phone-mode .speed-panel {
+    top: 8px;
+    right: max(10px, env(safe-area-inset-right));
+    padding: 6px 10px;
+    min-width: 118px;
+  }
+  .fps-meter {
+    top: 8px;
+    left: max(10px, env(safe-area-inset-left));
+  }
+  .garage-overlay {
+    padding: 10px max(14px, env(safe-area-inset-left));
+  }
+  .garage-showcase {
+    padding: 10px 14px;
+  }
+  .car-card {
+    flex: 0 0 124px;
+    padding: 7px 9px;
   }
 }
 
