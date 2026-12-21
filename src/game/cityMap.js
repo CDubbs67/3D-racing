@@ -1186,12 +1186,23 @@ export class CityMap {
         isOuter: false
       });
       this.buildingColliders.push({
-        minX: parent.position.x + x - w * 0.52,
-        maxX: parent.position.x + x + w * 0.52,
-        minZ: parent.position.z + z - d * 0.52,
-        maxZ: parent.position.z + z + d * 0.52,
-        maxY: h + (setback && h > 24 ? 7.0 : 0.8)
+        minX: parent.position.x + x - w * 0.5,
+        maxX: parent.position.x + x + w * 0.5,
+        minZ: parent.position.z + z - d * 0.5,
+        maxZ: parent.position.z + z + d * 0.5,
+        minY: 0,
+        maxY: h + 0.5
       });
+      if (setback && h > 24) {
+        this.buildingColliders.push({
+          minX: parent.position.x + x - w * 0.36,
+          maxX: parent.position.x + x + w * 0.36,
+          minZ: parent.position.z + z - d * 0.36,
+          maxZ: parent.position.z + z + d * 0.36,
+          minY: h + 0.3,
+          maxY: h + 7.0
+        });
+      }
       const isGlass = facadeIdx < 2;
       const podiumH = Math.min(4.2, h * 0.2);
       const pwFull = w * 1.04;

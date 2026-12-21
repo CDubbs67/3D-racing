@@ -2,6 +2,11 @@ import { AVENUE_COORDS, MAP_LANDMARKS } from './game/cityMap.js';
 import { HighwayGame } from './game/HighwayGame.js';
 
 const canvas = document.getElementById('game-canvas');
+const gamePassScreen = document.getElementById('game-pass-screen');
+const gamePassInput = document.getElementById('game-pass-input');
+const gamePassError = document.getElementById('game-pass-error');
+const btnGamePassSubmit = document.getElementById('btn-game-pass-submit');
+const GAME_PASSWORD = 'jonathanimadethisgame';
 const devicePromptScreen = document.getElementById('device-prompt-screen');
 const btnSwitchDevice = document.getElementById('btn-switch-device');
 const startScreen = document.getElementById('start-screen');
@@ -737,6 +742,9 @@ const heliKeyMap = {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (gamePassScreen && !gamePassScreen.classList.contains('hidden')) {
+    return;
+  }
   if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) {
     return;
   }
@@ -838,6 +846,34 @@ window.addEventListener('keyup', (e) => {
     game.setInput(keyMap[e.code], false);
   }
 });
+
+// --- Startup Game Password Gate ---
+function submitGamePassword() {
+  const val = gamePassInput ? gamePassInput.value.trim() : '';
+  if (val === GAME_PASSWORD) {
+    if (gamePassScreen) gamePassScreen.classList.add('hidden');
+    if (gamePassError) gamePassError.classList.add('hidden');
+    if (gamePassInput) gamePassInput.blur();
+    if (devicePromptScreen) devicePromptScreen.classList.remove('hidden');
+  } else {
+    if (gamePassError) gamePassError.classList.remove('hidden');
+    if (gamePassInput) {
+      gamePassInput.value = '';
+      gamePassInput.focus();
+    }
+  }
+}
+
+if (btnGamePassSubmit) btnGamePassSubmit.addEventListener('click', submitGamePassword);
+if (gamePassInput) {
+  gamePassInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitGamePassword();
+    }
+  });
+  setTimeout(() => gamePassInput.focus(), 60);
+}
 
 // --- Device Selection (Phone / Tablet vs Computer) ---
 function setDeviceMode(phone) {

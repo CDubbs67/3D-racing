@@ -986,10 +986,21 @@ export class IslandMap {
     lava.position.set(x, 63.6, z);
     this.scene.add(lava);
 
-    // Solid 3-tier conical volcano colliders matching the full 39m base so you can NEVER walk, drive, or fly inside the volcano!
-    this.buildingColliders.push({ minX: x - 38.8, maxX: x + 38.8, minZ: z - 38.8, maxZ: z + 38.8, maxY: 18.0 });
-    this.buildingColliders.push({ minX: x - 29.5, maxX: x + 29.5, minZ: z - 29.5, maxZ: z + 29.5, maxY: 36.0 });
-    this.buildingColliders.push({ minX: x - 20.5, maxX: x + 20.5, minZ: z - 20.5, maxZ: z + 20.5, maxY: 64.2 });
+    // Exact 3D conical colliders matching Mt. Caldera's tapered basalt slopes & 6 buttress ridges to the inch!
+    this.buildingColliders.push({ isCone: true, cx: x, cz: z, rBottom: 38.2, rTop: 20.0, minY: 0, maxY: 30.0 });
+    this.buildingColliders.push({ isCone: true, cx: x, cz: z, rBottom: 20.6, rTop: 11.4, minY: 29.5, maxY: 64.2 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      this.buildingColliders.push({
+        isCone: true,
+        cx: x + Math.cos(a) * 24,
+        cz: z + Math.sin(a) * 24,
+        rBottom: 9.8,
+        rTop: 0.6,
+        minY: 0,
+        maxY: 26.0
+      });
+    }
 
     const mistTex = createWaterMistTexture();
     for (let i = 0; i < 10; i++) {
@@ -1062,7 +1073,8 @@ export class IslandMap {
     this.scene.add(beamPivot);
     this.lighthouseBeam = beamPivot;
 
-    this.buildingColliders.push({ minX: x - 6.5, maxX: x + 6.5, minZ: z - 6.5, maxZ: z + 6.5, maxY: 49.0 });
+    this.buildingColliders.push({ isCone: true, cx: x, cz: z, rBottom: 22.2, rTop: 15.8, minY: 0, maxY: 4.5 });
+    this.buildingColliders.push({ isCone: true, cx: x, cz: z, rBottom: 4.6, rTop: 2.2, minY: 4.3, maxY: 49.0 });
 
     // Turquoise Marina Cove + Teak Docks + Detailed Sailboats/Yachts!
     this._addBox(36, 0.36, 22, this.lagoonMat, 114, 0.16, -78);
@@ -1133,7 +1145,8 @@ export class IslandMap {
     const roof = new THREE.Mesh(new THREE.CylinderGeometry(6.0, 6.0, 0.8, 8), this.tealStuccoMat);
     roof.position.set(106, 27.2, -24);
     this.scene.add(roof);
-    this.buildingColliders.push({ minX: 100, maxX: 112, minZ: -30, maxZ: -18, maxY: 27.6 });
+    this.buildingColliders.push({ isCone: true, cx: 106, cz: -24, rBottom: 3.8, rTop: 2.8, minY: 0, maxY: 22.0 });
+    this.buildingColliders.push({ isCone: true, cx: 106, cz: -24, rBottom: 5.5, rTop: 5.5, minY: 21.8, maxY: 27.6 });
 
     // Enterable Airport Terminal & Hangar
     this._addBox(22, 11, 20, this.resortWhiteMat, 104, 5.5, 24);

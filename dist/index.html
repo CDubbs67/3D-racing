@@ -13,7 +13,7 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-lOzGxlS5.js"></script>
+  <script type="module" crossorigin src="./assets/index-D4tYahh-.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-C-r-19Xd.css">
 </head>
 <body>
@@ -117,8 +117,26 @@
       </div>
     </div>
 
+    <!-- Startup Game Password Gate -->
+    <div id="game-pass-screen" class="overlay">
+      <div class="title-card pass-card">
+        <div class="police-badge-bar">
+          <span class="bar-red"></span>
+          <span class="badge-text">ACCESS REQUIRED</span>
+          <span class="bar-blue"></span>
+        </div>
+        <h2 class="device-title">HIGHWAY PURSUIT 3D</h2>
+        <p class="game-subtitle">Enter the password to play.</p>
+        <input id="game-pass-input" class="pass-input" type="password" autocomplete="off" placeholder="Enter password..." />
+        <div id="game-pass-error" class="pass-error hidden">❌ Incorrect password</div>
+        <div class="start-actions">
+          <button id="btn-game-pass-submit" class="primary-btn">ENTER GAME</button>
+        </div>
+      </div>
+    </div>
+
     <!-- First-Launch Device Choice Prompt (Phone vs Computer) -->
-    <div id="device-prompt-screen" class="overlay">
+    <div id="device-prompt-screen" class="overlay hidden">
       <div class="title-card device-card">
         <div class="police-badge-bar">
           <span class="bar-red"></span>

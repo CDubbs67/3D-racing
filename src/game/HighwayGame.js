@@ -767,7 +767,7 @@ export class HighwayGame {
         onGround: true,
         z: 0,
         yaw: 0,
-        speed: i === 0 ? 5.2 : 4.7,
+        speed: i === 0 ? 3.9 : 3.5,
         inBuilding: false,
         breachTimer: 0,
         stairTarget: null,
@@ -2456,9 +2456,49 @@ export class HighwayGame {
   }
 
   /**
+   * Exact 3D collider push helper supporting BOTH rectangular boxes (with minY/maxY tiers)
+   * AND tapered conical/cylindrical landmarks (Volcano, Lighthouse, Control Tower)!
+   */
+  _pushFromBuildingCollider(x, z, y, bc, radius) {
+    if (bc.minY !== undefined && y + 1.6 < bc.minY) return { x, z, hit: false };
+    if (bc.maxY !== undefined && y >= bc.maxY - 0.55) return { x, z, hit: false };
+
+    if (bc.isCone) {
+      const span = Math.max(0.01, bc.maxY - (bc.minY || 0));
+      const t = THREE.MathUtils.clamp((y - (bc.minY || 0)) / span, 0, 1);
+      const rAtY = THREE.MathUtils.lerp(bc.rBottom, bc.rTop, t) + radius;
+      const dx = x - bc.cx;
+      const dz = z - bc.cz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < rAtY * rAtY) {
+        const d = Math.sqrt(dSq) || 0.001;
+        return { x: bc.cx + (dx / d) * rAtY, z: bc.cz + (dz / d) * rAtY, hit: true };
+      }
+      return { x, z, hit: false };
+    }
+
+    const minX = bc.minX - radius;
+    const maxX = bc.maxX + radius;
+    const minZ = bc.minZ - radius;
+    const maxZ = bc.maxZ + radius;
+    if (x > minX && x < maxX && z > minZ && z < maxZ) {
+      const dL = x - minX;
+      const dR = maxX - x;
+      const dT = z - minZ;
+      const dB = maxZ - z;
+      const m = Math.min(dL, dR, dT, dB);
+      if (m === dL) return { x: minX, z, hit: true };
+      if (m === dR) return { x: maxX, z, hit: true };
+      if (m === dT) return { x, z: minZ, hit: true };
+      return { x, z: maxZ, hit: true };
+    }
+    return { x, z, hit: false };
+  }
+
+  /**
    * Resolves horizontal wall, partition, door, furniture, sidewalk barrier, vehicle & fountain collisions!
    */
-  _resolveFootCollisions(prevX, prevZ, nextX, nextZ, y, inBuilding, radius = 0.48, autoOpenDoors = false) {
+  _resolveFootCollisions(prevX, prevZ, nextX, nextZ, y, inBuilding, radius = 0.34, autoOpenDoors = false) {
     let x = nextX;
     let z = nextZ;
     let hitJumpable = false;
@@ -2526,28 +2566,15 @@ export class HighwayGame {
     z = THREE.MathUtils.clamp(z, -235, 235);
 
     const fDist = Math.hypot(x, z);
-    if (fDist < 17.8 && fDist > 0.01) {
-      x = (x / fDist) * 17.8;
-      z = (z / fDist) * 17.8;
+    if (fDist < 17.2 && fDist > 0.01) {
+      x = (x / fDist) * 17.2;
+      z = (z / fDist) * 17.2;
     }
 
     for (const bc of this.city.buildingColliders) {
-      if (bc.maxY && y >= bc.maxY - 0.65) continue;
-      const minX = bc.minX - radius;
-      const maxX = bc.maxX + radius;
-      const minZ = bc.minZ - radius;
-      const maxZ = bc.maxZ + radius;
-      if (x > minX && x < maxX && z > minZ && z < maxZ) {
-        const dLeft = x - minX;
-        const dRight = maxX - x;
-        const dTop = z - minZ;
-        const dBot = maxZ - z;
-        const m = Math.min(dLeft, dRight, dTop, dBot);
-        if (m === dLeft) x = minX;
-        else if (m === dRight) x = maxX;
-        else if (m === dTop) z = minZ;
-        else z = maxZ;
-      }
+      const resB = this._pushFromBuildingCollider(x, z, y, bc, radius);
+      x = resB.x;
+      z = resB.z;
     }
 
     // Enforce ALL solid stone sidewalk jersey barriers (must JUMP over!), hedges, benches, planters, columns & parking walls!
@@ -2635,9 +2662,14 @@ export class HighwayGame {
       }
     }
 
-    // Also allow standing on top of flat city rooftops if you land the helicopter on another skyscraper!
+    // Also allow standing on top of flat city rooftops & circular towers/volcano rim if you land the helicopter on them!
     for (const bc of this.city.buildingColliders) {
-      if (bc.maxY && x >= bc.minX && x <= bc.maxX && z >= bc.minZ && z <= bc.maxZ && bc.maxY <= curY + 0.55) {
+      if (!bc.maxY || bc.maxY > curY + 0.55) continue;
+      if (bc.isCone) {
+        const dx = x - bc.cx;
+        const dz = z - bc.cz;
+        if (dx * dx + dz * dz <= bc.rTop * bc.rTop && bc.maxY > baseY) baseY = bc.maxY;
+      } else if (x >= bc.minX && x <= bc.maxX && z >= bc.minZ && z <= bc.maxZ) {
         if (bc.maxY > baseY) baseY = bc.maxY;
       }
     }
@@ -3187,7 +3219,7 @@ export class HighwayGame {
       (this.caffeineBoostTimer > 0 ? 1.35 : 1.0) *
       (this.activeEffects.turbo > 0 ? 1.45 : 1.0) *
       (this.activeEffects.slow > 0 ? 0.58 : 1.0);
-    const moveSpeed = (k.sprint ? 12.6 : 7.4) * boostMult;
+    const moveSpeed = (k.sprint ? 5.4 : 2.2) * boostMult;
     let moving = false;
 
     // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
@@ -3208,7 +3240,7 @@ export class HighwayGame {
       moving = true;
       vx = (vx / len) * moveSpeed;
       vz = (vz / len) * moveSpeed;
-      const res = this._resolveFootCollisions(f.x, f.z, f.x + vx * dt, f.z + vz * dt, f.y, !!this.insidePortal, 0.48, false);
+      const res = this._resolveFootCollisions(f.x, f.z, f.x + vx * dt, f.z + vz * dt, f.y, !!this.insidePortal, 0.34, false);
       f.x = res.x;
       f.z = res.z;
     }
@@ -3597,29 +3629,18 @@ export class HighwayGame {
     let nz = THREE.MathUtils.clamp(h.z + fwdZ * h.fwdSpeed * dt, -heliBound, heliBound);
     let ny = THREE.MathUtils.clamp(h.y + h.vy * dt, 0.04, 185);
 
-    // Solid skyscraper wall bounce if flying lower than a building's roof!
-    const heliR = 3.2;
+    // Solid tight-fit skyscraper & conical volcano wall bounce (matches exact visual mesh without 10ft invisible padding!)
+    const heliR = 1.75;
     for (const bc of this.city.buildingColliders) {
-      if (bc.maxY && ny >= bc.maxY - 1.1) continue;
-      const minX = bc.minX - heliR;
-      const maxX = bc.maxX + heliR;
-      const minZ = bc.minZ - heliR;
-      const maxZ = bc.maxZ + heliR;
-      if (nx > minX && nx < maxX && nz > minZ && nz < maxZ) {
-        const dL = nx - minX;
-        const dR = maxX - nx;
-        const dT = nz - minZ;
-        const dB = maxZ - nz;
-        const m = Math.min(dL, dR, dT, dB);
-        if (m === dL) nx = minX;
-        else if (m === dR) nx = maxX;
-        else if (m === dT) nz = minZ;
-        else nz = maxZ;
+      const resH = this._pushFromBuildingCollider(nx, nz, ny, bc, heliR);
+      if (resH.hit) {
+        nx = resH.x;
+        nz = resH.z;
         h.fwdSpeed *= 0.45;
       }
     }
 
-    // Sample solid landing deck (Street/Beach, Active Helipad Roof, Parking Garage Roof, or ANY Skyscraper Roof!)
+    // Sample solid landing deck (Street/Beach, Active Helipad Roof, Parking Garage Roof, or ANY Skyscraper/Volcano Rim!)
     let groundY = 0.04;
     const activeHp = this.getActiveHelipad();
     if (
@@ -3639,7 +3660,12 @@ export class HighwayGame {
       }
     }
     for (const bc of this.city.buildingColliders) {
-      if (bc.maxY && nx >= bc.minX && nx <= bc.maxX && nz >= bc.minZ && nz <= bc.maxZ && h.y >= bc.maxY - 1.2) {
+      if (!bc.maxY || h.y < bc.maxY - 1.2) continue;
+      if (bc.isCone) {
+        const dx = nx - bc.cx;
+        const dz = nz - bc.cz;
+        if (dx * dx + dz * dz <= bc.rTop * bc.rTop) groundY = Math.max(groundY, bc.maxY);
+      } else if (nx >= bc.minX && nx <= bc.maxX && nz >= bc.minZ && nz <= bc.maxZ) {
         groundY = Math.max(groundY, bc.maxY);
       }
     }
@@ -4169,17 +4195,27 @@ export class HighwayGame {
       if (z < -168) { z = -168; bumped = true; }
       if (z > 168) { z = 168; bumped = true; }
 
-      // Central Grand Water Fountain marble basin
+      // Central Grand Water Fountain / Emerald Lagoon basin
       const fDist = Math.hypot(x, z);
-      if (fDist < 19.6 && fDist > 0.001) {
-        x = (x / fDist) * 19.6;
-        z = (z / fDist) * 19.6;
+      if (fDist < 18.6 && fDist > 0.001) {
+        x = (x / fDist) * 18.6;
+        z = (z / fDist) * 18.6;
         bumped = true;
       }
 
-      // Downtown buildings
+      // Downtown & Island buildings (both rectangular buildings AND conical landmarks like Volcano/Lighthouse!)
       for (const b of this.city.buildingColliders) {
-        if (x < b.minX - 3.2 || x > b.maxX + 3.2 || z < b.minZ - 3.2 || z > b.maxZ + 3.2) continue;
+        if (b.minY && b.minY > 2.0) continue;
+        if (b.isCone) {
+          const resC = this._pushFromBuildingCollider(x, z, 0.5, b, 1.35);
+          if (resC.hit) {
+            x = resC.x;
+            z = resC.z;
+            bumped = true;
+          }
+          continue;
+        }
+        if (x < b.minX - 2.6 || x > b.maxX + 2.6 || z < b.minZ - 2.6 || z > b.maxZ + 2.6) continue;
         pushFromBox(b.minX, b.maxX, b.minZ, b.maxZ);
       }
 
@@ -5229,9 +5265,22 @@ export class HighwayGame {
         }
       }
 
-      // ALL Downtown Buildings (tall skyscrapers — solid at every height!)
+      // ALL Downtown & Island Buildings (rectangular skyscrapers + conical Volcano/Lighthouse!)
       for (const b of this.city.buildingColliders) {
-        if (nx < b.minX - 2.6 || nx > b.maxX + 2.6 || nz < b.minZ - 2.6 || nz > b.maxZ + 2.6) continue;
+        if (b.isCone) {
+          const resC = this._pushFromBuildingCollider(nx, nz, ny, b, carR);
+          if (resC.hit) {
+            pushX += resC.x - nx;
+            pushZ += resC.z - nz;
+            nx = resC.x;
+            nz = resC.z;
+            wallHit = true;
+          }
+          continue;
+        }
+        if (b.minY !== undefined && ny + 1.4 < b.minY) continue;
+        if (b.maxY !== undefined && ny >= b.maxY - 0.5) continue;
+        if (nx < b.minX - 2.2 || nx > b.maxX + 2.2 || nz < b.minZ - 2.2 || nz > b.maxZ + 2.2) continue;
         bounceBox(b.minX, b.maxX, b.minZ, b.maxZ);
       }
 
