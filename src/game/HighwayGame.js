@@ -2395,6 +2395,27 @@ export class HighwayGame {
     addVeh(this.tankUnit, 1.65, 3.25, 2.35, false);
     addVeh(this.fbiUnit, 1.12, 2.55, 1.85, false);
     addVeh(this.swatUnit, 1.30, 3.10, 2.40, false);
+    // Solid 3D colliders for broken/crashed cars lying on the ground (so you NEVER walk through wrecks on foot — you can even jump on top of them!)
+    for (const obs of this.obstacles) {
+      if (!obs || !obs.visible || !obs.userData || !obs.userData.hit) continue;
+      if (obs.position.y > 2.2) continue;
+      const dx = obs.position.x - this.foot.x;
+      const dz = obs.position.z - this.foot.z;
+      if (dx * dx + dz * dz > 26 * 26) continue;
+      const c = Math.abs(Math.cos(obs.rotation.y));
+      const s = Math.abs(Math.sin(obs.rotation.y));
+      const rx = 1.06 * c + 2.28 * s;
+      const rz = 1.06 * s + 2.28 * c;
+      boxes.push({
+        minX: obs.position.x - rx,
+        maxX: obs.position.x + rx,
+        minY: 0,
+        maxY: Math.max(1.38, obs.position.y + 1.25),
+        minZ: obs.position.z - rz,
+        maxZ: obs.position.z + rz,
+        jumpable: true
+      });
+    }
     // Solid 3D colliders for nearby parked surface Parking Lot cars (within 24m)
     if (this.city && this.city.parkingLotStalls) {
       const fx = this.foot.x;
@@ -4235,6 +4256,17 @@ export class HighwayGame {
           pushFromBox(st.x - 0.96, st.x + 0.96, st.z - 2.12, st.z + 2.12);
         }
       }
+
+      // Broken/crashed cars lying on the street
+      for (const obs of this.obstacles) {
+        if (!obs || !obs.visible || !obs.userData || !obs.userData.hit || obs.position.y > 1.85) continue;
+        if (Math.abs(obs.position.x - x) > 5.5 || Math.abs(obs.position.z - z) > 5.5) continue;
+        const c = Math.abs(Math.cos(obs.rotation.y));
+        const s = Math.abs(Math.sin(obs.rotation.y));
+        const brx = 1.02 * c + 2.22 * s;
+        const brz = 1.02 * s + 2.22 * c;
+        pushFromBox(obs.position.x - brx, obs.position.x + brx, obs.position.z - brz, obs.position.z + brz);
+      }
     }
 
     return { x, z, bumped };
@@ -5152,26 +5184,33 @@ export class HighwayGame {
           this.obstacles.splice(i, 1);
           continue;
         }
-        // Never phase through an already-crashed burning wreck sitting on the road ahead of you — punt it cleanly aside!
-        if (!this.onFoot && !this.flyingHeli && obs.position.y < 1.75 && rx * rx + rz * rz < 2.65 * 2.65) {
-          const d = Math.hypot(rx, rz) || 0.001;
+        // Never phase through an already-crashed broken car lying on the road ahead of you — punt it cleanly aside!
+        if (!this.onFoot && !this.flyingHeli && obs.position.y < 1.95) {
           const fx = -Math.sin(this.carYaw);
           const fz = -Math.cos(this.carYaw);
-          const pushSpd = Math.max(18, this.speed * 0.72);
-          u.vx = (rx / d) * 12 + fx * pushSpd;
-          u.vz = (rz / d) * 12 + fz * pushSpd;
-          u.vy = Math.max(u.vy, 8.2);
-          u.rx += (Math.random() - 0.5) * 4.5;
-          u.ry += (Math.random() > 0.5 ? 1 : -1) * 5.2;
-          obs.position.x = this.worldX + (rx / d) * 2.75;
-          obs.position.z = this.worldZ + (rz / d) * 2.75;
-          this.fx.spawnSparks(obs.position.x, 0.7, obs.position.z, 14, {
-            speedMin: 4,
-            speedMax: 11,
-            upMin: 2,
-            upMax: 6,
-            biasZ: 0
-          });
+          const rightX = Math.cos(this.carYaw);
+          const rightZ = -Math.sin(this.carYaw);
+          const along = rx * fx + rz * fz;
+          const across = rx * rightX + rz * rightZ;
+          if ((Math.abs(across) < 2.08 && Math.abs(along) < 4.35) || rx * rx + rz * rz < 3.4 * 3.4) {
+            const sideSign = across >= 0 ? 1 : -1;
+            const pushSpd = Math.max(20, this.speed * 0.85);
+            u.vx = fx * pushSpd + rightX * sideSign * 14.5;
+            u.vz = fz * pushSpd + rightZ * sideSign * 14.5;
+            u.vy = Math.max(u.vy, 9.4);
+            u.rx += (Math.random() - 0.5) * 5.0;
+            u.ry += sideSign * 5.6;
+            obs.position.x = this.worldX + fx * Math.max(along, 2.4) + rightX * sideSign * 2.55;
+            obs.position.z = this.worldZ + fz * Math.max(along, 2.4) + rightZ * sideSign * 2.55;
+            this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
+            this.fx.spawnSparks(obs.position.x, 0.75, obs.position.z, 18, {
+              speedMin: 4,
+              speedMax: 12,
+              upMin: 2,
+              upMax: 7,
+              biasZ: 0
+            });
+          }
         }
       }
 
