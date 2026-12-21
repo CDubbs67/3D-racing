@@ -70,14 +70,25 @@ function getSharedAssets() {
   shared.darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1c212c, roughness: 0.42, metalness: 0.72 });
 
   shared.glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0a1322,
-    roughness: 0.04,
-    metalness: 0.12,
+    color: 0x16263d,
+    roughness: 0.05,
+    metalness: 0.16,
     clearcoat: 1.0,
     clearcoatRoughness: 0.03,
     reflectivity: 1.0,
     transparent: true,
-    opacity: 0.88
+    opacity: 0.38,
+    depthWrite: false
+  });
+  shared.cabinInteriorMat = new THREE.MeshStandardMaterial({
+    color: 0x161a22,
+    roughness: 0.82,
+    metalness: 0.14
+  });
+  shared.seatLeatherMat = new THREE.MeshStandardMaterial({
+    color: 0x202530,
+    roughness: 0.65,
+    metalness: 0.12
   });
 
   shared.interiorWindshieldMat = new THREE.MeshPhysicalMaterial({
@@ -633,18 +644,18 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
 
   const paintMat = lite
     ? new THREE.MeshStandardMaterial({
-        color: paintHex,
-        roughness: Math.max(0.14, roughness),
-        metalness
-      })
+      color: paintHex,
+      roughness: Math.max(0.14, roughness),
+      metalness
+    })
     : new THREE.MeshPhysicalMaterial({
-        color: paintHex,
-        roughness,
-        metalness,
-        clearcoat,
-        clearcoatRoughness,
-        reflectivity: 1.0
-      });
+      color: paintHex,
+      roughness,
+      metalness,
+      clearcoat,
+      clearcoatRoughness,
+      reflectivity: 1.0
+    });
   const customRimMat = staticParked
     ? s.rimMat
     : new THREE.MeshStandardMaterial({ color: rimHex, roughness: 0.16, metalness: 0.92 });
@@ -846,7 +857,7 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
     root.add(mirror);
   }
 
-  // --- 3. CURVED WRAP-AROUND GLASS CANOPY & CROWNED ROOF (Exterior Chase View) ---
+  // --- 3. CURVED WRAP-AROUND GLASS CANOPY, CABIN INTERIOR & DRIVER SEAT ---
   const exteriorCabinGroup = new THREE.Group();
   const { glassGeo, roofGeo } = createCurvedCanopyGeometries({
     zStart: -1.04,
@@ -864,14 +875,51 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
     roofUEnd: 0.68
   });
 
+  // Sleek dark interior cabin deck, dashboard cowl, steering wheel & twin sporty bucket seats (visible through transparent glass!)
+  const cabinTray = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.05, 1.24), s.cabinInteriorMat);
+  cabinTray.position.set(0, 0.865, 0.12);
+  exteriorCabinGroup.add(cabinTray);
+
+  const dashCowl = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.13, 0.28), s.cabinInteriorMat);
+  dashCowl.position.set(0, 0.90, -0.44);
+  exteriorCabinGroup.add(dashCowl);
+
+  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.022, 6, 14), s.darkMetalMat);
+  steerWheel.position.set(-0.34, 0.99 + roofDrop * 0.3, -0.24);
+  steerWheel.rotation.x = 0.28;
+  exteriorCabinGroup.add(steerWheel);
+
+  for (const sx of [-0.34, 0.34]) {
+    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.09), s.seatLeatherMat);
+    seatBack.position.set(sx, 0.98 + roofDrop * 0.25, 0.44);
+    seatBack.rotation.x = -0.18;
+    exteriorCabinGroup.add(seatBack);
+    const headrest = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.14, 0.08), s.seatLeatherMat);
+    headrest.position.set(sx, 1.15 + roofDrop * 0.35, 0.47);
+    exteriorCabinGroup.add(headrest);
+  }
+
   const cabinGlass = new THREE.Mesh(glassGeo, s.glassMat);
-  cabinGlass.castShadow = !lite;
+  cabinGlass.castShadow = false;
+  cabinGlass.renderOrder = 2;
   exteriorCabinGroup.add(cabinGlass);
 
   const roofShell = new THREE.Mesh(roofGeo, carbonRoof ? s.carbonMat : paintMat);
   roofShell.castShadow = !lite;
   exteriorCabinGroup.add(roofShell);
   root.add(exteriorCabinGroup);
+
+  // Driver Seat Mount (never merged -> holds YOUR player character or a live civilian driver inside the cabin!)
+  const driverMount = new THREE.Group();
+  driverMount.position.set(-0.34, 0.24 + roofDrop * 0.45, 0.18);
+  driverMount.scale.setScalar(0.70);
+  root.add(driverMount);
+
+  let driverUnit = null;
+  if (opts.driverKind) {
+    driverUnit = createSeatedDriverUnit(opts.driverKind, opts.driverVariant || 0);
+    driverMount.add(driverUnit);
+  }
 
   // --- 4. FLUSH SURFACE-HUGGING LED HEADLIGHTS & TAILLIGHT SIGNATURE (ZERO FLOATING!) ---
   if (!s.carHeadlightMat) {
@@ -908,10 +956,10 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
   const tailMat = staticParked
     ? s.staticTailMat
     : new THREE.MeshStandardMaterial({
-        color: 0xff1932,
-        emissive: 0xff162e,
-        emissiveIntensity: 4.0
-      });
+      color: 0xff1932,
+      emissive: 0xff162e,
+      emissiveIntensity: 4.0
+    });
   // Sleek curved continuous rear LED light blade wrapping cleanly across every car's tail!
   const tailCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-(0.86 + extraWidth), 0.72, halfL - 0.22),
@@ -982,14 +1030,16 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
     wheels.push(w);
   }
 
-  // Merge all static meshes by material (slashing 81 draw calls -> ~9 for parked cars and ~22 for moving cars!)
-  const skipSet = new Set(staticParked ? [] : [...wheels, ...nitroFlames]);
+  // Merge all static meshes by material (keep wheels, nitroFlames, cabinGlass & driverMount separate!)
+  const skipSet = new Set(staticParked ? [cabinGlass, driverMount] : [...wheels, ...nitroFlames, cabinGlass, driverMount]);
   mergeGroupMeshesByMaterial(root, skipSet, !lite, !lite);
 
   root.userData = {
     wheels,
     nitroFlames,
-    tailMat
+    tailMat,
+    driverMount,
+    driverUnit
   };
 
   return root;
@@ -1089,13 +1139,42 @@ export function createPoliceCar(withDynamicLights = true) {
     roofUEnd: 0.74
   });
 
+  // Police Sedan Interior (dark cabin tray, dashboard, steering wheel, seats & seated Police Officer driver!)
+  const copTray = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.05, 1.38), s.cabinInteriorMat);
+  copTray.position.set(0, 0.915, 0.10);
+  root.add(copTray);
+  const copDash = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.14, 0.30), s.cabinInteriorMat);
+  copDash.position.set(0, 0.96, -0.50);
+  root.add(copDash);
+  const copWheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 14), s.darkMetalMat);
+  copWheel.position.set(-0.36, 1.05, -0.28);
+  copWheel.rotation.x = 0.28;
+  root.add(copWheel);
+  for (const sx of [-0.36, 0.36]) {
+    const sb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.10), s.seatLeatherMat);
+    sb.position.set(sx, 1.04, 0.46);
+    sb.rotation.x = -0.16;
+    root.add(sb);
+    const hr = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.15, 0.08), s.seatLeatherMat);
+    hr.position.set(sx, 1.24, 0.49);
+    root.add(hr);
+  }
+
   const cabin = new THREE.Mesh(glassGeo, s.glassMat);
-  cabin.castShadow = true;
+  cabin.castShadow = false;
+  cabin.renderOrder = 2;
   root.add(cabin);
 
   const roof = new THREE.Mesh(roofGeo, whitePaintMat);
   roof.castShadow = true;
   root.add(roof);
+
+  const copDriverMount = new THREE.Group();
+  copDriverMount.position.set(-0.36, 0.28, 0.16);
+  copDriverMount.scale.setScalar(0.73);
+  const copDriverUnit = createSeatedDriverUnit('police', 0);
+  copDriverMount.add(copDriverUnit);
+  root.add(copDriverMount);
 
   // Curved side mirrors flush-anchored directly onto the Police Interceptor door shoulder!
   for (const side of [-1, 1]) {
@@ -1264,7 +1343,9 @@ export function createPoliceCar(withDynamicLights = true) {
     redGlow,
     blueGlow,
     redLight,
-    blueLight
+    blueLight,
+    driverMount: copDriverMount,
+    driverUnit: copDriverUnit
   };
 
   return root;
@@ -2474,19 +2555,19 @@ export function createHelicopterUnit(isCivilian = false) {
 
   const skinMat = isCivilian
     ? new THREE.MeshPhysicalMaterial({
-        color: 0xb8162c,
-        roughness: 0.16,
-        metalness: 0.78,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.05
-      })
+      color: 0xb8162c,
+      roughness: 0.16,
+      metalness: 0.78,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05
+    })
     : new THREE.MeshPhysicalMaterial({
-        map: s.heliSkinTex,
-        roughness: 0.26,
-        metalness: 0.68,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.12
-      });
+      map: s.heliSkinTex,
+      roughness: 0.26,
+      metalness: 0.68,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12
+    });
   const darkAirMat = new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.42, metalness: 0.65 });
   const airPlateMat = isCivilian
     ? new THREE.MeshStandardMaterial({ color: 0xffcf38, roughness: 0.22, metalness: 0.88 })
@@ -3086,66 +3167,69 @@ function smoothstep01(edge0, edge1, x) {
  */
 function attachHumanoidSkinWeights(geo) {
   const pos = geo.attributes.position;
-  const col = geo.attributes.color;
   const vCount = pos.count;
   const skinIndices = new Uint16Array(vCount * 4);
   const skinWeights = new Float32Array(vCount * 4);
 
+  // Measure character height so arm/leg/head split lines match EVERY character scale (1.71m..1.86m) identically!
+  let maxY = 0;
+  for (let i = 0; i < vCount; i++) {
+    const py = pos.getY(i);
+    if (py > maxY) maxY = py;
+  }
+  const hScale = maxY > 1.2 ? maxY / 1.78 : 1.0;
+
   for (let i = 0; i < vCount; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
-    const absX = Math.abs(x);
-
-    // Detect bare skin vertices (hands & forearms in short sleeves!) vs dark pockets/holster/belt/jeans!
-    // Note: BufferAttribute.getX/getZ already returns normalized 0..1 floats when normalized=true in Three.js r174!
-    const cr = col ? col.getX(i) : 0;
-    const cb = col ? col.getZ(i) : 0;
-    const isSkin = cr > 0.11 && cr > cb * 1.45;
+    const nx = x / hScale;
+    const ny = y / hScale;
+    const absNX = Math.abs(nx);
 
     const w = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-    // 1. Height- & skin-aware arm separation:
-    //    - Below y = 1.04 (hand vs pocket/holster): crisp separation so pockets NEVER lift with hands!
-    //    - Above y = 1.04 (forearm, sleeve & armpit): smooth continuous blending so there is ZERO cut under the arms!
-    const shoulderBlend = smoothstep01(1.12, 1.38, y);
-    let splitX = 0.232 - shoulderBlend * 0.044; // 23.2cm at hip -> 18.8cm at shoulder
-    if (isSkin && y >= 0.76 && y <= 1.24) {
-      splitX = 0.198;
-    }
-    const armX = y < 1.04
-      ? (absX >= splitX ? 1 : 0)
-      : smoothstep01(splitX - 0.020, splitX + 0.020, absX);
-    const armYLow = isSkin ? (y >= 0.76 ? 1 : 0) : smoothstep01(1.04, 1.14, y);
-    const armY = armYLow * (1 - smoothstep01(1.44, 1.52, y));
+    // 1. Pure COLOR-INDEPENDENT geometric arm vs torso/hip separation:
+    //    Works identically for bare arms, blue/red long sleeves, orange shirts, khaki pants & police uniforms!
+    //    Follows the exact measured air-gap valley between torso/hips and inner arms:
+    //    ny <= 0.96 (hands/hips): splitX = 0.214 -> smoothly narrows to 0.180 across ny = 0.96..1.15 (ribs/armpit)
+    const valleyT = smoothstep01(0.95, 1.15, ny);
+    const splitX = 0.214 - valleyT * 0.034; // 0.214 at hip/wrist -> 0.180 at bicep/shoulder
+
+    // Below ny = 1.06 (forearm/wrist/hand vs hip/pocket): crisp hard split so sleeves & wrists NEVER stretch to hips!
+    // Above ny = 1.06 (upper arm/shoulder): smooth blend so armpits stay seamless with zero cuts!
+    const armX = ny < 1.06
+      ? (absNX >= splitX ? 1 : 0)
+      : smoothstep01(splitX - 0.020, splitX + 0.020, absNX);
+    const armY = smoothstep01(0.66, 0.72, ny) * (1 - smoothstep01(1.44, 1.52, ny));
     const armW = armX * armY;
 
     if (armW > 0.001) {
-      const fore = 1 - smoothstep01(1.12, 1.20, y);
-      const uBone = x < 0 ? 3 : 5;
-      const lBone = x < 0 ? 4 : 6;
+      const fore = 1 - smoothstep01(1.08, 1.18, ny);
+      const uBone = nx < 0 ? 3 : 5;
+      const lBone = nx < 0 ? 4 : 6;
       w[uBone] += armW * (1 - fore);
       w[lBone] += armW * fore;
     }
 
     const rem = 1 - armW;
     if (rem > 0.001) {
-      if (y < 0.88) {
-        // 2. Legs (left x < 0, right x >= 0) smoothly blending into hips across y = 0.72..0.88
-        const legW = 1 - smoothstep01(0.72, 0.88, y);
-        const kneeLow = 1 - smoothstep01(0.40, 0.48, y);
-        const uBone = x < 0 ? 7 : 9;
-        const lBone = x < 0 ? 8 : 10;
+      if (ny < 0.88) {
+        // 2. Legs (left nx < 0, right nx >= 0) smoothly blending into hips across ny = 0.72..0.88
+        const legW = 1 - smoothstep01(0.72, 0.88, ny);
+        const kneeLow = 1 - smoothstep01(0.40, 0.48, ny);
+        const uBone = nx < 0 ? 7 : 9;
+        const lBone = nx < 0 ? 8 : 10;
         w[uBone] += rem * legW * (1 - kneeLow);
         w[lBone] += rem * legW * kneeLow;
         w[0] += rem * (1 - legW);
-      } else if (y >= 1.48) {
-        // 3. Head smoothly blending across neck y = 1.48..1.58
-        const headW = smoothstep01(1.48, 1.58, y);
+      } else if (ny >= 1.48) {
+        // 3. Head smoothly blending across neck ny = 1.48..1.58
+        const headW = smoothstep01(1.48, 1.58, ny);
         w[2] += rem * headW;
         w[1] += rem * (1 - headW);
       } else {
-        // 4. Torso / Spine / Pockets / Belt blending across waist y = 0.90..1.14
-        const spineW = smoothstep01(0.90, 1.14, y);
+        // 4. Torso / Spine / Pockets / Belt blending across waist ny = 0.90..1.14
+        const spineW = smoothstep01(0.90, 1.14, ny);
         w[1] += rem * spineW;
         w[0] += rem * (1 - spineW);
       }
@@ -3174,8 +3258,8 @@ function attachHumanoidSkinWeights(geo) {
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
 
-  // Cleanly cut ONLY the 3D-print hand-touching-pocket bridge triangles down at pocket height (y < 1.04)
-  // so there are ZERO stretched pocket strings AND ZERO cuts under the armpits/sleeves (y >= 1.04)!
+  // Cleanly drop ONLY 3D-print hand/forearm-touching-hip/pocket bridge triangles (ny < 1.06)
+  // so hands & long sleeves swing freely with ZERO rubber-band stretching to the waist/pockets!
   const idxAttr = geo.getIndex();
   if (idxAttr) {
     const isArmVert = new Uint8Array(vCount);
@@ -3189,12 +3273,13 @@ function attachHumanoidSkinWeights(geo) {
     }
     const src = idxAttr.array;
     const kept = [];
+    const cutY = 1.06 * hScale;
     for (let t = 0; t < src.length; t += 3) {
       const a = src[t], b = src[t + 1], c = src[t + 2];
-      const maxY = Math.max(pos.getY(a), pos.getY(b), pos.getY(c));
-      if (maxY < 1.04) {
+      const maxTriY = Math.max(pos.getY(a), pos.getY(b), pos.getY(c));
+      if (maxTriY < cutY) {
         const sumA = isArmVert[a] + isArmVert[b] + isArmVert[c];
-        if (sumA === 1 || sumA === 2) continue; // Drop ONLY hand-to-pocket touch bridge!
+        if (sumA === 1 || sumA === 2) continue;
       }
       kept.push(a, b, c);
     }
@@ -3336,6 +3421,146 @@ export function animateHumanoidBones(bones, phase, speedRatio = 0, airborne = fa
   }
 }
 
+/**
+ * Poses any 11-bone humanoid SkinnedMesh naturally in a seated posture:
+ * - 'sit'   : upright seated on café/office/boardroom chair with thighs forward & knees bent down cleanly
+ * - 'couch' : relaxed plush lounge sofa posture with slight recline & gentle idle look-around
+ * - 'drive' : seated inside a car bucket seat with both hands gripping & steering the wheel!
+ */
+export function poseHumanoidSeated(bones, phase = 0, mode = 'sit', steerAngle = 0) {
+  if (!bones) return;
+  const breath = Math.sin(phase * 1.1) * 0.018;
+  const lookY = mode === 'drive'
+    ? THREE.MathUtils.clamp(steerAngle * 0.34, -0.35, 0.35) + Math.sin(phase * 0.7) * 0.04
+    : Math.sin(phase * 0.55) * 0.22;
+  const lookX = mode === 'drive' ? -0.04 : Math.sin(phase * 0.38) * 0.05;
+
+  if (mode === 'drive') {
+    const steer = THREE.MathUtils.clamp(steerAngle, -1, 1);
+    bones.hips.position.set(0, 0.55, 0);
+    bones.hips.rotation.set(0, 0, 0);
+    bones.spine.rotation.set(0.08 + breath, steer * 0.06, -steer * 0.04);
+    bones.head.rotation.set(lookX, lookY, 0);
+
+    bones.legLU.rotation.set(1.36, 0, 0.08);
+    bones.legLL.rotation.set(-1.26, 0, -0.03);
+    bones.legRU.rotation.set(1.36, 0, -0.08);
+    bones.legRL.rotation.set(-1.26, 0, 0.03);
+
+    // Hands forward gripping & turning the steering wheel!
+    bones.armLU.rotation.set(1.06 - steer * 0.18, 0.14, -0.06);
+    bones.armLL.rotation.set(0.46 + steer * 0.12, 0, 0);
+    bones.armRU.rotation.set(1.06 + steer * 0.18, -0.14, 0.06);
+    bones.armRL.rotation.set(0.46 - steer * 0.12, 0, 0);
+    return;
+  }
+
+  const isCouch = mode === 'couch';
+  bones.hips.position.set(0, isCouch ? 0.52 : 0.55, 0);
+  bones.hips.rotation.set(0, 0, 0);
+  bones.spine.rotation.set((isCouch ? 0.14 : 0.05) + breath, Math.sin(phase * 0.35) * 0.04, 0);
+  bones.head.rotation.set(lookX, lookY, 0);
+
+  bones.legLU.rotation.set(isCouch ? 1.44 : 1.50, 0, isCouch ? 0.04 : 0.08);
+  bones.legLL.rotation.set(isCouch ? -1.36 : -1.48, 0, -0.03);
+  bones.legRU.rotation.set(isCouch ? 1.44 : 1.50, 0, isCouch ? -0.04 : -0.08);
+  bones.legRL.rotation.set(isCouch ? -1.36 : -1.48, 0, 0.03);
+
+  const armShift = Math.sin(phase * 0.85) * 0.035;
+  bones.armLU.rotation.set((isCouch ? 0.30 : 0.42) + armShift, 0.08, isCouch ? -0.18 : -0.10);
+  bones.armLL.rotation.set(isCouch ? 0.68 : 0.86, 0, 0);
+  bones.armRU.rotation.set((isCouch ? 0.30 : 0.42) - armShift, -0.08, isCouch ? 0.18 : 0.10);
+  bones.armRL.rotation.set(isCouch ? 0.68 : 0.86, 0, 0);
+}
+
+/**
+ * Athletic last-second dive-out-of-the-way skeletal pose:
+ * - t in [0..0.52]: outstretched forward leap & dive (arms reaching ahead, knees tucked/trailing)
+ * - t in [0.52..1.0]: tuck, brace hands & pop smoothly back up onto feet to keep walking!
+ */
+export function poseHumanoidDive(bones, t = 0) {
+  if (!bones) return;
+  const p = THREE.MathUtils.clamp(t, 0, 1);
+  if (p < 0.52) {
+    const a = Math.sin((p / 0.52) * Math.PI);
+    bones.hips.position.set(0, 0.88 - a * 0.10, 0);
+    bones.hips.rotation.set(0, 0, 0);
+    bones.spine.rotation.set(-0.22 * a, 0, 0);
+    bones.head.rotation.set(0.32 * a, 0, 0);
+    bones.armLU.rotation.set(1.55 * a + 0.35, 0, -0.22 * a);
+    bones.armLL.rotation.set(0.55 * a + 0.18, 0, 0);
+    bones.armRU.rotation.set(1.55 * a + 0.35, 0, 0.22 * a);
+    bones.armRL.rotation.set(0.55 * a + 0.18, 0, 0);
+    bones.legLU.rotation.set(-0.35 * a, 0, 0.12);
+    bones.legLL.rotation.set(-0.85 * a, 0, -0.04);
+    bones.legRU.rotation.set(0.28 * a, 0, -0.12);
+    bones.legRL.rotation.set(-1.10 * a, 0, 0.04);
+  } else {
+    const r = 1 - (p - 0.52) / 0.48; // 1 -> 0 smoothly back to standing!
+    bones.hips.position.set(0, 0.88 - r * 0.24, 0);
+    bones.hips.rotation.set(0, 0, 0);
+    bones.spine.rotation.set(-0.32 * r, 0, 0);
+    bones.head.rotation.set(0.20 * r, 0, 0);
+    bones.armLU.rotation.set(0.95 * r, 0, -0.14 * r);
+    bones.armLL.rotation.set(0.85 * r + 0.08, 0, 0);
+    bones.armRU.rotation.set(0.95 * r, 0, 0.14 * r);
+    bones.armRL.rotation.set(0.85 * r + 0.08, 0, 0);
+    bones.legLU.rotation.set(0.88 * r, 0, 0.12);
+    bones.legLL.rotation.set(-1.25 * r, 0, -0.04);
+    bones.legRU.rotation.set(0.52 * r, 0, -0.12);
+    bones.legRL.rotation.set(-0.95 * r, 0, 0.04);
+  }
+}
+
+const _driverGeoPromiseCache = new Map();
+
+/**
+ * Lightweight Seated Car Driver ('player' | 'civilian' | 'police') — shares cached GPU geometry,
+ * zero ground shadow inside the cabin, immediately posed with hands on the steering wheel!
+ */
+export function createSeatedDriverUnit(kind = 'civilian', variantIdx = 0) {
+  const root = new THREE.Group();
+  let url = './models/civilian_1.bin';
+  if (kind === 'player') {
+    url = './models/player_character.bin';
+  } else if (kind === 'police') {
+    url = './models/police_officer.bin';
+  } else {
+    const idx = ((variantIdx % 6) + 6) % 6 + 1;
+    url = `./models/civilian_${idx}.bin`;
+  }
+
+  root.userData = {
+    kind,
+    bones: null,
+    phase: Math.random() * Math.PI * 2,
+    hiResLoaded: false
+  };
+
+  if (typeof fetch === 'function') {
+    let geoPromise = _driverGeoPromiseCache.get(url);
+    if (!geoPromise) {
+      geoPromise = loadCharacterGeometry(url);
+      _driverGeoPromiseCache.set(url, geoPromise);
+    }
+    geoPromise
+      .then((geo) => {
+        const rigged = createRiggedSkinnedMesh(geo, getCharacterMaterial());
+        rigged.mesh.castShadow = false;
+        rigged.mesh.receiveShadow = false;
+        poseHumanoidSeated(rigged.bones, root.userData.phase, 'drive', 0);
+        root.add(rigged.mesh);
+        root.userData.bones = rigged.bones;
+        root.userData.hiResLoaded = true;
+      })
+      .catch(() => {
+        // Ignore offline/Node errors
+      });
+  }
+
+  return root;
+}
+
 const _charBinCache = new Map();
 
 /**
@@ -3355,9 +3580,12 @@ function loadCharacterGeometry(url, maxY = null) {
       `./dist/models/${fileName}`
     ];
     try {
-      if (typeof import.meta !== 'undefined' && import.meta.url) {
-        candidates.push(new URL(`../../models/${fileName}`, import.meta.url).href);
-        candidates.push(new URL(`../../public/models/${fileName}`, import.meta.url).href);
+      const baseHref = typeof import.meta !== 'undefined' ? import.meta.url : '';
+      if (baseHref) {
+        const relModels = '../../models/' + fileName;
+        const relPublicModels = '../../public/models/' + fileName;
+        candidates.push(new URL(relModels, baseHref).href);
+        candidates.push(new URL(relPublicModels, baseHref).href);
       }
     } catch {
       // Ignore URL errors in non-standard loaders
@@ -3438,6 +3666,7 @@ function getCharacterMaterial() {
   if (!_charSharedMat) {
     _charSharedMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      side: THREE.DoubleSide,
       roughness: 0.56,
       metalness: 0.12,
       emissive: 0x161a24,
@@ -3523,6 +3752,55 @@ export function createPoliceOfficerUnit() {
   return root;
 }
 
+const _civGeoPromiseCache = new Map();
+
+/**
+ * Touched-up, proportioned 3D Civilian Pedestrian (6 distinct variants from reduced_color (8).3mf)
+ * rigged with live 11-bone SkinnedMesh leg, knee, arm, elbow & torso walking animation!
+ * Shares cached GPU geometry per variant & uses lightweight contact shadows for locked 60 FPS!
+ */
+export function createCivilianUnit(variantIdx = 0, opts = {}) {
+  const root = new THREE.Group();
+  const shadow = opts.shadow !== false ? createContactShadow(0.84, 0.84, 0.44) : null;
+  if (shadow) root.add(shadow);
+
+  const modelPivot = new THREE.Group();
+  root.add(modelPivot);
+
+  const idx = ((variantIdx % 6) + 6) % 6 + 1;
+  const url = `./models/civilian_${idx}.bin`;
+
+  root.userData = {
+    modelPivot,
+    shadow,
+    bones: null,
+    stridePhase: Math.random() * Math.PI * 2,
+    hiResLoaded: false
+  };
+
+  if (typeof fetch === 'function') {
+    let geoPromise = _civGeoPromiseCache.get(url);
+    if (!geoPromise) {
+      geoPromise = loadCharacterGeometry(url);
+      _civGeoPromiseCache.set(url, geoPromise);
+    }
+    geoPromise
+      .then((geo) => {
+        const rigged = createRiggedSkinnedMesh(geo, getCharacterMaterial());
+        rigged.mesh.castShadow = false;
+        rigged.mesh.receiveShadow = false;
+        modelPivot.add(rigged.mesh);
+        root.userData.bones = rigged.bones;
+        root.userData.hiResLoaded = true;
+      })
+      .catch(() => {
+        // Ignore offline/Node errors
+      });
+  }
+
+  return root;
+}
+
 /**
  * Realistic Player Character using the user's sculpted 3D Player model (./models/player_character.bin)
  * rigged with live 11-bone SkinnedMesh leg, knee, arm, elbow & torso animation!
@@ -3578,13 +3856,13 @@ export function createPlayerCharacterUnit() {
  * Road Power-Ups (Good!) & Depower-Ups (Hazards!) usable by BOTH Cars and People On Foot!
  */
 export const PICKUP_TYPES = {
-  turbo:  { id: 'turbo',  kind: 'powerup', label: '⚡ TURBO BOOST',    color: 0x00f0ff, hex: '#00f0ff', duration: 7.5 },
-  shield: { id: 'shield', kind: 'powerup', label: '🛡️ SHIELD',         color: 0x24ff88, hex: '#24ff88', duration: 10.0 },
+  turbo: { id: 'turbo', kind: 'powerup', label: '⚡ TURBO BOOST', color: 0x00f0ff, hex: '#00f0ff', duration: 7.5 },
+  shield: { id: 'shield', kind: 'powerup', label: '🛡️ SHIELD', color: 0x24ff88, hex: '#24ff88', duration: 10.0 },
   magnet: { id: 'magnet', kind: 'powerup', label: '🧲 COIN MAGNET 2×', color: 0xffd24d, hex: '#ffd24d', duration: 10.0 },
-  heart:  { id: 'heart',  kind: 'powerup', label: '❤️ +1 LIFE',        color: 0xff4d79, hex: '#ff4d79', duration: 2.2 },
-  slow:   { id: 'slow',   kind: 'depower', label: '🐌 OIL SLOW-MO',    color: 0xa855f7, hex: '#a855f7', duration: 5.5 },
+  heart: { id: 'heart', kind: 'powerup', label: '❤️ +1 LIFE', color: 0xff4d79, hex: '#ff4d79', duration: 2.2 },
+  slow: { id: 'slow', kind: 'depower', label: '🐌 OIL SLOW-MO', color: 0xa855f7, hex: '#a855f7', duration: 5.5 },
   invert: { id: 'invert', kind: 'depower', label: '🔀 INVERTED STEER', color: 0xff2a6d, hex: '#ff2a6d', duration: 4.5 },
-  heat:   { id: 'heat',   kind: 'depower', label: '🚨 COP HEAT SPIKE', color: 0xff2044, hex: '#ff2044', duration: 6.0 }
+  heat: { id: 'heat', kind: 'depower', label: '🚨 COP HEAT SPIKE', color: 0xff2044, hex: '#ff2044', duration: 6.0 }
 };
 
 let pickupAssetCache = null;

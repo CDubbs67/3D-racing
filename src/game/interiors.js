@@ -360,10 +360,47 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     doors: [],
     loot: [],
     portals: [],
+    seats: [],
     garageDecks: [],
     garageProps: []
   };
   root.userData.nav = nav;
+
+  // Helper: Registers a world-space chair/couch seat anchor onto the enclosing room so civilians can sit naturally!
+  const registerSeat = (parent, lx, seatFootY, lz, ry = 0, mode = 'sit') => {
+    let cur = parent;
+    let wx = lx;
+    let wz = lz;
+    let yaw = ry;
+    let roomRec = null;
+    while (cur) {
+      if (cur.userData && cur.userData.roomRec) {
+        roomRec = cur.userData.roomRec;
+        wx += cur.position.x;
+        wz += cur.position.z;
+        break;
+      }
+      const c = Math.cos(cur.rotation.y || 0);
+      const s = Math.sin(cur.rotation.y || 0);
+      const nx = wx * c + wz * s + (cur.position ? cur.position.x : 0);
+      const nz = -wx * s + wz * c + (cur.position ? cur.position.z : 0);
+      wx = nx;
+      wz = nz;
+      yaw += cur.rotation.y || 0;
+      cur = cur.parent;
+    }
+    if (!roomRec) return;
+    const seatRec = {
+      roomId: roomRec.id,
+      x: wx,
+      y: roomRec.y + seatFootY,
+      z: wz,
+      yaw,
+      mode
+    };
+    roomRec.seats.push(seatRec);
+    nav.seats.push(seatRec);
+  };
 
   // Helper: Registers a solid 3D world-space AABB prop collider onto a room (supports jump-over & stand-on-top!)
   const addSolidProp = (room, lx, ly0, lz, w, h, d, ry = 0, jumpable = true) => {
@@ -757,6 +794,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       } : null,
       partitions: [],
       props: [],
+      seats: [],
       group: g
     };
     g.userData.roomRec = roomRec;
@@ -1186,6 +1224,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
     parent.add(ch);
     addSolidProp(parent, x, 0.05, z, 0.68, 0.96, 0.68, ry, true);
+    registerSeat(parent, x, 0.07, z, ry, 'sit');
     return ch;
   };
 
@@ -1248,6 +1287,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
     parent.add(ch);
     addSolidProp(parent, x, 0.05, z, 0.68, 0.96, 0.68, ry, true);
+    registerSeat(parent, x, 0.09, z, ry, 'sit');
     return ch;
   };
 
@@ -1307,6 +1347,14 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
     parent.add(sf);
     addSolidProp(parent, x, 0.05, z, 4.10, 1.12, 1.62, ry, true);
+    const cosR = Math.cos(ry);
+    const sinR = Math.sin(ry);
+    for (const cx of [-1.12, 0.0, 1.12]) {
+      const szLocal = 0.04;
+      const sx = x + cx * cosR + szLocal * sinR;
+      const sz = z - cx * sinR + szLocal * cosR;
+      registerSeat(parent, sx, 0.12, sz, ry, 'couch');
+    }
     return sf;
   };
 
@@ -1407,9 +1455,8 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     kb.position.set(-0.04, 0.92, 0.18);
     d.add(kb);
     addCoffeeMug(d, 0.95, 0.905, 0.18, 0.6);
-    addCurvedOfficeChair(d, 0, 0.94, 0, mats.chairBlue);
-
     parent.add(d);
+    addCurvedOfficeChair(d, 0, 0.94, 0, mats.chairBlue);
     addSolidProp(parent, x, 0.05, z, 2.58, 1.05, 1.56, ry, true);
     return d;
   };

@@ -1284,6 +1284,7 @@ export class IslandMap {
    */
   _buildIslandInteriors() {
     const nav = this._nav;
+    if (!nav.seats) nav.seats = [];
 
     const addSolidProp = (roomGroup, lx, ly, lz, w, h, d, jumpable = true) => {
       const rec = roomGroup.userData.roomRec;
@@ -1364,7 +1365,8 @@ export class IslandMap {
     };
 
     const addResortFurnishing = (roomGroup, w, d, variant = 0) => {
-      // Reception / lounge desk + tropical sofa + potted palm + gold/cash loot
+      const rec = roomGroup.userData.roomRec;
+      // Reception / lounge desk + receptionist chair + tropical sofa + potted palm + gold/cash loot
       const deskX = -w * 0.28;
       const deskZ = -d * 0.22;
       const desk = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 1.25), this.woodMat);
@@ -1373,7 +1375,24 @@ export class IslandMap {
       addSolidProp(roomGroup, deskX, 0.05, deskZ, 3.4, 1.05, 1.25, true);
       addLoot(roomGroup, deskX + 0.6, 1.12, deskZ, variant % 2 === 0 ? 'gold' : 'cash');
 
-      // Curved tropical lounge sofa
+      // Reception chair behind desk facing into the room (+Z)
+      const chX = deskX - 0.35;
+      const chZ = deskZ - 1.02;
+      const chSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 0.08, 14), this.sofaMat);
+      chSeat.position.set(chX, 0.52, chZ);
+      const chLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.24, 0.46, 10), this.darkMetalMat);
+      chLeg.position.set(chX, 0.28, chZ);
+      const chBack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.54, 0.10), this.sofaMat);
+      chBack.position.set(chX, 0.82, chZ - 0.26);
+      roomGroup.add(chSeat, chLeg, chBack);
+      addSolidProp(roomGroup, chX, 0.05, chZ, 0.68, 0.96, 0.68, true);
+      if (rec) {
+        const chairSeat = { roomId: rec.id, x: rec.x + chX, y: rec.y + 0.08, z: rec.z + chZ, yaw: Math.PI, mode: 'sit' };
+        rec.seats.push(chairSeat);
+        nav.seats.push(chairSeat);
+      }
+
+      // Curved tropical lounge sofa (faces -Z) with 2 registered seat cushions!
       const sx = -w * 0.26;
       const sz = d * 0.20;
       const sofaSeat = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.52, 1.15), variant % 2 === 0 ? this.sofaMat : this.coralFabricMat);
@@ -1382,6 +1401,13 @@ export class IslandMap {
       sofaBack.position.set(sx, 0.72, sz + 0.48);
       roomGroup.add(sofaSeat, sofaBack);
       addSolidProp(roomGroup, sx, 0.05, sz, 3.2, 0.95, 1.25, true);
+      if (rec) {
+        for (const offX of [-0.82, 0.82]) {
+          const sRec = { roomId: rec.id, x: rec.x + sx + offX, y: rec.y + 0.10, z: rec.z + sz + 0.02, yaw: 0, mode: 'couch' };
+          rec.seats.push(sRec);
+          nav.seats.push(sRec);
+        }
+      }
 
       // Hyper-Realistic Lathe-turned ceramic potted botanical plant with dark soil, woody stem & layered 3D tropical foliage!
       const px = w * 0.34;
@@ -1524,6 +1550,7 @@ export class IslandMap {
         } : null,
         partitions: [],
         props: [],
+        seats: [],
         group: g
       };
       g.userData.roomRec = roomRec;

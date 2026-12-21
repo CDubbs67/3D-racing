@@ -17,6 +17,7 @@ import { ISLAND_HELIPAD, IslandMap } from './islandMap.js';
 import {
   PICKUP_TYPES,
   animateHumanoidBones,
+  createCivilianUnit,
   createCoinMesh,
   createFbiSuvUnit,
   createHelicopterUnit,
@@ -27,7 +28,9 @@ import {
   createRoadPickupMesh,
   createShieldAuraMesh,
   createSwatTruckUnit,
-  createTankUnit
+  createTankUnit,
+  poseHumanoidDive,
+  poseHumanoidSeated
 } from './models.js';
 import { createRealisticSkyTexture, createTropicalSkyTexture } from './textures.js';
 
@@ -159,6 +162,8 @@ export class HighwayGame {
     this.footThirdPerson = false;
     this.insidePortal = null;
     this.insideRooms = [];
+    this._clearBuildingCivilians();
+    this._syncPlayerCarDriverVisibility();
     this.activeInteractable = null;
     this.lastPromptText = '';
     this.caffeineBoostTimer = 0;
@@ -701,14 +706,63 @@ export class HighwayGame {
     if (this.playerCar) {
       this.scene.remove(this.playerCar);
     }
-    this.playerCar = createPlayerCar(spec);
+    this.playerCar = createPlayerCar(spec, null, { driverKind: 'player' });
     this.playerCar.position.copy(pos);
     this.playerCar.rotation.copy(rot);
+    this._syncPlayerCarDriverVisibility();
     this.scene.add(this.playerCar);
   }
 
+  _syncPlayerCarDriverVisibility() {
+    const drv = this.playerCar && this.playerCar.userData ? this.playerCar.userData.driverUnit : null;
+    if (drv) {
+      drv.visible = !this.onFoot && !this.flyingHeli && !this.spectateActive;
+    }
+    const copInCar = !this.onFoot && !this.spectateActive && !this.noPoliceMode;
+    for (const cop of [this.copLead, this.copWing]) {
+      const cDrv = cop && cop.userData ? cop.userData.driverUnit : null;
+      if (cDrv) cDrv.visible = copInCar;
+    }
+  }
+
+  _animateCarDrivers(dt, steerAngle = 0) {
+    // Animate YOUR player character sitting in YOUR car turning the wheel & looking into corners!
+    if (this.playerCar && this.playerCar.userData && this.playerCar.userData.driverUnit) {
+      const drv = this.playerCar.userData.driverUnit;
+      drv.visible = !this.onFoot && !this.flyingHeli && !this.spectateActive;
+      if (drv.visible && drv.userData && drv.userData.bones) {
+        drv.userData.phase += dt * 1.4;
+        poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', steerAngle);
+      }
+    }
+    // Animate Police Officer drivers in pursuing police cruisers (hide when officers step out to chase you on foot!)
+    const copInCar = !this.onFoot && !this.spectateActive && !this.noPoliceMode;
+    for (const cop of [this.copLead, this.copWing]) {
+      const drv = cop && cop.userData ? cop.userData.driverUnit : null;
+      if (!drv) continue;
+      drv.visible = copInCar && !!cop.visible;
+      if (drv.visible && drv.userData && drv.userData.bones) {
+        drv.userData.phase += dt * 1.2;
+        poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', 0);
+      }
+    }
+    // Animate Civilian drivers inside nearby moving traffic cars
+    const refX = this.onFoot ? this.foot.x : this.worldX;
+    const refZ = this.onFoot ? this.foot.z : this.worldZ;
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const car = this.obstacles[i];
+      const drv = car && car.visible && car.userData ? car.userData.driverUnit : null;
+      if (!drv || !drv.userData || !drv.userData.bones) continue;
+      const dx = car.position.x - refX;
+      const dz = car.position.z - refZ;
+      if (dx * dx + dz * dz > 75 * 75) continue;
+      drv.userData.phase += dt * 1.1;
+      poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', 0);
+    }
+  }
+
   _initVehicles() {
-    this.playerCar = createPlayerCar(getCarSpec(this.selectedCarId));
+    this.playerCar = createPlayerCar(getCarSpec(this.selectedCarId), null, { driverKind: 'player' });
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.scene.add(this.playerCar);
 
@@ -777,6 +831,607 @@ export class HighwayGame {
         detourTimer: 0
       });
     }
+
+    this._initCivilians();
+  }
+
+  /**
+   * Spawns 16 touched-up, 11-bone animated 3D Civilians strolling along downtown & island sidewalks!
+   * Distance-culled & recycled around the player for locked 60 FPS everywhere!
+   */
+  _initCivilians() {
+    this.civilians = [];
+    for (let i = 0; i < 16; i++) {
+      const mesh = createCivilianUnit(i % 6);
+      this.scene.add(mesh);
+      const dir = i % 2 === 0 ? 1 : -1;
+      const civ = {
+        mesh,
+        bxIdx: i % 3,
+        bzIdx: Math.floor(i / 3) % 3,
+        perimS: (i * 47.3) % 360.4,
+        dir,
+        latOff: dir > 0 ? 0.56 : -0.56,
+        baseLat: dir > 0 ? 0.56 : -0.56,
+        pushX: 0,
+        pushZ: 0,
+        speed: 1.45 + (i % 5) * 0.22,
+        x: 0,
+        y: 0.14,
+        z: 0,
+        yaw: 0,
+        panicTimer: 0,
+        diving: false,
+        diveTime: 0,
+        diveDuration: 0.85,
+        diveStartX: 0,
+        diveStartZ: 0,
+        diveDirX: 0,
+        diveDirZ: 0,
+        diveDist: 2.8,
+        diveYaw: 0,
+        diveCooldown: 0
+      };
+      this._placeCivilianNear(civ, this.worldX, this.worldZ, true);
+      this.civilians.push(civ);
+    }
+
+    // Reusable pool of 16 Indoor Building Civilians (seated on chairs & couches + strolling hallways; hidden outdoors -> 0 FPS cost!)
+    this.indoorCivilians = [];
+    for (let i = 0; i < 16; i++) {
+      const mesh = createCivilianUnit(i % 6, { shadow: false });
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.indoorCivilians.push({
+        mesh,
+        active: false,
+        kind: 'seat',
+        room: null,
+        seat: null,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        speed: 1.05 + (i % 4) * 0.16,
+        turnTimer: 0,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  _clearBuildingCivilians() {
+    if (!this.indoorCivilians) return;
+    for (let i = 0; i < this.indoorCivilians.length; i++) {
+      const c = this.indoorCivilians[i];
+      c.active = false;
+      c.room = null;
+      c.seat = null;
+      c.mesh.visible = false;
+    }
+  }
+
+  /**
+   * Populates the entered building's chairs, couches, and open hallways with live 3D civilians!
+   */
+  _populateBuildingCivilians(rooms) {
+    this._clearBuildingCivilians();
+    if (!rooms || rooms.length === 0 || !this.indoorCivilians) return;
+
+    // Sort rooms from ground floor up so the lobby & first floors feel lively right as you walk in!
+    const sortedRooms = [...rooms].sort((a, b) => a.floorY - b.floorY);
+
+    // Collect available seats across all floors, spacing out 3-seat sofas naturally (max 2 per couch)
+    const chosenSeats = [];
+    const seenCouchGroups = new Map();
+    for (let rIdx = 0; rIdx < sortedRooms.length; rIdx++) {
+      const rm = sortedRooms[rIdx];
+      const seats = rm.seats || [];
+      for (let si = 0; si < seats.length; si++) {
+        const s = seats[si];
+        // Leave the center cushion open on 3-seat couches so pairs sit naturally with elbow room!
+        if (s.mode === 'couch') {
+          const cKey = `${rm.id}:${Math.round(s.x * 0.35)},${Math.round(s.z * 0.35)}`;
+          const cnt = seenCouchGroups.get(cKey) || 0;
+          if (cnt >= 2) continue;
+          // Prefer outer cushions (indices 0 & 2) over middle when 3 cushions exist
+          if (seats.length >= 3 && si % 3 === 1 && cnt === 1) continue;
+          seenCouchGroups.set(cKey, cnt + 1);
+        }
+        chosenSeats.push({ room: rm, seat: s });
+      }
+    }
+
+    // Prioritize a balanced mix across floors (ground floor first, then upper floors) up to 12 seated civilians!
+    const maxSeated = Math.min(12, chosenSeats.length);
+    let poolIdx = 0;
+    const step = chosenSeats.length > maxSeated ? chosenSeats.length / maxSeated : 1;
+    for (let k = 0; k < maxSeated && poolIdx < this.indoorCivilians.length; k++) {
+      const pick = chosenSeats[Math.min(chosenSeats.length - 1, Math.floor(k * step))];
+      const civ = this.indoorCivilians[poolIdx++];
+      civ.active = true;
+      civ.kind = 'seat';
+      civ.room = pick.room;
+      civ.seat = pick.seat;
+      civ.x = pick.seat.x;
+      civ.y = pick.seat.y;
+      civ.z = pick.seat.z;
+      civ.yaw = pick.seat.yaw;
+      civ.phase = k * 1.37;
+      civ.mesh.position.set(civ.x, civ.y, civ.z);
+      civ.mesh.rotation.set(0, civ.yaw, 0);
+      civ.mesh.visible = true;
+      if (civ.mesh.userData && civ.mesh.userData.bones) {
+        poseHumanoidSeated(civ.mesh.userData.bones, civ.phase, civ.seat.mode, 0);
+      }
+    }
+
+    // Add 3–6 strolling indoor civilians inside open floor areas of this building!
+    const desiredWalkers = maxSeated === 0 ? 6 : 4;
+    let placedWalkers = 0;
+    for (let wIdx = 0; wIdx < desiredWalkers * 4 && placedWalkers < desiredWalkers && poolIdx < this.indoorCivilians.length; wIdx++) {
+      const rm = sortedRooms[wIdx % sortedRooms.length];
+      const wx = rm.minX + 1.8 + Math.random() * Math.max(1, rm.w - 3.6);
+      const wz = rm.minZ + 1.8 + Math.random() * Math.max(1, rm.d - 3.6);
+      // Skip stairwell floor cutout & keep clear of solid furniture props and entrance door!
+      if (rm.holeWorld && wx > rm.holeWorld.minX - 0.9 && wx < rm.holeWorld.maxX + 0.9 && wz > rm.holeWorld.minZ - 0.9 && wz < rm.holeWorld.maxZ + 0.9) {
+        continue;
+      }
+      if (Math.hypot(wx - this.foot.x, wz - this.foot.z) < 2.4) continue;
+      let blocked = false;
+      for (const b of rm.props || []) {
+        if (rm.floorY >= b.maxY - 0.1 || rm.floorY + 1.6 <= b.minY) continue;
+        if (wx > b.minX - 0.55 && wx < b.maxX + 0.55 && wz > b.minZ - 0.55 && wz < b.maxZ + 0.55) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
+      const civ = this.indoorCivilians[poolIdx++];
+      civ.active = true;
+      civ.kind = 'walk';
+      civ.room = rm;
+      civ.seat = null;
+      civ.x = wx;
+      civ.y = rm.floorY;
+      civ.z = wz;
+      civ.yaw = Math.random() * Math.PI * 2;
+      civ.turnTimer = 2.0 + Math.random() * 3.5;
+      civ.mesh.position.set(civ.x, civ.y, civ.z);
+      civ.mesh.rotation.set(0, civ.yaw, 0);
+      civ.mesh.visible = true;
+      placedWalkers++;
+    }
+  }
+
+  _updateIndoorCivilians(dt) {
+    if (!this.indoorCivilians || !this.insidePortal) return;
+    for (let i = 0; i < this.indoorCivilians.length; i++) {
+      const c = this.indoorCivilians[i];
+      if (!c.active) continue;
+      const u = c.mesh.userData;
+
+      if (c.kind === 'seat') {
+        c.phase += dt * 1.15;
+        c.mesh.position.set(c.x, c.y, c.z);
+        c.mesh.rotation.set(0, c.yaw, 0);
+        if (u && u.bones) {
+          poseHumanoidSeated(u.bones, c.phase, c.seat ? c.seat.mode : 'sit', 0);
+        }
+        continue;
+      }
+
+      // Strolling indoor civilian: walks smoothly inside its room, steering away from walls, partitions & furniture!
+      const rm = c.room;
+      if (!rm) continue;
+      c.turnTimer -= dt;
+      if (c.turnTimer <= 0) {
+        c.yaw += (Math.random() - 0.5) * 1.8;
+        c.turnTimer = 2.2 + Math.random() * 3.2;
+      }
+
+      const fx = -Math.sin(c.yaw);
+      const fz = -Math.cos(c.yaw);
+      const nx = c.x + fx * c.speed * dt;
+      const nz = c.z + fz * c.speed * dt;
+
+      let blocked =
+        nx < rm.minX + 0.9 || nx > rm.maxX - 0.9 ||
+        nz < rm.minZ + 0.9 || nz > rm.maxZ - 0.9;
+
+      if (!blocked && rm.holeWorld) {
+        const hw = rm.holeWorld;
+        if (nx > hw.minX - 0.7 && nx < hw.maxX + 0.7 && nz > hw.minZ - 0.7 && nz < hw.maxZ + 0.7) {
+          blocked = true;
+        }
+      }
+      if (!blocked && rm.partitions) {
+        for (const pt of rm.partitions) {
+          const cosR = Math.cos(pt.ry);
+          const sinR = Math.sin(pt.ry);
+          const relX = nx - pt.worldX;
+          const relZ = nz - pt.worldZ;
+          const plx = relX * cosR - relZ * sinR;
+          const plz = relX * sinR + relZ * cosR;
+          if (Math.abs(plx) <= pt.span * 0.5 + 0.35 && Math.abs(plz) < 0.65) {
+            const inDoor = pt.doorW > 0 && Math.abs(plx - pt.doorOffset) < pt.doorW * 0.40 && pt.doorRec && pt.doorRec.isOpen;
+            if (!inDoor) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!blocked && rm.props) {
+        for (const b of rm.props) {
+          if (rm.floorY >= b.maxY - 0.1 || rm.floorY + 1.6 <= b.minY) continue;
+          if (nx > b.minX - 0.45 && nx < b.maxX + 0.45 && nz > b.minZ - 0.45 && nz < b.maxZ + 0.45) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      // Pause & turn politely if about to bump into the player OR another indoor civilian on this floor!
+      if (!blocked && Math.abs(this.foot.y - c.y) < 1.5 && Math.hypot(nx - this.foot.x, nz - this.foot.z) < 0.92) {
+        blocked = true;
+      }
+      if (!blocked) {
+        for (let j = 0; j < this.indoorCivilians.length; j++) {
+          if (i === j) continue;
+          const o = this.indoorCivilians[j];
+          if (!o.active || Math.abs(o.y - c.y) > 1.4) continue;
+          if (Math.hypot(nx - o.x, nz - o.z) < 0.88) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+
+      if (blocked) {
+        c.yaw += Math.PI * 0.65 + (Math.random() - 0.5) * 0.8;
+        c.turnTimer = 1.6 + Math.random() * 2.2;
+      } else {
+        c.x = nx;
+        c.z = nz;
+      }
+
+      // Hard pairwise separation so indoor walking civilians NEVER overlap each other or seated people!
+      for (let j = 0; j < this.indoorCivilians.length; j++) {
+        if (i === j) continue;
+        const o = this.indoorCivilians[j];
+        if (!o.active || Math.abs(o.y - c.y) > 1.4) continue;
+        const dx = c.x - o.x;
+        const dz = c.z - o.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < 0.78 * 0.78 && dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          const push = (0.78 - d) * (o.kind === 'seat' ? 1.0 : 0.55);
+          c.x += (dx / d) * push;
+          c.z += (dz / d) * push;
+        }
+      }
+
+      c.mesh.position.set(c.x, c.y, c.z);
+      c.mesh.rotation.set(0, c.yaw, 0);
+      if (u && u.bones) {
+        u.stridePhase += dt * (blocked ? 2.0 : 5.4);
+        animateHumanoidBones(u.bones, u.stridePhase, blocked ? 0 : 0.44, false);
+      }
+    }
+  }
+
+  /**
+   * Samples an exact point strictly ON the 4 raised sidewalks of a single city block (bxIdx, bzIdx ∈ 0..2).
+   * Civilians loop smoothly around their block's 4 corners and NEVER cross any asphalt road or intersection!
+   */
+  _sampleBlockSidewalk(bxIdx, bzIdx, perimS, dir, latOff = 0) {
+    const off = 8.95;
+    const minX = AVENUE_COORDS[bxIdx] + off;
+    const maxX = AVENUE_COORDS[bxIdx + 1] - off;
+    const minZ = AVENUE_COORDS[bzIdx] + off;
+    const maxZ = AVENUE_COORDS[bzIdx + 1] - off;
+    const L = maxX - minX; // 90.1m per side
+    const perim = L * 4;
+    const p = ((perimS % perim) + perim) % perim;
+    const lat = THREE.MathUtils.clamp(latOff, -0.82, 0.82);
+
+    if (p < L) {
+      // North sidewalk of block (strictly south of North avenue)
+      return { x: minX + p, z: minZ + lat, yaw: dir > 0 ? -Math.PI * 0.5 : Math.PI * 0.5 };
+    }
+    if (p < L * 2) {
+      // East sidewalk of block (strictly west of East avenue)
+      return { x: maxX - lat, z: minZ + (p - L), yaw: dir > 0 ? Math.PI : 0 };
+    }
+    if (p < L * 3) {
+      // South sidewalk of block (strictly north of South avenue)
+      return { x: maxX - (p - L * 2), z: maxZ - lat, yaw: dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5 };
+    }
+    // West sidewalk of block (strictly east of West avenue)
+    return { x: minX + lat, z: maxZ - (p - L * 3), yaw: dir > 0 ? 0 : Math.PI };
+  }
+
+  _placeCivilianNear(civ, refX, refZ, initial = false) {
+    civ.diving = false;
+    civ.diveTime = 0;
+    civ.diveCooldown = 0;
+    civ.y = 0.14;
+    civ.pushX = 0;
+    civ.pushZ = 0;
+    civ.panicTimer = 0;
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const bxIdx = Math.floor(Math.random() * 3);
+      const bzIdx = Math.floor(Math.random() * 3);
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      const baseLat = dir > 0 ? 0.56 : -0.56;
+      const perimS = Math.random() * 360.4;
+      const pt = this._sampleBlockSidewalk(bxIdx, bzIdx, perimS, dir, baseLat);
+      const dist = Math.hypot(pt.x - refX, pt.z - refZ);
+      const minD = initial ? 14 : 38;
+      const maxD = initial ? 90 : 94;
+      if (dist < minD || dist > maxD) continue;
+      // Avoid spawning right on top of another civilian
+      const crowded = this.civilians && this.civilians.some((o) => o !== civ && Math.hypot(o.x - pt.x, o.z - pt.z) < 3.0);
+      if (crowded) continue;
+
+      civ.bxIdx = bxIdx;
+      civ.bzIdx = bzIdx;
+      civ.perimS = perimS;
+      civ.dir = dir;
+      civ.baseLat = baseLat;
+      civ.latOff = baseLat;
+      civ.x = pt.x;
+      civ.z = pt.z;
+      civ.yaw = pt.yaw;
+      civ.mesh.position.set(pt.x, 0.14, pt.z);
+      civ.mesh.rotation.set(0, pt.yaw, 0);
+      return;
+    }
+
+    // Fallback onto the nearest city block's inner sidewalk
+    const bxIdx = THREE.MathUtils.clamp(Math.floor((refX + 162) / 108), 0, 2);
+    const bzIdx = THREE.MathUtils.clamp(Math.floor((refZ + 162) / 108), 0, 2);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const baseLat = dir > 0 ? 0.56 : -0.56;
+    const perimS = Math.random() * 360.4;
+    const pt = this._sampleBlockSidewalk(bxIdx, bzIdx, perimS, dir, baseLat);
+    civ.bxIdx = bxIdx;
+    civ.bzIdx = bzIdx;
+    civ.perimS = perimS;
+    civ.dir = dir;
+    civ.baseLat = baseLat;
+    civ.latOff = baseLat;
+    civ.x = pt.x;
+    civ.z = pt.z;
+    civ.yaw = pt.yaw;
+    civ.mesh.position.set(pt.x, 0.14, pt.z);
+    civ.mesh.rotation.set(0, pt.yaw, 0);
+  }
+
+  _triggerCivilianDive(c, dirX, dirZ) {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    c.diving = true;
+    c.diveTime = 0;
+    c.diveDuration = 0.86;
+    c.diveStartX = c.x;
+    c.diveStartZ = c.z;
+    c.diveDirX = dirX / len;
+    c.diveDirZ = dirZ / len;
+    c.diveDist = 2.75;
+    c.diveYaw = Math.atan2(-c.diveDirX, -c.diveDirZ);
+    c.diveCooldown = 1.4;
+    c.panicTimer = 2.2;
+  }
+
+  _updateCivilians(dt, refX, refZ) {
+    if (!this.civilians || this.civilians.length === 0) return;
+    const hideAll = !!(this.onFoot && this.insidePortal);
+
+    // Gather live moving vehicles so civilians spot oncoming cars last-second & dive cleanly out of the way!
+    const vehicles = [];
+    if (this.playerCar && this.playerCar.visible && !this.spectateActive) {
+      const pSpd = this.onFoot ? 0 : (this.freeDriving ? Math.abs(this.freeDriveSpeed) : this.speed);
+      vehicles.push({ mesh: this.playerCar, speed: pSpd, isPlayer: true });
+    }
+    if (!this.noPoliceMode && !this.spectateActive) {
+      const cSpd = this.onFoot ? 0 : this.speed;
+      if (this.copLead && this.copLead.visible) vehicles.push({ mesh: this.copLead, speed: cSpd, isPlayer: false });
+      if (this.copWing && this.copWing.visible) vehicles.push({ mesh: this.copWing, speed: cSpd, isPlayer: false });
+    }
+    for (let k = 0; k < this.obstacles.length; k++) {
+      const o = this.obstacles[k];
+      if (!o || !o.visible || !o.userData) continue;
+      if (o.position.y > 2.4) continue;
+      const oSpd = o.userData.hit ? Math.hypot(o.userData.vx || 0, o.userData.vz || 0) : (o.userData.trafficSpeed || 14);
+      vehicles.push({ mesh: o, speed: oSpd, isPlayer: false });
+    }
+
+    // 1. Advance every outdoor civilian around their block sidewalk (or smooth dive-and-recover dodge!)
+    for (let i = 0; i < this.civilians.length; i++) {
+      const c = this.civilians[i];
+      if (hideAll) {
+        c.mesh.visible = false;
+        continue;
+      }
+
+      if (c.diveCooldown > 0) c.diveCooldown = Math.max(0, c.diveCooldown - dt);
+
+      const dxRef = c.x - refX;
+      const dzRef = c.z - refZ;
+      const dSqRef = dxRef * dxRef + dzRef * dzRef;
+      if (!c.diving && dSqRef > 112 * 112) {
+        this._placeCivilianNear(c, refX, refZ, false);
+      }
+
+      const visible = dSqRef < 88 * 88;
+      c.mesh.visible = visible;
+      if (!visible) continue;
+
+      if (c.diving) {
+        c.diveTime += dt;
+        const t = THREE.MathUtils.clamp(c.diveTime / c.diveDuration, 0, 1);
+        // Fast sideways leap during first 55%, then slide/roll to a clean stand-up!
+        const slideT = Math.min(1, t / 0.62);
+        const easeOut = 1 - (1 - slideT) * (1 - slideT);
+        c.x = c.diveStartX + c.diveDirX * c.diveDist * easeOut;
+        c.z = c.diveStartZ + c.diveDirZ * c.diveDist * easeOut;
+
+        const hopT = Math.min(1, t / 0.52);
+        c.y = 0.14 + Math.sin(hopT * Math.PI) * 0.52;
+        const pitchX = t < 0.52
+          ? -Math.sin((t / 0.52) * Math.PI * 0.78) * 1.12
+          : -Math.sin(Math.PI * 0.78) * 1.12 * (1 - (t - 0.52) / 0.48);
+
+        c.mesh.rotation.order = 'YXZ';
+        c.mesh.position.set(c.x, c.y, c.z);
+        c.mesh.rotation.set(pitchX, c.diveYaw, 0);
+        if (c.mesh.userData && c.mesh.userData.bones) {
+          poseHumanoidDive(c.mesh.userData.bones, t);
+        }
+
+        if (t >= 1) {
+          // Stand right back up where they landed and smoothly resume walking along the sidewalk!
+          c.diving = false;
+          c.y = 0.14;
+          c.mesh.rotation.set(0, c.yaw, 0);
+          const pt = this._sampleBlockSidewalk(c.bxIdx, c.bzIdx, c.perimS, c.dir, c.latOff);
+          c.pushX = THREE.MathUtils.clamp(c.x - pt.x, -3.2, 3.2);
+          c.pushZ = THREE.MathUtils.clamp(c.z - pt.z, -3.2, 3.2);
+        }
+        continue;
+      }
+
+      if (c.panicTimer > 0) c.panicTimer = Math.max(0, c.panicTimer - dt);
+      if (!this.onFoot && !this.flyingHeli && dSqRef < 5.5 * 5.5) {
+        c.panicTimer = 2.0;
+      }
+
+      // Smoothly return lateral lane offset & post-dive offset back onto the sidewalk!
+      c.latOff += (c.baseLat - c.latOff) * Math.min(1, dt * 2.5);
+      c.pushX *= Math.exp(-1.9 * dt);
+      c.pushZ *= Math.exp(-1.9 * dt);
+
+      const spd = c.speed * (c.panicTimer > 0 ? 1.85 : 1.0);
+      c.perimS = (c.perimS + c.dir * spd * dt + 360.4) % 360.4;
+      const pt = this._sampleBlockSidewalk(c.bxIdx, c.bzIdx, c.perimS, c.dir, c.latOff);
+      c.x = pt.x + c.pushX;
+      c.z = pt.z + c.pushZ;
+      c.y = 0.14;
+      c.yaw = pt.yaw;
+    }
+
+    // 2. Solid Pedestrian-to-Pedestrian Separation & Sidestepping (ZERO passing through each other!)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < this.civilians.length; i++) {
+        const a = this.civilians[i];
+        if (!a.mesh.visible || a.diving) continue;
+        for (let j = i + 1; j < this.civilians.length; j++) {
+          const b = this.civilians[j];
+          if (!b.mesh.visible || b.diving) continue;
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const dSq = dx * dx + dz * dz;
+          // Early gentle sidestep onto opposite sidewalk lanes when approaching each other
+          if (pass === 0 && dSq < 2.4 * 2.4 && dSq > 0.01) {
+            if (Math.abs(a.latOff - b.latOff) < 0.45) {
+              a.latOff = THREE.MathUtils.clamp(a.latOff + 0.55 * dt, -0.82, 0.82);
+              b.latOff = THREE.MathUtils.clamp(b.latOff - 0.55 * dt, -0.82, 0.82);
+            }
+          }
+          // Hard solid shoulder separation so bodies NEVER overlap!
+          const minSep = 0.84;
+          if (dSq < minSep * minSep) {
+            const d = Math.sqrt(dSq) || 0.001;
+            const push = (minSep - d) * 0.52;
+            const nx = dx / d;
+            const nz = dz / d;
+            a.x -= nx * push;
+            a.z -= nz * push;
+            a.pushX = THREE.MathUtils.clamp(a.pushX - nx * push, -1.6, 1.6);
+            a.pushZ = THREE.MathUtils.clamp(a.pushZ - nz * push, -1.6, 1.6);
+            b.x += nx * push;
+            b.z += nz * push;
+            b.pushX = THREE.MathUtils.clamp(b.pushX + nx * push, -1.6, 1.6);
+            b.pushZ = THREE.MathUtils.clamp(b.pushZ + nz * push, -1.6, 1.6);
+          }
+        }
+      }
+    }
+
+    // 3. Foot-Cop Separation & Last-Second Car Dive-Out-Of-The-Way!
+    for (let i = 0; i < this.civilians.length; i++) {
+      const c = this.civilians[i];
+      if (!c.mesh.visible || c.diving) continue;
+
+      // Keep solid separation from pursuing Foot Cops on the street
+      for (const fc of this.footCops) {
+        if (!fc.mesh.visible || fc.inBuilding || Math.abs(fc.y - c.y) > 1.4) continue;
+        const dx = c.x - fc.x;
+        const dz = c.z - fc.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < 0.82 * 0.82 && dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          const push = 0.82 - d;
+          c.x += (dx / d) * push;
+          c.z += (dz / d) * push;
+          c.pushX = THREE.MathUtils.clamp(c.pushX + (dx / d) * push, -1.6, 1.6);
+          c.pushZ = THREE.MathUtils.clamp(c.pushZ + (dz / d) * push, -1.6, 1.6);
+        }
+      }
+
+      // Check approaching vehicles -> last-second athletic dive cleanly out of the bumper's path!
+      for (let vIdx = 0; vIdx < vehicles.length; vIdx++) {
+        const v = vehicles[vIdx];
+        const vm = v.mesh;
+        const dx = c.x - vm.position.x;
+        const dz = c.z - vm.position.z;
+        if (dx * dx + dz * dz > 10.5 * 10.5) continue;
+        const fx = -Math.sin(vm.rotation.y);
+        const fz = -Math.cos(vm.rotation.y);
+        const rx = Math.cos(vm.rotation.y);
+        const rz = -Math.sin(vm.rotation.y);
+        const along = dx * fx + dz * fz;
+        const across = dx * rx + dz * rz;
+
+        // Moving car closing in at the last second: DIVE sideways away from the car & toward the block interior!
+        const lookAhead = Math.min(8.5, 3.0 + v.speed * 0.24);
+        if (v.speed > 2.2 && c.diveCooldown <= 0 && along > -1.4 && along < lookAhead && Math.abs(across) < 2.15) {
+          let sideSign = across >= 0 ? 1 : -1;
+          if (Math.abs(across) < 0.45) {
+            // Aimed dead-center: dive INWARD toward the block sidewalk rather than into the road!
+            const bcX = (AVENUE_COORDS[c.bxIdx] + AVENUE_COORDS[c.bxIdx + 1]) * 0.5;
+            const bcZ = (AVENUE_COORDS[c.bzIdx] + AVENUE_COORDS[c.bzIdx + 1]) * 0.5;
+            sideSign = (bcX - c.x) * rx + (bcZ - c.z) * rz >= 0 ? 1 : -1;
+          }
+          this._triggerCivilianDive(c, rx * sideSign, rz * sideSign);
+          break;
+        }
+
+        // Stopped / creeping car solidly pushes pedestrian outside the bumper without phasing!
+        if (Math.abs(across) < 1.32 && Math.abs(along) < 2.52) {
+          const sideSign = across >= 0 ? 1 : -1;
+          const pushOut = 1.38 - Math.abs(across);
+          c.x += rx * sideSign * pushOut;
+          c.z += rz * sideSign * pushOut;
+          c.pushX = THREE.MathUtils.clamp(c.pushX + rx * sideSign * pushOut, -2.0, 2.0);
+          c.pushZ = THREE.MathUtils.clamp(c.pushZ + rz * sideSign * pushOut, -2.0, 2.0);
+        }
+      }
+
+      if (c.diving) continue;
+
+      c.mesh.rotation.order = 'XYZ';
+      c.mesh.position.set(c.x, c.y, c.z);
+      c.mesh.rotation.set(0, c.yaw, 0);
+
+      // Animate live 11-bone skeletal walk/jog cycle (legs, knees, arms, elbows & head)!
+      const u = c.mesh.userData;
+      if (u && u.bones) {
+        u.stridePhase += dt * (c.panicTimer > 0 ? 10.2 : 6.4);
+        animateHumanoidBones(u.bones, u.stridePhase, c.panicTimer > 0 ? 0.92 : 0.54, false);
+      }
+    }
   }
 
   _hideEscalationUnits() {
@@ -797,6 +1452,8 @@ export class HighwayGame {
     this.footThirdPerson = false;
     this.insidePortal = null;
     this.insideRooms = [];
+    this._clearBuildingCivilians();
+    this._syncPlayerCarDriverVisibility();
     this.activeInteractable = null;
     this.caffeineBoostTimer = 0;
     if (this.playerAvatar) this.playerAvatar.visible = false;
@@ -1035,6 +1692,8 @@ export class HighwayGame {
     this.laneVX = 0;
     this.insidePortal = null;
     this.insideRooms = [];
+    this._clearBuildingCivilians();
+    this._syncPlayerCarDriverVisibility();
     this.activeInteractable = null;
 
     for (const flame of this.playerCar.userData.nitroFlames) flame.visible = false;
@@ -1245,6 +1904,7 @@ export class HighwayGame {
       this.insideRooms = this.nav.rooms.filter(
         (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
       );
+      this._populateBuildingCivilians(this.insideRooms);
       if (this.currentMapId === 'island') {
         this.foot.x = 7.4;
         this.foot.y = 46.8;
@@ -1287,6 +1947,7 @@ export class HighwayGame {
       this.foot.onGround = true;
       this.foot.yaw = p.intYaw;
       this.foot.pitch = 0;
+      this._populateBuildingCivilians(this.insideRooms);
 
       // Cops spot you run inside and breach the building door right behind you!
       for (let i = 0; i < this.footCops.length; i++) {
@@ -1316,6 +1977,7 @@ export class HighwayGame {
       this.foot.pitch = 0;
       this.insidePortal = null;
       this.insideRooms = [];
+      this._clearBuildingCivilians();
 
       // Cops rush back out onto the street right behind you!
       for (let i = 0; i < this.footCops.length; i++) {
@@ -1904,7 +2566,7 @@ export class HighwayGame {
       const idx = (this.trafficCarCounter++ * 7 + 5) % CAR_CATALOG.length;
       const spec = CAR_CATALOG[idx];
       const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
-      const car = createPlayerCar(spec, plate, { lite: true });
+      const car = createPlayerCar(spec, plate, { lite: true, driverKind: 'civilian', driverVariant: this.trafficCarCounter % 6 });
       car.position.set(cx, 0, cz);
       car.rotation.set(0, dirH.yaw, 0);
       car.userData.isTraffic = true;
@@ -1949,7 +2611,7 @@ export class HighwayGame {
     const idx = (this.trafficCarCounter++ * 11 + 2) % CAR_CATALOG.length;
     const spec = CAR_CATALOG[idx];
     const plate = CIVILIAN_PLATES[this.trafficCarCounter % CIVILIAN_PLATES.length];
-    const car = createPlayerCar(spec, plate, { lite: true });
+    const car = createPlayerCar(spec, plate, { lite: true, driverKind: 'civilian', driverVariant: this.trafficCarCounter % 6 });
     car.position.set(cx, 0, cz);
     car.rotation.set(0, dirH.yaw, 0);
     car.userData.isTraffic = true;
@@ -2199,6 +2861,7 @@ export class HighwayGame {
       return;
     } else if (this.state === 'playing' && this.flyingHeli) {
       this._updateFlyingHeli(dt);
+      this._updateCivilians(dt, this.heli.x, this.heli.z);
       this.city.update(dt);
       this.city.updateParkingLots(this.heli.x, this.heli.z, this.ownedSet, this.activeCarId);
       this.skyDome.position.set(this.heli.x, 0, this.heli.z);
@@ -2208,6 +2871,7 @@ export class HighwayGame {
       return;
     } else if (this.state === 'playing' && this.onFoot) {
       this._updateOnFoot(dt);
+      this._updateCivilians(dt, this.foot.x, this.foot.z);
       this.city.update(dt);
       this.city.updateInteriors(this.foot.x, this.foot.z);
       this.city.updateParkingLots(this.foot.x, this.foot.z, this.ownedSet, this.activeCarId);
@@ -2224,7 +2888,10 @@ export class HighwayGame {
       this._updateGameOver(dt);
     }
 
-    // Animate the Central Grand Water Fountain, Bank Stock Ticker, Parking Lots, sky dome & sun shadows!
+    // Animate walking sidewalk civilians, car drivers, Central Fountain/Lagoon, Parking Lots, sky dome & sun shadows!
+    const playerSteerAnim = this.keys.right ? 1 : this.keys.left ? -1 : 0;
+    this._animateCarDrivers(dt, playerSteerAnim);
+    this._updateCivilians(dt, this.worldX, this.worldZ);
     this.city.update(dt);
     this.city.updateParkingLots(this.worldX, this.worldZ, this.ownedSet, this.activeCarId);
     this.skyDome.position.set(this.worldX, 0, this.worldZ);
@@ -2579,6 +3246,31 @@ export class HighwayGame {
           if (res.hitJumpable) hitJumpable = true;
         }
       }
+      // Solid collision against indoor civilians (both seated AND walking -> never walk through people!)
+      if (this.indoorCivilians) {
+        const minSep = radius + 0.38;
+        for (const c of this.indoorCivilians) {
+          if (!c.active || Math.abs(y - c.y) > 1.45) continue;
+          const dx = x - c.x;
+          const dz = z - c.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < minSep * minSep && dSq > 1e-6) {
+            const d = Math.sqrt(dSq);
+            const overlap = minSep - d;
+            const nx = dx / d;
+            const nz = dz / d;
+            if (c.kind === 'walk') {
+              x += nx * overlap * 0.60;
+              z += nz * overlap * 0.60;
+              c.x -= nx * overlap * 0.45;
+              c.z -= nz * overlap * 0.45;
+            } else {
+              x += nx * overlap;
+              z += nz * overlap;
+            }
+          }
+        }
+      }
       return { x, z, room, hitJumpable };
     }
 
@@ -2621,6 +3313,31 @@ export class HighwayGame {
       x = resD.x;
       z = resD.z;
       if (resD.hitJumpable) hitJumpable = true;
+    }
+
+    // Solid collision against outdoor sidewalk civilians (cannot pass through people on foot; bumping shoves them cleanly!)
+    if (this.civilians && !autoOpenDoors) {
+      const minSep = radius + 0.38;
+      for (const c of this.civilians) {
+        if (!c.mesh.visible || c.diving || Math.abs(y - c.y) > 1.45) continue;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minSep * minSep && dSq > 1e-6) {
+          const d = Math.sqrt(dSq);
+          const overlap = minSep - d;
+          const nx = dx / d;
+          const nz = dz / d;
+          // Player feels solid resistance while bumping the civilian slightly back & startling them!
+          x += nx * overlap * 0.58;
+          z += nz * overlap * 0.58;
+          c.x -= nx * overlap * 0.52;
+          c.z -= nz * overlap * 0.52;
+          c.pushX = THREE.MathUtils.clamp(c.pushX - nx * overlap * 0.52, -1.1, 1.1);
+          c.pushZ = THREE.MathUtils.clamp(c.pushZ - nz * overlap * 0.52, -1.1, 1.1);
+          c.panicTimer = Math.max(c.panicTimer, 0.8);
+        }
+      }
     }
 
     return { x, z, room: null, hitJumpable };
@@ -3316,6 +4033,7 @@ export class HighwayGame {
       this.sound.playDoorToggle(false);
       this.insidePortal = null;
       this.insideRooms = [];
+      this._clearBuildingCivilians();
       f.x = hp.bulkheadX - 2.2;
       f.y = hp.y;
       f.peakAirY = f.y;
@@ -3352,8 +4070,10 @@ export class HighwayGame {
       this.playerHeli.userData.tailRotor.rotation.x += dt * this.heli.rotorSpeed * 1.45;
     }
 
-    // Smoothly animate swinging hinged doors & Bank Vault Door
+    // Smoothly animate swinging hinged doors & Bank Vault Door + Indoor Building Civilians!
     this._animateDoors(dt);
+    this._updateIndoorCivilians(dt);
+    this._animateCarDrivers(dt, 0);
 
     // Subtle realistic first-person walking/sprinting head-bob!
     if (moving && f.onGround) {
