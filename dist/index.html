@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-YfjXhAWH.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DWjuKvvL.css">
+  <script type="module" crossorigin src="./assets/index-lOzGxlS5.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C-r-19Xd.css">
 </head>
 <body>
   <div id="game-container">
@@ -114,12 +114,6 @@
           <button id="touch-heli-down-btn" class="touch-btn small" aria-label="Fly Down">⬇️ DOWN</button>
           <button id="touch-heli-exit-btn" class="touch-btn foot-toggle" aria-label="Exit Helicopter">🚶 GET OUT</button>
         </div>
-
-        <!-- Spectate Mode Phone Actions -->
-        <div id="touch-spectate-actions" class="touch-action-grid hidden">
-          <button id="touch-spec-up-btn" class="touch-btn jump-btn" aria-label="Fly Up">⬆️ UP</button>
-          <button id="touch-spec-down-btn" class="touch-btn foot-toggle" aria-label="Fly Down">⬇️ DOWN</button>
-        </div>
       </div>
     </div>
 
@@ -186,9 +180,7 @@
 
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
-          <button id="btn-toggle-police" class="secondary-btn">🕊️ NO POLICE MODE: ON (TEST)</button>
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
-          <button id="btn-title-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE MAP</button>
           <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
         </div>
 
@@ -259,7 +251,6 @@
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>
           <button id="btn-go-garage" class="secondary-btn">🚗 GARAGE (<span id="go-total-coins">🪙 0</span>)</button>
-          <button id="btn-go-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE</button>
         </div>
       </div>
     </div>
@@ -307,27 +298,6 @@
 
         <div id="garage-filters" class="garage-filters"></div>
         <div id="garage-cards" class="garage-cards"></div>
-      </div>
-    </div>
-
-    <!-- Temporary Free-Fly Spectate Mode Overlay -->
-    <div id="spectate-hud" class="spectate-hud hidden">
-      <div class="spectate-top">
-        <div class="hud-panel spectate-bar">
-          <span class="spectate-badge">👁️ TEMP SPECTATE / FREE-FLY</span>
-          <span id="spec-coords" class="spec-telemetry">X: 0 • Y: 22 • Z: 56</span>
-          <span id="spec-speed" class="spec-telemetry">SPEED: 44 m/s</span>
-        </div>
-        <button id="btn-exit-spectate" class="primary-btn spec-exit-btn">EXIT SPECTATE (ESC)</button>
-      </div>
-
-      <div class="spectate-bottom">
-        <div class="hud-panel spectate-controls-guide desktop-only-guide">
-          <span><strong>Drag Mouse</strong> or <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Look 360°</span>
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Fly Anywhere</span>
-          <span><kbd>SPACE</kbd>/<kbd>E</kbd> Up • <kbd>Q</kbd>/<kbd>C</kbd> Down</span>
-          <span><kbd>SHIFT</kbd> Turbo • <strong>Scroll</strong> Speed</span>
-        </div>
       </div>
     </div>
   </div>

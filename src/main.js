@@ -4,7 +4,6 @@ import { HighwayGame } from './game/HighwayGame.js';
 const canvas = document.getElementById('game-canvas');
 const devicePromptScreen = document.getElementById('device-prompt-screen');
 const btnSwitchDevice = document.getElementById('btn-switch-device');
-const btnTogglePolice = document.getElementById('btn-toggle-police');
 const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const garageScreen = document.getElementById('garage-screen');
@@ -22,7 +21,6 @@ const touchJoystickKnob = document.getElementById('touch-joystick-knob');
 const touchCarActions = document.getElementById('touch-car-actions');
 const touchFootActions = document.getElementById('touch-foot-actions');
 const touchHeliActions = document.getElementById('touch-heli-actions');
-const touchSpectateActions = document.getElementById('touch-spectate-actions');
 const touchUseBtn = document.getElementById('touch-use-btn');
 
 let isPhoneMode = false;
@@ -46,11 +44,6 @@ const activeEffectsEl = document.getElementById('active-effects');
 const controlsHint = document.getElementById('controls-hint');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
-const spectateHud = document.getElementById('spectate-hud');
-const specCoords = document.getElementById('spec-coords');
-const specSpeed = document.getElementById('spec-speed');
-const specMinimapCanvas = document.getElementById('spec-minimap-canvas');
-const specMinimapCtx = specMinimapCanvas ? specMinimapCanvas.getContext('2d') : null;
 
 function drawMinimap(ms, targetCanvas = minimapCanvas, targetCtx = minimapCtx) {
   if (!targetCtx || !ms) return;
@@ -248,11 +241,8 @@ const game = new HighwayGame(canvas, {
       startScreen.classList.add('hidden');
       gameoverScreen.classList.add('hidden');
       garageScreen.classList.add('hidden');
-      spectateHud.classList.add('hidden');
       hud.classList.remove('hidden');
       document.body.classList.add('in-gameplay');
-      document.body.classList.remove('spectating');
-      if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
       if (touchHeliActions) touchHeliActions.classList.add('hidden');
       if (touchCarActions) touchCarActions.classList.remove('hidden');
       if (touchFootActions) touchFootActions.classList.add('hidden');
@@ -267,7 +257,6 @@ const game = new HighwayGame(canvas, {
     if (flyingHeli) {
       if (touchCarActions) touchCarActions.classList.add('hidden');
       if (touchFootActions) touchFootActions.classList.add('hidden');
-      if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
       if (touchHeliActions) touchHeliActions.classList.remove('hidden');
       if (touchUseBtn) touchUseBtn.classList.remove('ready');
       fpInteractPrompt.classList.add('hidden');
@@ -335,11 +324,6 @@ const game = new HighwayGame(canvas, {
       fpInteractPrompt.classList.add('hidden');
       if (touchUseBtn) touchUseBtn.classList.remove('ready');
     }
-  },
-  onSpectateUpdate(info) {
-    specCoords.textContent = `X: ${info.x} • Y: ${info.y} • Z: ${info.z}`;
-    specSpeed.textContent = `SPEED: ${info.speed} m/s`;
-    drawMinimap(info.mapState, specMinimapCanvas, specMinimapCtx);
   },
   onHudUpdate(data) {
     if (hudScore) hudScore.textContent = data.score.toLocaleString();
@@ -587,59 +571,10 @@ function closeGarage() {
   }
 }
 
-// --- Temporary Free-Fly Spectate Mode ---
-function openSpectate(fromScreen) {
-  if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) return;
-  spectateReturnScreen = fromScreen;
-  if (!garageScreen.classList.contains('hidden')) {
-    game.setGarageOpen(false);
-    garageScreen.classList.add('hidden');
-  }
-  startScreen.classList.add('hidden');
-  gameoverScreen.classList.add('hidden');
-  hud.classList.add('hidden');
-  spectateHud.classList.remove('hidden');
-  document.body.classList.remove('in-gameplay');
-  document.body.classList.add('spectating');
-  if (touchCarActions) touchCarActions.classList.add('hidden');
-  if (touchFootActions) touchFootActions.classList.add('hidden');
-  if (touchHeliActions) touchHeliActions.classList.add('hidden');
-  if (touchSpectateActions) touchSpectateActions.classList.remove('hidden');
-  resetJoystick();
-  game.setSpectateMode(true);
-}
-
-function closeSpectate() {
-  if (!game.spectateActive) return;
-  game.setSpectateMode(false);
-  spectateHud.classList.add('hidden');
-  document.body.classList.remove('spectating', 'dragging', 'in-gameplay');
-  if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
-  resetJoystick();
-  // Since spectate resets the world cleanly, return straight to the clean Title screen
-  startScreen.classList.remove('hidden');
-}
-
 // Initialize initial saved coin count on title screen
 syncCoinBadges();
 
 // UI Buttons
-function syncPoliceButton() {
-  if (!btnTogglePolice) return;
-  btnTogglePolice.textContent = game.noPoliceMode
-    ? '🕊️ NO POLICE MODE: ON (TEST)'
-    : '🚓 POLICE PURSUIT: ON';
-}
-syncPoliceButton();
-
-if (btnTogglePolice) {
-  btnTogglePolice.addEventListener('click', () => {
-    game.toggleNoPoliceMode();
-    syncPoliceButton();
-    btnTogglePolice.blur();
-  });
-}
-
 document.getElementById('btn-start').addEventListener('click', () => {
   game.startGame();
 });
@@ -660,25 +595,6 @@ document.getElementById('btn-close-garage').addEventListener('click', () => {
   closeGarage();
 });
 
-document.getElementById('btn-title-spectate').addEventListener('click', () => {
-  openSpectate('title');
-});
-
-const btnHudSpectate = document.getElementById('btn-hud-spectate');
-if (btnHudSpectate) {
-  btnHudSpectate.addEventListener('click', () => {
-    openSpectate('playing');
-  });
-}
-
-document.getElementById('btn-go-spectate').addEventListener('click', () => {
-  openSpectate('gameover');
-});
-
-document.getElementById('btn-exit-spectate').addEventListener('click', () => {
-  closeSpectate();
-});
-
 if (btnToggleFoot) {
   btnToggleFoot.addEventListener('click', () => {
     game.toggleOnFoot();
@@ -686,10 +602,10 @@ if (btnToggleFoot) {
   });
 }
 
-// Mouse look (Pointer Lock + Drag fallback) for both Free-Fly Spectate & First-Person On-Foot Mode!
-let specDragging = false;
-let specLastX = 0;
-let specLastY = 0;
+// Mouse look (Pointer Lock + Drag fallback) for First-Person On-Foot Mode!
+let footDragging = false;
+let footLastX = 0;
+let footLastY = 0;
 
 canvas.addEventListener('mousedown', (e) => {
   if (isPhoneMode) return;
@@ -701,16 +617,10 @@ canvas.addEventListener('mousedown', (e) => {
         // Fallback to drag look
       }
     }
-    specDragging = true;
-    specLastX = e.clientX;
-    specLastY = e.clientY;
-    return;
+    footDragging = true;
+    footLastX = e.clientX;
+    footLastY = e.clientY;
   }
-  if (!game.spectateActive) return;
-  specDragging = true;
-  specLastX = e.clientX;
-  specLastY = e.clientY;
-  document.body.classList.add('dragging');
 });
 
 window.addEventListener('mousemove', (e) => {
@@ -720,34 +630,19 @@ window.addEventListener('mousemove', (e) => {
       game.rotateFootCamera(-e.movementX * 0.0028, -e.movementY * 0.0024);
       return;
     }
-    if (specDragging) {
-      const dx = e.clientX - specLastX;
-      const dy = e.clientY - specLastY;
-      specLastX = e.clientX;
-      specLastY = e.clientY;
+    if (footDragging) {
+      const dx = e.clientX - footLastX;
+      const dy = e.clientY - footLastY;
+      footLastX = e.clientX;
+      footLastY = e.clientY;
       game.rotateFootCamera(-dx * 0.0044, -dy * 0.0038);
     }
-    return;
   }
-  if (!specDragging || !game.spectateActive) return;
-  const dx = e.clientX - specLastX;
-  const dy = e.clientY - specLastY;
-  specLastX = e.clientX;
-  specLastY = e.clientY;
-  game.rotateSpectateCamera(-dx * 0.0042, -dy * 0.0036);
 });
 
 window.addEventListener('mouseup', () => {
-  if (!specDragging) return;
-  specDragging = false;
-  document.body.classList.remove('dragging');
+  footDragging = false;
 });
-
-canvas.addEventListener('wheel', (e) => {
-  if (!game.spectateActive) return;
-  e.preventDefault();
-  game.adjustSpectateSpeed(e.deltaY < 0 ? 8 : -8);
-}, { passive: false });
 
 btnGarageAction.addEventListener('click', () => {
   if (!previewedCarId) return;
@@ -846,19 +741,6 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (game.spectateActive) {
-    if (e.code === 'Escape' || (e.code === 'KeyF' && !e.repeat)) {
-      e.preventDefault();
-      closeSpectate();
-      return;
-    }
-    if (e.code in spectateKeyMap) {
-      e.preventDefault();
-      game.setSpectateKey(spectateKeyMap[e.code], true);
-    }
-    return;
-  }
-
   const inGarage = !garageScreen.classList.contains('hidden');
   if (inGarage) {
     if (e.code === 'Escape') {
@@ -870,19 +752,6 @@ window.addEventListener('keydown', (e) => {
       e.preventDefault();
       stepGarageCar(1);
     }
-    return;
-  }
-
-  if (e.code === 'KeyP' && !e.repeat) {
-    game.toggleNoPoliceMode();
-    syncPoliceButton();
-    return;
-  }
-
-  if (e.code === 'KeyF' && !e.repeat) {
-    e.preventDefault();
-    const from = game.state === 'playing' ? 'playing' : game.state === 'gameover' ? 'gameover' : 'title';
-    openSpectate(from);
     return;
   }
 
@@ -959,9 +828,6 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
-  if (e.code in spectateKeyMap) {
-    game.setSpectateKey(spectateKeyMap[e.code], false);
-  }
   if (e.code in heliKeyMap) {
     game.setHeliKey(heliKeyMap[e.code], false);
   }
@@ -1008,15 +874,6 @@ function applyJoystickVector(nx, ny, mag) {
   const right = nx > dead;
   const up = ny < -dead;
   const down = ny > dead;
-
-  if (game.spectateActive) {
-    game.setSpectateKey('left', left);
-    game.setSpectateKey('right', right);
-    game.setSpectateKey('forward', up);
-    game.setSpectateKey('back', down);
-    game.setSpectateKey('fast', mag > 0.85);
-    return;
-  }
 
   if (game.flyingHeli) {
     game.setHeliKey('left', left);
@@ -1212,5 +1069,3 @@ bindTapTouchButton('touch-heli-exit-btn', () => {
   resetJoystick();
   game.toggleOnFoot();
 });
-bindHoldTouchButton('touch-spec-up-btn', () => game.setSpectateKey('up', true), () => game.setSpectateKey('up', false));
-bindHoldTouchButton('touch-spec-down-btn', () => game.setSpectateKey('down', true), () => game.setSpectateKey('down', false));

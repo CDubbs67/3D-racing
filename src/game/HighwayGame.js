@@ -124,7 +124,7 @@ export class HighwayGame {
     this.remergeCooldown = 0;
 
     // Police pursuit state & escalating Wanted Level (1: Cops -> 2: Tank -> 3: Helicopter -> 4: FBI -> 5: SWAT!)
-    this.noPoliceMode = true;
+    this.noPoliceMode = false;
     this.copDistance = 16;
     this.wantedLevel = 1;
     this.sirenClock = 0;
@@ -1237,17 +1237,25 @@ export class HighwayGame {
     }
 
     if (act.type === 'enter_roof_stairs') {
-      const p = this.nav && this.nav.portals.find((pt) => pt.name === 'APEX WEST TOWER');
+      const targetName = this.currentMapId === 'island' ? 'GRAND PALM RESORT' : 'APEX WEST TOWER';
+      const p = this.nav && this.nav.portals.find((pt) => pt.name === targetName);
       if (!p) return;
       this.sound.playDoorToggle(false);
       this.insidePortal = p;
       this.insideRooms = this.nav.rooms.filter(
         (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
       );
-      this.foot.x = -14.8;
-      this.foot.y = 51.6;
-      this.foot.peakAirY = 51.6;
-      this.foot.z = -107.6;
+      if (this.currentMapId === 'island') {
+        this.foot.x = 7.4;
+        this.foot.y = 46.8;
+        this.foot.peakAirY = 46.8;
+        this.foot.z = -111.5;
+      } else {
+        this.foot.x = -14.8;
+        this.foot.y = 51.6;
+        this.foot.peakAirY = 51.6;
+        this.foot.z = -107.6;
+      }
       this.foot.vy = 0;
       this.foot.onGround = true;
       this.foot.yaw = Math.PI * 0.5;
@@ -2500,12 +2508,15 @@ export class HighwayGame {
         }
       }
 
-      // Enforce ALL solid 3D room furniture, couches, beds, desks, counters, plants, pillars & stairwell railings!
-      if (room.props && room.props.length > 0) {
-        const res = this._resolveBoxes3D(x, z, y, room.props, radius);
-        x = res.x;
-        z = res.z;
-        hitJumpable = res.hitJumpable;
+      // Enforce ALL solid 3D room furniture, couches, beds, desks, counters, plants, pillars & stair railings across current + adjacent overlapping floor!
+      for (const r of this.insideRooms) {
+        if (y < r.floorY - 0.6 || y > r.ceilY + 1.25) continue;
+        if (r.props && r.props.length > 0) {
+          const res = this._resolveBoxes3D(x, z, y, r.props, radius);
+          x = res.x;
+          z = res.z;
+          if (res.hitJumpable) hitJumpable = true;
+        }
       }
       return { x, z, room, hitJumpable };
     }
@@ -2631,8 +2642,8 @@ export class HighwayGame {
       }
     }
 
-    // First National Bank grand marble front steps (-118..-74, z: -87..-78) smoothly rise up to y = 1.84!
-    if (x >= -118 && x <= -74 && z >= -87.5 && z <= -77.5) {
+    // First National Bank grand marble front steps (Downtown City only)
+    if (this.currentMapId === 'downtown' && x >= -118 && x <= -74 && z >= -87.5 && z <= -77.5) {
       const stepT = THREE.MathUtils.clamp((-77.5 - z) / 5.0, 0, 1);
       const stepY = 0.04 + stepT * 1.80;
       if (stepY > baseY) baseY = stepY;
@@ -2721,11 +2732,13 @@ export class HighwayGame {
           this.heli.x, this.heli.y + 1.4, this.heli.z, 6.4
         );
       }
-      // 0b. Roof Stair Access Bulkhead back down into Apex West Tower (Downtown only)
-      if (this.currentMapId === 'downtown' && f.y > 49.0) {
+      // 0b. Roof Stair Access Bulkhead back down into Apex West Tower (Downtown) or Grand Palm Resort (Island)
+      const hp = this.getActiveHelipad();
+      if (f.y > hp.y - 4.0 && hp.bulkheadX !== undefined) {
+        const bName = this.currentMapId === 'island' ? 'GRAND PALM RESORT' : 'APEX TOWER';
         consider(
-          { type: 'enter_roof_stairs', prompt: '[E] TAKE STAIRS DOWN INTO APEX TOWER' },
-          HELIPAD_ROOF.bulkheadX, HELIPAD_ROOF.y + 1.4, HELIPAD_ROOF.bulkheadZ, 5.2
+          { type: 'enter_roof_stairs', prompt: `[E] TAKE STAIRS DOWN INTO ${bName}` },
+          hp.bulkheadX, hp.y + 1.4, hp.bulkheadZ, 5.2
         );
       }
       // 1. Get back into parked car
@@ -3242,15 +3255,18 @@ export class HighwayGame {
       f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
     }
 
-    // Seamless rooftop emergence when you climb all 7 floors of Apex West Tower up to the Helipad Deck!
-    if (this.insidePortal && this.insidePortal.name === 'APEX WEST TOWER' && f.y >= 52.35) {
+    // Seamless rooftop emergence when you climb all floors up to the Helipad Deck (Apex West Tower OR Grand Palm Resort!)
+    const hitApexRoof = this.insidePortal && this.insidePortal.name === 'APEX WEST TOWER' && f.y >= 52.35;
+    const hitIslandRoof = this.insidePortal && this.insidePortal.name === 'GRAND PALM RESORT' && f.y >= 47.45;
+    if (hitApexRoof || hitIslandRoof) {
+      const hp = this.getActiveHelipad();
       this.sound.playDoorToggle(false);
       this.insidePortal = null;
       this.insideRooms = [];
-      f.x = HELIPAD_ROOF.bulkheadX - 1.9;
-      f.y = HELIPAD_ROOF.y;
+      f.x = hp.bulkheadX - 2.2;
+      f.y = hp.y;
       f.peakAirY = f.y;
-      f.z = HELIPAD_ROOF.bulkheadZ + 1.8;
+      f.z = hp.bulkheadZ + 1.8;
       f.vy = 0;
       f.onGround = true;
       f.yaw = Math.PI * 0.35;
@@ -3260,14 +3276,14 @@ export class HighwayGame {
         fc.breachTimer = 0;
         fc.stairTarget = null;
         fc.stairPhase = 0;
-        if (fc.y > 38) {
-          fc.x = HELIPAD_ROOF.bulkheadX - 0.8;
-          fc.y = HELIPAD_ROOF.y;
-          fc.z = HELIPAD_ROOF.bulkheadZ + 1.4 + i * 1.4;
+        if (fc.y > hp.y - 14) {
+          fc.x = hp.bulkheadX - 0.8;
+          fc.y = hp.y;
+          fc.z = hp.bulkheadZ + 1.4 + i * 1.4;
         } else {
-          fc.x = -20 + (i === 0 ? -4 : 4);
+          fc.x = hp.x + (i === 0 ? -4 : 4);
           fc.y = 0.04;
-          fc.z = -84;
+          fc.z = hp.z + 20;
         }
         fc.mesh.position.set(fc.x, fc.y, fc.z);
       }

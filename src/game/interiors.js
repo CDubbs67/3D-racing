@@ -612,8 +612,9 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     d: 6.75
   });
 
-  // Helper: Complete architectural guardrail wrapping an upper-floor stairwell opening (guards Back, Left, Right & Front-Left drop, leaving only +X/+Z Flight 2 exit open!)
-  const addStairwellGuardrail = (room, hole, railMat = mats.steel) => {
+  // Helper: Complete architectural guardrail wrapping an upper-floor stairwell opening.
+  // When `hasUpperStair` is true (middle floors), leave the entire +Z edge open so the next staircase's entry at (-X, +Z) is NEVER blocked!
+  const addStairwellGuardrail = (room, hole, railMat = mats.steel, hasUpperStair = false) => {
     const hw = hole.w * 0.5;
     const hd = hole.d * 0.5;
     const railY = 0.96;
@@ -648,11 +649,13 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       }
     };
 
-    // Back (-Z), Left (-X), Right (+X), and Front-Left (+Z over Flight 1 drop) guardrails!
+    // Back (-Z), Left (-X), Right (+X) guardrails; Front-Left (+Z over Flight 1 drop) ONLY on top floor with no upper stair!
     addSeg(hole.x - hw, hole.z - hd, hole.x + hw, hole.z - hd, 3);
     addSeg(hole.x - hw, hole.z - hd, hole.x - hw, hole.z + hd, 4);
     addSeg(hole.x + hw, hole.z - hd, hole.x + hw, hole.z + hd, 4);
-    addSeg(hole.x - hw, hole.z + hd, hole.x, hole.z + hd, 2);
+    if (!hasUpperStair) {
+      addSeg(hole.x - hw, hole.z + hd, hole.x, hole.z + hd, 2);
+    }
   };
 
   // --- Helper: Self-Lit Architectural Room with Real Geometric Floor & Ceiling Stairwell Cutouts! ---
@@ -705,7 +708,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       g.add(ceilMesh);
 
       if (cutFloor) {
-        addStairwellGuardrail(g, cutFloor, cuts.railMat || mats.steel);
+        addStairwellGuardrail(g, cutFloor, cuts.railMat || mats.steel, !!cutCeiling);
       }
     }
 
@@ -757,14 +760,16 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       group: g
     };
     g.userData.roomRec = roomRec;
-    // Register solid 3D colliders for all 4 upper-floor stairwell guardrail edges so player can't phase through railings!
+    // Register solid 3D colliders for upper-floor stairwell guardrail edges (NON-jumpable so you can't phase through railings; Front-Left omitted when an upper stair starts there!)
     if (cutFloor) {
       const hw = cutFloor.w * 0.5;
       const hd = cutFloor.d * 0.5;
-      addSolidProp(g, cutFloor.x, 0.05, cutFloor.z - hd, cutFloor.w + 0.16, 1.0, 0.22, 0, true);
-      addSolidProp(g, cutFloor.x - hw, 0.05, cutFloor.z, 0.22, 1.0, cutFloor.d + 0.16, 0, true);
-      addSolidProp(g, cutFloor.x + hw, 0.05, cutFloor.z, 0.22, 1.0, cutFloor.d + 0.16, 0, true);
-      addSolidProp(g, cutFloor.x - hw * 0.5, 0.05, cutFloor.z + hd, hw + 0.12, 1.0, 0.22, 0, true);
+      addSolidProp(g, cutFloor.x, 0.05, cutFloor.z - hd, cutFloor.w + 0.16, 1.15, 0.22, 0, false);
+      addSolidProp(g, cutFloor.x - hw, 0.05, cutFloor.z, 0.22, 1.15, cutFloor.d + 0.16, 0, false);
+      addSolidProp(g, cutFloor.x + hw, 0.05, cutFloor.z, 0.22, 1.15, cutFloor.d + 0.16, 0, false);
+      if (!cutCeiling) {
+        addSolidProp(g, cutFloor.x - hw * 0.5, 0.05, cutFloor.z + hd, hw + 0.12, 1.15, 0.22, 0, false);
+      }
     }
     nav.rooms.push(roomRec);
     return g;
@@ -994,6 +999,50 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     }
 
     parent.add(st);
+
+    // Register solid 3D railing colliders along the staircase sides, mid-landing back & center divider so you NEVER phase through stair railings!
+    const cosR = Math.cos(ry);
+    const sinR = Math.sin(ry);
+    const addLocalRailBox = (lx, lz, w, d, minYOff, maxYOff) => {
+      const rx = lx * cosR + lz * sinR;
+      const rz = -lx * sinR + lz * cosR;
+      const bw = Math.abs(w * cosR) + Math.abs(d * sinR);
+      const bd = Math.abs(w * sinR) + Math.abs(d * cosR);
+      if (parent.userData && parent.userData.roomRec) {
+        addSolidProp(parent, x + rx, minYOff, z + rz, bw, maxYOff - minYOff, bd, 0, false);
+      } else {
+        const wx = parent.position.x + x + rx;
+        const wz = parent.position.z + z + rz;
+        nav.garageProps.push({
+          minX: wx - bw * 0.5,
+          maxX: wx + bw * 0.5,
+          minY: parent.position.y + minYOff,
+          maxY: parent.position.y + maxYOff,
+          minZ: wz - bd * 0.5,
+          maxZ: wz + bd * 0.5,
+          jumpable: false
+        });
+      }
+    };
+
+    if (rise <= 5.0) {
+      const sx = flightW * 0.5 + 0.06;
+      addLocalRailBox(-sx, 0, 0.14, 4.7, 0.05, rise + 1.05);
+      addLocalRailBox(sx, 0, 0.14, 4.7, 0.05, rise + 1.05);
+    } else {
+      const halfRun = 2.45;
+      const offsetX = flightW * 0.54;
+      const outerX = offsetX + flightW * 0.5 + 0.06;
+      const landD = 1.55;
+      const midY = 0.05 + (rise - 0.05) * 0.5;
+      // Left & Right full-height outer stair rails
+      addLocalRailBox(-outerX, -landD * 0.5, 0.16, halfRun * 2 + landD, 0.05, rise + 1.05);
+      addLocalRailBox(outerX, -landD * 0.5, 0.16, halfRun * 2 + landD, 0.05, rise + 1.05);
+      // Back mid-landing safety rail
+      addLocalRailBox(0, -halfRun - landD + 0.06, outerX * 2 + 0.12, 0.18, midY - 0.05, midY + 1.10);
+      // Center divider handrail strictly between Flight 1 and Flight 2 (leaves mid-landing turnaround completely open!)
+      addLocalRailBox(0, 0.12, 0.14, halfRun * 1.85, 0.05, rise + 0.95);
+    }
 
     // Register exact 3D stair geometry so both the First-Person player & pursuing cops smoothly climb EVERY flight!
     nav.stairs.push({
@@ -2152,9 +2201,27 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
         }
       };
       addRail(landMaxX - 0.06, lz - landD * 0.46, landMaxX - 0.06, lz + landD * 0.46, 2);
+      nav.garageProps.push({
+        minX: landMaxX - 0.15,
+        maxX: landMaxX + 0.06,
+        minY: y,
+        maxY: y + 1.08,
+        minZ: lz - landD * 0.48,
+        maxZ: lz + landD * 0.48,
+        jumpable: false
+      });
       if (!openEnd) {
         const endZ = isNorthEnd ? lz - landD * 0.46 : lz + landD * 0.46;
         addRail(landMinX + 0.06, endZ, landMaxX - 0.06, endZ, 3);
+        nav.garageProps.push({
+          minX: landMinX,
+          maxX: landMaxX,
+          minY: y,
+          maxY: y + 1.08,
+          minZ: endZ - 0.10,
+          maxZ: endZ + 0.10,
+          jumpable: false
+        });
       }
 
       nav.garageDecks.push({

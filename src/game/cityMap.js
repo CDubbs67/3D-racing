@@ -90,10 +90,10 @@ export const HELIPAD_ROOF = {
   y: 53.12,
   w: 18.4,
   d: 19.8,
-  padX: -20,
-  padZ: -104,
-  bulkheadX: -12.6,
-  bulkheadZ: -108.5
+  padX: -21.8,
+  padZ: -103.5,
+  bulkheadX: -13.6,
+  bulkheadZ: -109.25
 };
 
 // Map every car ID (0..99) to its assigned Parking Lot so the Garage can tell players where to find each car!
@@ -1223,19 +1223,41 @@ export class CityMap {
       else if (doorFace === 'e') this._addExteriorDoor(parent, x + pw + 0.08, 0, z, Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
       else this._addExteriorDoor(parent, x - pw - 0.08, 0, z, -Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
 
-      // Open-bottom tower shaft so Ground Floor lobbies & staircases rise smoothly past y = 4.2m!
-      const shaft = new THREE.Mesh(makeHollowBoxGeo(w, h - podiumH, d, false, true), this.facadeMats[facadeIdx]);
+      // Open-bottom tower shaft (and open-top when skipMech/Helipad so stairs pass freely to the setback penthouse & roof cutout!)
+      const shaft = new THREE.Mesh(makeHollowBoxGeo(w, h - podiumH, d, skipMech, true), this.facadeMats[facadeIdx]);
       shaft.position.set(x, podiumH + (h - podiumH) * 0.5, z);
       parent.add(shaft);
 
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.6, d * 1.05), isGlass ? this.steelMat : this.marbleMat);
-      cornice.position.set(x, h + 0.2, z);
-      parent.add(cornice);
+      if (skipMech) {
+        // Hollow outer perimeter cornice rim so Floor 5 stairs rise cleanly with ZERO solid slab blocking them!
+        const cMat = isGlass ? this.steelMat : this.marbleMat;
+        const cw = w * 1.05;
+        const cd = d * 1.05;
+        const rimT = Math.max(0.6, (cw - w * 0.72) * 0.5 + 0.12);
+        const rimD = Math.max(0.6, (cd - d * 0.72) * 0.5 + 0.12);
+        for (const sz of [-1, 1]) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.6, rimD), cMat);
+          strip.position.set(x, h + 0.2, z + sz * (cd * 0.5 - rimD * 0.5));
+          parent.add(strip);
+        }
+        for (const sx of [-1, 1]) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(rimT, 0.6, d * 0.74), cMat);
+          strip.position.set(x + sx * (cw * 0.5 - rimT * 0.5), h + 0.2, z);
+          parent.add(strip);
+        }
+      } else {
+        const cornice = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.6, d * 1.05), isGlass ? this.steelMat : this.marbleMat);
+        cornice.position.set(x, h + 0.2, z);
+        parent.add(cornice);
+      }
 
       let topY = h + 0.5;
       if (setback && h > 24) {
         const th = 6.5;
-        const tier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, th, d * 0.72), this.facadeMats[facadeIdx]);
+        const tier = new THREE.Mesh(
+          skipMech ? makeHollowBoxGeo(w * 0.72, th, d * 0.72, true, true) : new THREE.BoxGeometry(w * 0.72, th, d * 0.72),
+          this.facadeMats[facadeIdx]
+        );
         tier.position.set(x, topY + th * 0.5, z);
         parent.add(tier);
         topY += th;
@@ -1355,18 +1377,38 @@ export class CityMap {
       bridgeTrim.position.set(1, 19.9, 4);
       blk.add(bridgeTrim);
 
-      // Walkable Flat Rooftop Helipad Deck ("H") on Apex West Tower (y = 53.12) + Roof Stair Bulkhead & Safety Parapets!
+      // Perforated Walkable Rooftop Deck with REAL OPEN STAIRWELL CUTOUT directly above Floor 6's Helipad Stairs!
+      const rw = 18.72;
+      const rd = 20.16;
+      const roofShape = new THREE.Shape();
+      roofShape.moveTo(-rw * 0.5, -rd * 0.5);
+      roofShape.lineTo(rw * 0.5, -rd * 0.5);
+      roofShape.lineTo(rw * 0.5, rd * 0.5);
+      roofShape.lineTo(-rw * 0.5, rd * 0.5);
+      roofShape.closePath();
+      // Open CW cutout hole matching Floor 6 roofHole at local (x = +6.4, z = -5.25 -> shapeY = +5.25, w = 3.4, d = 6.7)!
+      const rHole = new THREE.Path();
+      rHole.moveTo(6.4 - 1.7, 5.25 - 3.35);
+      rHole.lineTo(6.4 - 1.7, 5.25 + 3.35);
+      rHole.lineTo(6.4 + 1.7, 5.25 + 3.35);
+      rHole.lineTo(6.4 + 1.7, 5.25 - 3.35);
+      rHole.closePath();
+      roofShape.holes.push(rHole);
+      const roofDeck = new THREE.Mesh(new THREE.ShapeGeometry(roofShape), this.darkMarbleMat);
+      roofDeck.rotation.x = -Math.PI / 2;
+      roofDeck.position.set(-20, topLeft + 0.04, 4);
+      blk.add(roofDeck);
+
+      // Walkable Flat Rooftop Helipad ("H") cleanly positioned West of the open stair cutout!
       const heliPad = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 14),
+        new THREE.PlaneGeometry(12.2, 12.2),
         new THREE.MeshStandardMaterial({ map: createHelipadTexture(), roughness: 0.7 })
       );
       heliPad.rotation.x = -Math.PI / 2;
-      heliPad.position.set(-20, topLeft + 0.14, 4);
+      heliPad.position.set(-21.8, topLeft + 0.14, 4.5);
       blk.add(heliPad);
 
       // Low perimeter safety parapet around the Helipad Rooftop (keeps player safe while still jumpable!)
-      const rw = 18.6;
-      const rd = 20.0;
       const pH = 0.85;
       for (const sz of [-1, 1]) {
         const pBar = new THREE.Mesh(new THREE.BoxGeometry(rw, pH, 0.35), this.steelMat);
@@ -1380,11 +1422,36 @@ export class CityMap {
         blk.add(pBar);
         this._addWorldBox(-20 + sx * (rw * 0.5 - 0.18), topLeft, -104, 0.42, pH, rd, true);
       }
-      // Roof Stair Access Bulkhead framing where Apex West Tower stairs open onto the Helipad!
-      const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 4.4), this.darkMarbleMat);
-      bulkhead.position.set(-12.6, topLeft + 1.5, -0.5);
-      blk.add(bulkhead);
-      this._addSign(blk, '🚁 HELIPAD ACCESS', 'STAIRS DOWN TO LOBBY', 3.2, 0.9, -14.35, topLeft + 2.45, -0.5, -Math.PI / 2, '#0a2238', '#00e5ff');
+
+      // Open-sky 3-sided steel safety railing framing the roof stair cutout (leaves South-Right stair exit open onto the Helipad!)
+      const hx = -20 + 6.4;
+      const hz = 4 - 5.25;
+      const hhw = 1.72;
+      const hhd = 3.38;
+      const addRoofRail = (x1, z1, x2, z2, nPosts) => {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const ang = Math.atan2(dx, dz);
+        for (const [ry, rad] of [[0.96, 0.032], [0.50, 0.020]]) {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, len + 0.05, 8), this.steelMat);
+          bar.rotation.x = Math.PI / 2;
+          bar.rotation.z = -ang;
+          bar.position.set((x1 + x2) * 0.5, topLeft + ry, (z1 + z2) * 0.5);
+          blk.add(bar);
+        }
+        for (let i = 0; i <= nPosts; i++) {
+          const t = i / nPosts;
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.98, 6), this.steelMat);
+          post.position.set(x1 + dx * t, topLeft + 0.49, z1 + dz * t);
+          blk.add(post);
+        }
+      };
+      addRoofRail(hx - hhw, hz - hhd, hx + hhw, hz - hhd, 3);
+      addRoofRail(hx - hhw, hz - hhd, hx - hhw, hz + hhd, 4);
+      addRoofRail(hx + hhw, hz - hhd, hx + hhw, hz + hhd, 4);
+      addRoofRail(hx - hhw, hz + hhd, hx, hz + hhd, 2);
+      this._addSign(blk, '🚁 HELIPAD STAIRS', 'STAIRS DOWN TO LOBBY', 3.4, 0.95, hx - hhw - 0.12, topLeft + 1.55, hz, -Math.PI / 2, '#0a2238', '#00e5ff');
 
       this._addSign(blk, 'APEX CORP', 'CORPORATE WORK TOWERS', 18, 4.6, 1, 26.5, 8.2, 0, '#0a182e', '#00e5ff');
       this._addSign(blk, 'WORLD TRADE OFFICES', 'EXECUTIVE CENTER', 16, 4.0, 22, 16, 18.6, 0, '#0e1726', '#ffd24d');

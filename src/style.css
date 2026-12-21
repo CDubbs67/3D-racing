@@ -1647,3 +1647,31 @@ body.in-cutscene #touch-controls {
   color: #b7c6df;
   text-align: center;
 }
+
+.pass-card {
+  max-width: 400px;
+}
+
+.pass-input {
+  width: 100%;
+  margin: 12px 0 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(8, 12, 22, 0.92);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+}
+
+.pass-input:focus {
+  border-color: #ffbe2e;
+}
+
+.pass-error {
+  color: #ff4d6d;
+  font-size: 13px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
