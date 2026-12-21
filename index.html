@@ -21,11 +21,25 @@
     <!-- Siren Screen-Edge Flash Overlay -->
     <div id="siren-vignette" aria-hidden="true"></div>
 
+    <!-- Cinematic Helicopter Map-Transfer Cutscene Overlay -->
+    <div id="cutscene-overlay" class="cutscene-overlay hidden" aria-hidden="true">
+      <div class="cutscene-bar top"></div>
+      <div id="cutscene-fade" class="cutscene-fade"></div>
+      <div class="cutscene-caption">
+        <div id="cutscene-title" class="cutscene-title">🚁 DEPARTING DOWNTOWN CITY</div>
+        <div id="cutscene-sub" class="cutscene-sub">Flying across the ocean to Palm Bay Island...</div>
+      </div>
+      <div class="cutscene-bar bottom"></div>
+    </div>
+
     <!-- Live FPS Meter -->
     <div id="fps-meter" class="fps-meter" aria-label="Frames Per Second">-- FPS</div>
 
     <!-- Live Gameplay HUD -->
     <div id="hud" class="hidden">
+      <!-- Lives (Hearts) Display -->
+      <div id="lives-hud" class="lives-hud" aria-label="Lives Remaining">❤️❤️❤️</div>
+
       <!-- First-Person On-Foot Center Crosshair, Active Effects, Location Pill & Context Interact Prompt -->
       <div id="active-effects" class="active-effects"></div>
       <div id="fp-location-pill" class="fp-location-pill hidden">🏃 ON FOOT — CLICK TO LOOK AROUND</div>
@@ -92,6 +106,13 @@
           <button id="touch-jump-btn" class="touch-btn jump-btn" aria-label="Jump">⬆️ JUMP</button>
         </div>
 
+        <!-- Helicopter Flight Mode Phone Actions -->
+        <div id="touch-heli-actions" class="touch-action-grid hidden">
+          <button id="touch-heli-up-btn" class="touch-btn jump-btn" aria-label="Fly Up">⬆️ UP</button>
+          <button id="touch-heli-down-btn" class="touch-btn small" aria-label="Fly Down">⬇️ DOWN</button>
+          <button id="touch-heli-exit-btn" class="touch-btn foot-toggle" aria-label="Exit Helicopter">🚶 GET OUT</button>
+        </div>
+
         <!-- Spectate Mode Phone Actions -->
         <div id="touch-spectate-actions" class="touch-action-grid hidden">
           <button id="touch-spec-up-btn" class="touch-btn jump-btn" aria-label="Fly Up">⬆️ UP</button>
@@ -145,8 +166,25 @@
           <div class="legend-item">🚓 5-Star Pursuit</div>
         </div>
 
+        <div class="map-picker-block">
+          <div class="map-picker-label">CHOOSE MAP</div>
+          <div class="map-picker-row">
+            <button type="button" class="map-card active" data-map-id="downtown">
+              <span class="map-card-icon">🏙️</span>
+              <span class="map-card-name">DOWNTOWN CITY</span>
+              <span class="map-card-desc">Fountain • Banks • Apex Helipad</span>
+            </button>
+            <button type="button" class="map-card" data-map-id="island">
+              <span class="map-card-icon">🌴</span>
+              <span class="map-card-name">PALM BAY ISLAND</span>
+              <span class="map-card-desc">Ocean • Volcano • Lighthouse • Lagoon</span>
+            </button>
+          </div>
+        </div>
+
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
+          <button id="btn-toggle-police" class="secondary-btn">🕊️ NO POLICE MODE: ON (TEST)</button>
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
           <button id="btn-title-spectate" class="secondary-btn spectate-btn">👁️ SPECTATE MAP</button>
           <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
@@ -199,6 +237,22 @@
         </div>
 
         <div id="go-new-best" class="new-best-badge hidden">🏆 NEW HIGH SCORE!</div>
+
+        <div class="map-picker-block">
+          <div class="map-picker-label">PICK YOUR NEXT MAP</div>
+          <div class="map-picker-row">
+            <button type="button" class="map-card active" data-map-id="downtown">
+              <span class="map-card-icon">🏙️</span>
+              <span class="map-card-name">DOWNTOWN CITY</span>
+              <span class="map-card-desc">Fountain • Banks • Apex Helipad</span>
+            </button>
+            <button type="button" class="map-card" data-map-id="island">
+              <span class="map-card-icon">🌴</span>
+              <span class="map-card-name">PALM BAY ISLAND</span>
+              <span class="map-card-desc">Ocean • Volcano • Lighthouse • Lagoon</span>
+            </button>
+          </div>
+        </div>
 
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>

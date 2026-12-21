@@ -83,6 +83,19 @@ export const DRIVEWAY_OPENINGS = [
   { axis: 'ns', coord: -54,  side: -1, center: -138, halfW: 6.5 }  // First Nat Bank Lot
 ];
 
+// Walkable Apex West Tower Helipad Rooftop Deck where the flyable Helicopter spawns!
+export const HELIPAD_ROOF = {
+  x: -20,
+  z: -104,
+  y: 53.12,
+  w: 18.4,
+  d: 19.8,
+  padX: -20,
+  padZ: -104,
+  bulkheadX: -12.6,
+  bulkheadZ: -108.5
+};
+
 // Map every car ID (0..99) to its assigned Parking Lot so the Garage can tell players where to find each car!
 export const CAR_LOT_LOOKUP = {};
 {
@@ -1163,7 +1176,7 @@ export class CityMap {
       return geo;
     };
 
-    const addOfficeBuilding = (parent, x, z, w, h, d, facadeIdx = 0, setback = true) => {
+    const addOfficeBuilding = (parent, x, z, w, h, d, facadeIdx = 0, setback = true, skipMech = false) => {
       this.extraInteriorBuildings.push({
         x: parent.position.x + x,
         z: parent.position.z + z,
@@ -1176,7 +1189,8 @@ export class CityMap {
         minX: parent.position.x + x - w * 0.52,
         maxX: parent.position.x + x + w * 0.52,
         minZ: parent.position.z + z - d * 0.52,
-        maxZ: parent.position.z + z + d * 0.52
+        maxZ: parent.position.z + z + d * 0.52,
+        maxY: h + (setback && h > 24 ? 7.0 : 0.8)
       });
       const isGlass = facadeIdx < 2;
       const podiumH = Math.min(4.2, h * 0.2);
@@ -1226,9 +1240,11 @@ export class CityMap {
         parent.add(tier);
         topY += th;
       }
-      const mech = new THREE.Mesh(new THREE.BoxGeometry(w * 0.38, 2.2, d * 0.38), this.darkMat);
-      mech.position.set(x, topY + 1.1, z);
-      parent.add(mech);
+      if (!skipMech) {
+        const mech = new THREE.Mesh(new THREE.BoxGeometry(w * 0.38, 2.2, d * 0.38), this.darkMat);
+        mech.position.set(x, topY + 1.1, z);
+        parent.add(mech);
+      }
       return topY;
     };
 
@@ -1328,7 +1344,7 @@ export class CityMap {
     {
       const blk = makeBlockBase(0, -108);
 
-      const topLeft = addOfficeBuilding(blk, -20, 4, 26, 46, 28, 0, true);
+      const topLeft = addOfficeBuilding(blk, -20, 4, 26, 46, 28, 0, true, true);
       const topRight = addOfficeBuilding(blk, 22, 4, 26, 38, 28, 1, true);
 
       // Iconic Illuminated Glass Skybridge linking the twin corporate work towers flush between x=-7 and x=+9!
@@ -1339,14 +1355,36 @@ export class CityMap {
       bridgeTrim.position.set(1, 19.9, 4);
       blk.add(bridgeTrim);
 
-      // Rooftop Helipad ("H") on the taller work tower!
+      // Walkable Flat Rooftop Helipad Deck ("H") on Apex West Tower (y = 53.12) + Roof Stair Bulkhead & Safety Parapets!
       const heliPad = new THREE.Mesh(
         new THREE.PlaneGeometry(14, 14),
         new THREE.MeshStandardMaterial({ map: createHelipadTexture(), roughness: 0.7 })
       );
       heliPad.rotation.x = -Math.PI / 2;
-      heliPad.position.set(-20, topLeft + 2.3, 4);
+      heliPad.position.set(-20, topLeft + 0.14, 4);
       blk.add(heliPad);
+
+      // Low perimeter safety parapet around the Helipad Rooftop (keeps player safe while still jumpable!)
+      const rw = 18.6;
+      const rd = 20.0;
+      const pH = 0.85;
+      for (const sz of [-1, 1]) {
+        const pBar = new THREE.Mesh(new THREE.BoxGeometry(rw, pH, 0.35), this.steelMat);
+        pBar.position.set(-20, topLeft + pH * 0.5, 4 + sz * (rd * 0.5 - 0.18));
+        blk.add(pBar);
+        this._addWorldBox(-20, topLeft, -104 + sz * (rd * 0.5 - 0.18), rw, pH, 0.42, true);
+      }
+      for (const sx of [-1, 1]) {
+        const pBar = new THREE.Mesh(new THREE.BoxGeometry(0.35, pH, rd), this.steelMat);
+        pBar.position.set(-20 + sx * (rw * 0.5 - 0.18), topLeft + pH * 0.5, 4);
+        blk.add(pBar);
+        this._addWorldBox(-20 + sx * (rw * 0.5 - 0.18), topLeft, -104, 0.42, pH, rd, true);
+      }
+      // Roof Stair Access Bulkhead framing where Apex West Tower stairs open onto the Helipad!
+      const bulkhead = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.0, 4.4), this.darkMarbleMat);
+      bulkhead.position.set(-12.6, topLeft + 1.5, -0.5);
+      blk.add(bulkhead);
+      this._addSign(blk, '🚁 HELIPAD ACCESS', 'STAIRS DOWN TO LOBBY', 3.2, 0.9, -14.35, topLeft + 2.45, -0.5, -Math.PI / 2, '#0a2238', '#00e5ff');
 
       this._addSign(blk, 'APEX CORP', 'CORPORATE WORK TOWERS', 18, 4.6, 1, 26.5, 8.2, 0, '#0a182e', '#00e5ff');
       this._addSign(blk, 'WORLD TRADE OFFICES', 'EXECUTIVE CENTER', 16, 4.0, 22, 16, 18.6, 0, '#0e1726', '#ffd24d');

@@ -1693,7 +1693,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const grp = createCluster(0, -104);
     const towerHole = stairHole(9.4, -4.5, 1.40);
 
-    // West Tower: 4 Continuous Aligned Floors (0.12 -> 8.12 -> 16.12 -> 24.12) with open stairwell shaft!
+    // West Tower: 7 Continuous Aligned Floors (0.12 -> 8.12 -> 16.12 -> 24.12 -> 32.12 -> 40.12 -> 46.52 -> Helipad Roof 53.12!)
     const lobL = createRoom(grp, -20, 0.12, -104, 24.4, 7.8, 26.4, mats.wallOffice, mats.floorMarble, { ceiling: towerHole });
     const recDesk = new THREE.Mesh(new THREE.BoxGeometry(9.0, 1.25, 1.6), mats.darkWood);
     recDesk.position.set(-2.0, 0.68, -6.5);
@@ -1703,24 +1703,78 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     addPottedPlant(lobL, -10.2, -10.2, 1.2);
     addStaircase(lobL, 9.4, -4.5, 8.0, 0, mats.marbleTrim, mats.steel, 1.40);
 
-    for (let fl = 1; fl <= 3; fl++) {
+    // Bright Lobby Sign guiding players straight up the stairs to the Rooftop Helicopter!
+    const heliSignCv = document.createElement('canvas');
+    heliSignCv.width = 512;
+    heliSignCv.height = 128;
+    const hctx = heliSignCv.getContext('2d');
+    hctx.fillStyle = '#081e36';
+    hctx.fillRect(0, 0, 512, 128);
+    hctx.strokeStyle = '#00e5ff';
+    hctx.lineWidth = 8;
+    hctx.strokeRect(6, 6, 500, 116);
+    hctx.fillStyle = '#00e5ff';
+    hctx.font = '900 38px sans-serif';
+    hctx.textAlign = 'center';
+    hctx.textBaseline = 'middle';
+    hctx.fillText('🚁 HELIPAD STAIRS ↑', 256, 46);
+    hctx.fillStyle = '#ffd24d';
+    hctx.font = '800 24px sans-serif';
+    hctx.fillText('CLIMB TO ROOF TO FLY HELICOPTER', 256, 92);
+    const heliSignTex = new THREE.CanvasTexture(heliSignCv);
+    heliSignTex.colorSpace = THREE.SRGBColorSpace;
+    const heliSignMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 1.1),
+      new THREE.MeshBasicMaterial({ map: heliSignTex, side: THREE.DoubleSide })
+    );
+    heliSignMesh.position.set(8.6, 3.6, 1.2);
+    lobL.add(heliSignMesh);
+
+    // Floors 1..5 (standard office tower shaft up to y = 46.52)
+    for (let fl = 1; fl <= 5; fl++) {
       const fy = 0.12 + fl * 8.0;
-      const isTop = fl === 3;
-      const rm = createRoom(grp, -20, fy, -104, 24.4, 7.8, 26.4, mats.wallOffice, mats.floorCarpet, {
+      const isFifth = fl === 5;
+      const roomH = isFifth ? 6.2 : 7.8;
+      const stairRise = isFifth ? 6.4 : 8.0;
+      const rm = createRoom(grp, -20, fy, -104, 24.4, roomH, 26.4, mats.wallOffice, mats.floorCarpet, {
         floor: towerHole,
-        ceiling: isTop ? null : towerHole,
+        ceiling: isFifth ? stairHole(6.4, -4.5, 1.35) : towerHole,
         railMat: mats.steel
       });
-      addPartitionWithDoor(rm, 0, 2.2, 24.4, 7.8, 0, mats.partOffice, -3.5);
+      addPartitionWithDoor(rm, 0, 2.2, 24.4, roomH, 0, mats.partOffice, -3.5);
       addWorkDesk(rm, -6.8, -6.2, 0, mats.screenCode, mats.whiteDesk);
       addWorkDesk(rm, 1.2, -6.2, 0, mats.screenStocks, mats.whiteDesk);
       addWorkDesk(rm, -6.8, 7.5, Math.PI, mats.screenCode, mats.woodDesk);
       addCurvedSofa(rm, 4.8, 8.2, 0, fl % 2 === 0 ? mats.velvetRed : mats.velvetTeal);
       addPottedPlant(rm, -10.4, 10.6, 1.15);
-      if (!isTop) {
-        addStaircase(rm, 9.4, -4.5, 8.0, 0, mats.woodDesk, mats.steel, 1.40);
-      }
+      addStaircase(rm, isFifth ? 6.4 : 9.4, -4.5, stairRise, 0, mats.woodDesk, mats.steel, isFifth ? 1.35 : 1.40);
     }
+
+    // Floor 6: Penthouse Roof-Access Level (y = 46.52 inside the setback tier, climbing directly onto the y = 53.12 Helipad Rooftop!)
+    const roofHole = stairHole(6.4, -4.5, 1.35);
+    const roofLobby = createRoom(grp, -20, 46.52, -104, 18.0, 6.4, 19.4, mats.wallDarkLab, mats.floorSteel, {
+      floor: roofHole,
+      ceiling: roofHole,
+      railMat: mats.steel
+    });
+    addStaircase(roofLobby, 6.4, -4.5, 6.60, 0, mats.vaultSteel, mats.steel, 1.35);
+    const roofSignMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.0, 1.0),
+      new THREE.MeshBasicMaterial({ map: heliSignTex, side: THREE.DoubleSide })
+    );
+    roofSignMesh.position.set(5.4, 3.2, 1.0);
+    roofLobby.add(roofSignMesh);
+
+    // Register the Open-Air Walkable Apex Helipad Rooftop Deck (y = 53.12) so the player can walk right out to the Helicopter!
+    nav.garageDecks.push({
+      minX: -29.3,
+      maxX: -10.7,
+      minZ: -114.0,
+      maxZ: -94.0,
+      y: 53.12,
+      isLanding: true,
+      isHelipadRoof: true
+    });
 
     // East Tower: 4 Continuous Aligned Floors (0.12 -> 8.12 -> 16.12 -> 24.12 Boardroom!)
     for (let fl = 0; fl <= 3; fl++) {
@@ -2050,7 +2104,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
   }
 
   // =========================================================================
-  // 9. MULTI-LEVEL PARKING GARAGE (92, 94): REAL PARKED CARS + OPEN-EDGE STAIRS!
+  // 9. MULTI-LEVEL PARKING GARAGE (92, 94): REAL PARKED CARS + CLEAN 2-LANE OPEN-EDGE STAIR TOWER!
   // =========================================================================
   {
     const grp = createCluster(92, 94);
@@ -2061,15 +2115,24 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       '4YBN-905', '7MZX-284', '9CWD-613'
     ];
     const gx = 92, gz = 94;
-    let carIdx = 0;
-    const addGarageLanding = (parent, y, zCenter, openNorth) => {
-      // Flush steel landing bridge connecting open parking deck edge (x=109.0) cleanly to stairs (x=110.2) without overlap!
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 2.0), mats.vaultSteel);
-      deck.position.set(gx + 18.2 - 0.1, y - 0.05, gz + zCenter);
+    // Two non-overlapping side-by-side stair lanes along the open East alley (x = 109..113.2, clear of Brick Loft at x = 117!):
+    // - Even flights (0->1, 2->3): Inner lane x = gx + 18.0 (110.0) ascending North (z: +2.4 -> -2.4)
+    // - Odd flights  (1->2, 3->4): Outer lane x = gx + 19.9 (111.9) ascending South (z: -2.4 -> +2.4)
+    // Zero overlapping stair flights, full-width bridged landings on ALL 5 levels (including Roof Deck)!
+    const innerX = gx + 18.0;
+    const outerX = gx + 19.9;
+    const landMinX = gx + 16.95; // Connects flush to concrete deck edge at x = 109.0!
+    const landMaxX = gx + 20.95;
+    const landW = landMaxX - landMinX; // 4.0m wide spanning BOTH stair lanes!
+    const landCenterX = (landMinX + landMaxX) * 0.5;
+    const landD = 2.1;
+
+    const addGarageLanding = (parent, y, zCenter, isNorthEnd, openEnd = false) => {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(landW, 0.20, landD), mats.vaultSteel);
+      deck.position.set(landCenterX, y - 0.07, gz + zCenter);
       parent.add(deck);
 
-      // Steel guardrails + mid-bars on the exposed outer (+X) and end (±Z) edges of the landing!
-      const lx = gx + 18.2 - 0.1;
+      // Guardrails strictly on the exposed East outer edge (+X) and closed end (±Z) — West edge is open to the parking deck!
       const lz = gz + zCenter;
       const postGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.96, 6);
       const addRail = (x1, z1, x2, z2, nPosts) => {
@@ -2088,53 +2151,86 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
           parent.add(post);
         }
       };
-      // Outer East (+X) railing & outer end railing (North -Z or South +Z)
-      addRail(lx + 1.24, lz - 0.94, lx + 1.24, lz + 0.94, 2);
-      const endZ = openNorth ? lz - 0.94 : lz + 0.94;
-      addRail(lx - 1.24, endZ, lx + 1.24, endZ, 2);
+      addRail(landMaxX - 0.06, lz - landD * 0.46, landMaxX - 0.06, lz + landD * 0.46, 2);
+      if (!openEnd) {
+        const endZ = isNorthEnd ? lz - landD * 0.46 : lz + landD * 0.46;
+        addRail(landMinX + 0.06, endZ, landMaxX - 0.06, endZ, 3);
+      }
+
+      nav.garageDecks.push({
+        minX: landMinX - 0.15,
+        maxX: landMaxX,
+        minZ: lz - landD * 0.52,
+        maxZ: lz + landD * 0.52,
+        y,
+        isLanding: true
+      });
     };
 
-    for (let floor = 0; floor < 4; floor++) {
+    // Street-level concrete entry steps climbing cleanly from street y = 0.04 up to Floor 0 South landing y = 0.72!
+    for (let s = 0; s < 3; s++) {
+      const sy = 0.04 + ((s + 1) / 3) * 0.68;
+      const step = new THREE.Mesh(new THREE.BoxGeometry(2.2, sy, 0.52), mats.vaultSteel);
+      step.position.set(innerX, sy * 0.5, gz + 5.75 - s * 0.46);
+      grp.add(step);
+      nav.garageDecks.push({
+        minX: innerX - 1.15,
+        maxX: innerX + 1.15,
+        minZ: gz + 5.75 - s * 0.46 - 0.28,
+        maxZ: gz + 5.75 - s * 0.46 + 0.28,
+        y: sy,
+        isLanding: true
+      });
+    }
+
+    let carIdx = 0;
+    for (let floor = 0; floor < 5; floor++) {
       const fy = floor * 3.6 + 0.72;
-      for (let i = 0; i < 3; i++) {
-        const spec = CAR_CATALOG[(carIdx * 9 + 3) % CAR_CATALOG.length];
-        const parked = createPlayerCar(spec, civilianPlates[carIdx % civilianPlates.length]);
-        const cx = gx - 7.8 + i * 7.8;
-        const cz = gz + (floor % 2 === 0 ? -7.0 : 7.0);
-        parked.position.set(cx, fy, cz);
-        parked.rotation.y = floor % 2 === 0 ? 0 : Math.PI;
-        grp.add(parked);
-        nav.garageProps.push({
-          minX: cx - 1.1,
-          maxX: cx + 1.1,
-          minY: fy,
-          maxY: fy + 1.48,
-          minZ: cz - 2.35,
-          maxZ: cz + 2.35,
-          jumpable: true
-        });
-        carIdx++;
+      if (floor < 4) {
+        for (let i = 0; i < 3; i++) {
+          const spec = CAR_CATALOG[(carIdx * 9 + 3) % CAR_CATALOG.length];
+          const parked = createPlayerCar(spec, civilianPlates[carIdx % civilianPlates.length], { lite: true, staticParked: true });
+          const cx = gx - 7.8 + i * 7.8;
+          const cz = gz + (floor % 2 === 0 ? -7.0 : 7.0);
+          parked.position.set(cx, fy, cz);
+          parked.rotation.y = floor % 2 === 0 ? 0 : Math.PI;
+          grp.add(parked);
+          nav.garageProps.push({
+            minX: cx - 1.1,
+            maxX: cx + 1.1,
+            minY: fy,
+            maxY: fy + 1.48,
+            minZ: cz - 2.35,
+            maxZ: cz + 2.35,
+            jumpable: true
+          });
+          carIdx++;
+        }
       }
-      // Open-side steel pedestrian stairs mounted cleanly along the open east edge (+18.2) with guarded landings!
+
+      // Solid concrete deck slab (floor 0..4, including Roof Deck!) — ceiling collision prevents jumping through from below!
       nav.garageDecks.push({
         minX: gx - 17.0,
         maxX: gx + 17.1,
         minZ: gz - 14.0,
         maxZ: gz + 14.0,
-        y: fy
+        y: fy,
+        isLanding: false
       });
-      if (floor < 3) {
+
+      if (floor === 0) {
+        addGarageLanding(grp, fy, 3.45, false, true);
+      }
+
+      if (floor < 4) {
+        const isEven = floor % 2 === 0;
         const stairWrap = new THREE.Group();
-        stairWrap.position.set(gx + 18.2, fy, gz);
-        addStaircase(stairWrap, 0, 0, 3.6, floor % 2 === 0 ? 0 : Math.PI, mats.vaultSteel, mats.steel, 1.65);
+        stairWrap.position.set(isEven ? innerX : outerX, fy, gz);
+        addStaircase(stairWrap, 0, 0, 3.6, isEven ? 0 : Math.PI, mats.vaultSteel, mats.steel, 1.55);
         grp.add(stairWrap);
-        if (floor === 0) {
-          addGarageLanding(grp, fy, 3.45, false);
-          nav.garageDecks.push({ minX: gx + 16.8, maxX: gx + 19.4, minZ: gz + 2.35, maxZ: gz + 4.45, y: fy });
-        }
-        const zC = floor % 2 === 0 ? -3.45 : 3.45;
-        addGarageLanding(grp, fy + 3.6, zC, floor % 2 === 0);
-        nav.garageDecks.push({ minX: gx + 16.8, maxX: gx + 19.4, minZ: gz + zC - 1.1, maxZ: gz + zC + 1.1, y: fy + 3.6 });
+
+        // Upper landing at the top of this flight (spans both lanes so you step straight onto the next deck OR turn onto the next flight!)
+        addGarageLanding(grp, fy + 3.6, isEven ? -3.45 : 3.45, isEven);
       }
     }
   }

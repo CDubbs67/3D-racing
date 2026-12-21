@@ -301,6 +301,68 @@ export function createRealisticSkyTexture() {
   return tex;
 }
 
+/**
+ * Bright, sunlit Tropical Island Sky Dome (vibrant azure zenith -> turquoise horizon -> coral-gold sun -> sunlit ocean bounce)
+ * for Map 2: Palm Bay Island!
+ */
+export function createTropicalSkyTexture() {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(99123);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, '#0a64b8');
+  grad.addColorStop(0.22, '#1c96e3');
+  grad.addColorStop(0.39, '#62ccf5');
+  grad.addColorStop(0.475, '#b8f0ff');
+  grad.addColorStop(0.505, '#ffe7b8');
+  grad.addColorStop(0.54, '#24a8c4');
+  grad.addColorStop(0.72, '#0d6f8a');
+  grad.addColorStop(1.0, '#073c52');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Warm radiant tropical sun high above the horizon
+  const sunX = w * 0.5;
+  const sunY = h * 0.36;
+  const sunHalo = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, 210);
+  sunHalo.addColorStop(0.0, 'rgba(255, 254, 240, 1)');
+  sunHalo.addColorStop(0.10, 'rgba(255, 242, 188, 0.92)');
+  sunHalo.addColorStop(0.32, 'rgba(255, 218, 138, 0.38)');
+  sunHalo.addColorStop(0.68, 'rgba(130, 224, 255, 0.12)');
+  sunHalo.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = sunHalo;
+  ctx.fillRect(0, 0, w, h);
+
+  // Fluffy sunlit white tropical cumulus clouds
+  for (let i = 0; i < 130; i++) {
+    const cx = rand() * w;
+    const cy = h * (0.14 + rand() * 0.32);
+    const cw = 42 + rand() * 125;
+    const ch = 12 + rand() * 30;
+    const cGrad = ctx.createRadialGradient(cx, cy, ch * 0.1, cx, cy, cw * 0.62);
+    cGrad.addColorStop(0, `rgba(255, 255, 255, ${0.42 + rand() * 0.35})`);
+    cGrad.addColorStop(0.6, `rgba(232, 248, 255, ${0.18 + rand() * 0.16})`);
+    cGrad.addColorStop(1, 'rgba(220, 244, 255, 0)');
+    ctx.save();
+    ctx.scale(1, ch / cw);
+    ctx.fillStyle = cGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy * (cw / ch), cw * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createHazardTexture(colorA = '#f5b82e', colorB = '#14161c') {
   const size = 256;
   const canvas = document.createElement('canvas');

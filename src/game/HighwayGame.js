@@ -7,11 +7,13 @@ import {
   DRIVEWAY_OPENINGS,
   GRID_MAX,
   GRID_MIN,
+  HELIPAD_ROOF,
   PARKING_LOT_DEFS,
   gridIndexToWorld,
   worldToNearestGridIndex
 } from './cityMap.js';
 import { EffectsManager } from './effects.js';
+import { ISLAND_HELIPAD, IslandMap } from './islandMap.js';
 import {
   PICKUP_TYPES,
   animateHumanoidBones,
@@ -27,7 +29,7 @@ import {
   createSwatTruckUnit,
   createTankUnit
 } from './models.js';
-import { createRealisticSkyTexture } from './textures.js';
+import { createRealisticSkyTexture, createTropicalSkyTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
 const ROAD_HALF_WIDTH = 6.10;
@@ -122,6 +124,7 @@ export class HighwayGame {
     this.remergeCooldown = 0;
 
     // Police pursuit state & escalating Wanted Level (1: Cops -> 2: Tank -> 3: Helicopter -> 4: FBI -> 5: SWAT!)
+    this.noPoliceMode = true;
     this.copDistance = 16;
     this.wantedLevel = 1;
     this.sirenClock = 0;
@@ -139,7 +142,10 @@ export class HighwayGame {
     this.obstacles = [];
     this.coins = [];
     this.pickups = [];
-    this.activeEffects = { turbo: 0, shield: 0, magnet: 0, slow: 0, invert: 0, heat: 0 };
+    this.activeEffects = { turbo: 0, shield: 0, magnet: 0, heart: 0, slow: 0, invert: 0, heat: 0 };
+    this.lives = 3;
+    this.maxLives = 5;
+    this.hitInvulnTimer = 0;
     this.smokeTimer = 0;
     this.scrapeTimer = 0;
     this.spawnDistAccum = 0;
@@ -159,6 +165,7 @@ export class HighwayGame {
     this.foot = {
       x: 0,
       y: 0.04, // Feet Y elevation (eye height = y + 1.68)
+      peakAirY: 0.04,
       z: 0,
       vy: 0,
       onGround: true,
@@ -180,6 +187,28 @@ export class HighwayGame {
     };
     this.footCops = [];
     this.parkedCarPos = null;
+
+    // Flyable Rooftop Getaway Helicopter (parked on Apex West Tower Helipad at y = 53.12!)
+    this.flyingHeli = false;
+    this.heli = {
+      x: HELIPAD_ROOF.padX,
+      y: HELIPAD_ROOF.y,
+      z: HELIPAD_ROOF.padZ,
+      yaw: 0,
+      pitch: 0,
+      roll: 0,
+      fwdSpeed: 0,
+      vy: 0,
+      rotorSpeed: 0,
+      keys: {
+        forward: false,
+        back: false,
+        left: false,
+        right: false,
+        up: false,
+        down: false
+      }
+    };
     this.nav = null;
 
     // Temporary Free-Fly Spectate Mode (explore anywhere in the map to inspect for issues!)
@@ -207,11 +236,30 @@ export class HighwayGame {
       }
     };
 
+    // Multi-Map System ('downtown' = Downtown City, 'island' = Palm Bay Island) + Helicopter Travel Cutscene!
+    this.currentMapId = 'downtown';
+    this.selectedMapId = 'downtown';
+    this.mapCutscene = null;
+
     this._initRenderer();
     this._initScene();
     this.fx = new EffectsManager(this.scene);
-    this.city = new CityMap(this.scene);
+
+    // Mount each map inside its own root THREE.Group for instant zero-lag switching!
+    this.downtownGroup = new THREE.Group();
+    this.scene.add(this.downtownGroup);
+    this.downtownMap = new CityMap(this.downtownGroup);
+
+    this.islandGroup = new THREE.Group();
+    this.islandGroup.visible = false;
+    this.scene.add(this.islandGroup);
+    this.islandMap = null; // Lazily built on first flight/visit to Palm Bay Island!
+
+    this.city = this.downtownMap;
     this._initVehicles();
+    if (this.selectedMapId === 'island') {
+      this.setActiveMap('island');
+    }
 
     this.clock = new THREE.Clock();
     this._fpsFrames = 0;
@@ -268,19 +316,21 @@ export class HighwayGame {
     this.scene = new THREE.Scene();
 
     // Realistic Golden-Hour / Dusk Sky Dome + PMREM Environment Reflections
-    const skyTex = createRealisticSkyTexture();
+    this.downtownSkyTex = createRealisticSkyTexture();
+    this.islandSkyTex = null;
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     pmrem.compileEquirectangularShader();
-    const envRT = pmrem.fromEquirectangular(skyTex);
+    const envRT = pmrem.fromEquirectangular(this.downtownSkyTex);
     this.scene.environment = envRT.texture;
     this.scene.environmentIntensity = 1.35;
     pmrem.dispose();
 
     this.skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(280, 32, 24),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+      new THREE.SphereGeometry(520, 32, 24),
+      new THREE.MeshBasicMaterial({ map: this.downtownSkyTex, side: THREE.BackSide, fog: false, depthWrite: false })
     );
     this.skyDome.rotation.y = Math.PI / 2;
+    this.skyDome.renderOrder = -1;
     this.scene.add(this.skyDome);
 
     // Urban dusk atmospheric depth fog (seamlessly blends distant city edge)
@@ -324,6 +374,10 @@ export class HighwayGame {
       if (this.ownedCars.includes(savedSel)) {
         this.selectedCarId = savedSel;
       }
+      const savedMap = localStorage.getItem('highway_pursuit_map');
+      if (savedMap === 'downtown' || savedMap === 'island') {
+        this.selectedMapId = savedMap;
+      }
     } catch {
       // Ignore storage errors in restricted embeds
     }
@@ -335,8 +389,78 @@ export class HighwayGame {
       localStorage.setItem('highway_pursuit_coins', String(this.totalCoins));
       localStorage.setItem('highway_pursuit_owned', JSON.stringify(this.ownedCars));
       localStorage.setItem('highway_pursuit_car', this.selectedCarId);
+      localStorage.setItem('highway_pursuit_map', this.selectedMapId);
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  getActiveHelipad() {
+    return this.currentMapId === 'island' ? ISLAND_HELIPAD : HELIPAD_ROOF;
+  }
+
+  getSelectedMap() {
+    return this.selectedMapId;
+  }
+
+  setSelectedMap(mapId) {
+    this.selectedMapId = mapId === 'island' ? 'island' : 'downtown';
+    this._saveProgress();
+    if (this.state === 'title' || this.state === 'gameover' || this.garageOpen) {
+      this.setActiveMap(this.selectedMapId);
+      const hp = this.getActiveHelipad();
+      if (this.playerHeli) {
+        this.heli.x = hp.padX;
+        this.heli.y = hp.y;
+        this.heli.z = hp.padZ;
+        this.playerHeli.position.set(hp.padX, hp.y + 1.85, hp.padZ);
+        this.playerHeli.rotation.set(0, 0, 0);
+      }
+    }
+    if (this.callbacks.onMapChange) {
+      this.callbacks.onMapChange(this.selectedMapId, this.currentMapId);
+    }
+  }
+
+  setActiveMap(mapId) {
+    const target = mapId === 'island' ? 'island' : 'downtown';
+    if (target === 'island' && !this.islandMap) {
+      this.islandMap = new IslandMap(this.islandGroup);
+      this.islandSkyTex = createTropicalSkyTexture();
+    }
+
+    this.downtownGroup.visible = target === 'downtown';
+    this.islandGroup.visible = target === 'island';
+    this.currentMapId = target;
+    this.city = target === 'island' ? this.islandMap : this.downtownMap;
+    this.nav = this.city.getInteriorNav();
+
+    if (target === 'island') {
+      this.skyDome.material.map = this.islandSkyTex;
+      this.skyDome.material.needsUpdate = true;
+      this.scene.background.setHex(0x6bd4f5);
+      this.scene.fog.color.setHex(0x6bd4f5);
+      this.hemiLight.color.setHex(0xd4f4ff);
+      this.hemiLight.groundColor.setHex(0x887552);
+      this.hemiLight.intensity = 1.25;
+      this.sunLight.color.setHex(0xfff1c4);
+      this.sunLight.intensity = 2.65;
+      this.rimLight.color.setHex(0x45d4e8);
+    } else {
+      this.skyDome.material.map = this.downtownSkyTex;
+      this.skyDome.material.needsUpdate = true;
+      this.scene.background.setHex(0x362f40);
+      this.scene.fog.color.setHex(0x362f40);
+      this.hemiLight.color.setHex(0x9ab8e8);
+      this.hemiLight.groundColor.setHex(0x3b2c2a);
+      this.hemiLight.intensity = 1.12;
+      this.sunLight.color.setHex(0xffb574);
+      this.sunLight.intensity = 2.35;
+      this.rimLight.color.setHex(0x7ca2d6);
+    }
+
+    if (this.callbacks.onMapChange) {
+      this.callbacks.onMapChange(this.selectedMapId, this.currentMapId);
     }
   }
 
@@ -447,6 +571,8 @@ export class HighwayGame {
       this.freeDriving = false;
       this.freeDriveSpeed = 0;
       this.remergeCooldown = 0;
+      this.flyingHeli = false;
+      for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
 
       if (this.playerCar) this.playerCar.visible = false;
       if (this.copLead) this.copLead.visible = false;
@@ -613,6 +739,12 @@ export class HighwayGame {
     this.swatUnit.visible = false;
     this.scene.add(this.swatUnit);
 
+    // Flyable Crimson-and-Gold Getaway Helicopter parked on the Apex West Tower Helipad!
+    this.playerHeli = createHelicopterUnit(true);
+    this.playerHeli.position.set(HELIPAD_ROOF.padX, HELIPAD_ROOF.y + 1.85, HELIPAD_ROOF.padZ);
+    this.playerHeli.rotation.set(0, 0, 0);
+    this.scene.add(this.playerHeli);
+
     // Pre-build 2 Pursuing Foot Police Officers + Player Character Avatar (hidden while driving -> zero lag!)
     this.playerAvatar = createPlayerCharacterUnit();
     this.playerAvatar.visible = false;
@@ -639,7 +771,10 @@ export class HighwayGame {
         inBuilding: false,
         breachTimer: 0,
         stairTarget: null,
-        stairPhase: 0
+        stairPhase: 0,
+        stuckTimer: 0,
+        detourSide: i === 0 ? 1 : -1,
+        detourTimer: 0
       });
     }
   }
@@ -676,7 +811,7 @@ export class HighwayGame {
     if (this.city && !this.spectateActive) {
       this.city.setInteriorsVisible(false);
     }
-    this.scene.fog.density = 0.0086;
+    this.scene.fog.density = this.currentMapId === 'island' ? 0.0024 : 0.0086;
     if (this.callbacks.onModeChange) {
       this.callbacks.onModeChange({ onFoot: false, insideBuilding: null, freeDriving: this.freeDriving, prompt: '' });
     }
@@ -685,6 +820,12 @@ export class HighwayGame {
   setFootKey(action, pressed) {
     if (action in this.foot.keys) {
       this.foot.keys[action] = pressed;
+    }
+  }
+
+  setHeliKey(action, pressed) {
+    if (action in this.heli.keys) {
+      this.heli.keys[action] = pressed;
     }
   }
 
@@ -710,17 +851,171 @@ export class HighwayGame {
   }
 
   /**
-   * Toggle between 3rd-Person Driving & First-Person On-Foot Heist/Exploration Mode! (Key G)
+   * Toggle between Driving, First-Person On-Foot, & Flyable Rooftop Helicopter! (Key G)
    */
   toggleOnFoot() {
     if (this.state !== 'playing' || this.spectateActive || this.garageOpen) return;
+    if (this.flyingHeli) {
+      this.exitHelicopter();
+      return;
+    }
     if (!this.onFoot) {
       this.exitCar();
-    } else if (!this.insidePortal && this.parkedCarPos) {
-      const dist = Math.hypot(this.foot.x - this.parkedCarPos.x, this.foot.z - this.parkedCarPos.z);
-      if (dist <= 6.5) {
-        this.enterCar();
+    } else if (!this.insidePortal) {
+      if (
+        this.playerHeli &&
+        Math.hypot(this.foot.x - this.heli.x, this.foot.z - this.heli.z) <= 6.5 &&
+        Math.abs(this.foot.y - this.heli.y) <= 4.5
+      ) {
+        this.enterHelicopter();
+        return;
       }
+      if (this.parkedCarPos) {
+        const dist = Math.hypot(this.foot.x - this.parkedCarPos.x, this.foot.z - this.parkedCarPos.z);
+        if (dist <= 6.5) {
+          this.enterCar();
+        }
+      }
+    }
+  }
+
+  enterHelicopter() {
+    if (!this.onFoot || this.insidePortal || this.state !== 'playing') return;
+    this.sound.init();
+    this.sound.playDoorToggle(false);
+
+    this.onFoot = false;
+    this.activeInteractable = null;
+    this.lastPromptText = '';
+    this.carLookYawOffset = 0;
+    this.carLookPitchOffset = 0;
+
+    for (const k of Object.keys(this.foot.keys)) this.foot.keys[k] = false;
+    for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
+    if (this.playerAvatar) this.playerAvatar.visible = false;
+    for (const fc of this.footCops) fc.mesh.visible = false;
+    if (this.city) this.city.setInteriorsVisible(false);
+
+    if (document.pointerLockElement === this.canvas && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
+    if (this.callbacks.onInteractPrompt) {
+      this.callbacks.onInteractPrompt('');
+    }
+
+    // Boarding the helicopter in Downtown City triggers an automatic cinematic flight cutscene to Palm Bay Island!
+    if (this.currentMapId === 'downtown') {
+      this.flyingHeli = false;
+      this.mapCutscene = {
+        time: 0,
+        duration: 5.0,
+        swapped: false,
+        startX: this.heli.x,
+        startY: this.heli.y,
+        startZ: this.heli.z,
+        fromMap: 'downtown',
+        toMap: 'island'
+      };
+      this.camera.far = 920;
+      this.camera.fov = 66;
+      this.camera.updateProjectionMatrix();
+      this.scene.fog.density = 0.0018;
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: false, flyingHeli: false, insideBuilding: null, freeDriving: false, prompt: '' });
+      }
+      if (this.callbacks.onCutsceneUpdate) {
+        this.callbacks.onCutsceneUpdate({
+          active: true,
+          fade: 0,
+          title: '🚁 DEPARTING DOWNTOWN CITY',
+          subtitle: 'Flying across the ocean to Palm Bay Island...'
+        });
+      }
+      return;
+    }
+
+    // Already on Palm Bay Island: take direct manual helicopter flight control immediately!
+    this.flyingHeli = true;
+    this.camera.far = 820;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog.density = 0.0022;
+    if (this.callbacks.onModeChange) {
+      this.callbacks.onModeChange({ onFoot: false, flyingHeli: true, insideBuilding: null, freeDriving: false, prompt: '' });
+    }
+  }
+
+  exitHelicopter() {
+    if (!this.flyingHeli || this.state !== 'playing') return;
+    this.sound.init();
+    this.sound.playDoorToggle(false);
+
+    this.flyingHeli = false;
+    this.onFoot = true;
+    this.insidePortal = null;
+    this.insideRooms = [];
+    this.activeInteractable = null;
+    this.lastPromptText = '';
+
+    for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
+    for (const k of Object.keys(this.foot.keys)) this.foot.keys[k] = false;
+    this.heli.fwdSpeed = 0;
+    this.heli.vy = 0;
+    this.heli.pitch = 0;
+    this.heli.roll = 0;
+
+    // Step out cleanly beside the helicopter (keep inside active Helipad Roof if parked on top!)
+    const hp = this.getActiveHelipad();
+    const rx = Math.cos(this.heli.yaw);
+    const rz = -Math.sin(this.heli.yaw);
+    let sx = this.heli.x - rx * 3.0;
+    let sz = this.heli.z - rz * 3.0;
+    const onHelipadRoof =
+      this.heli.y >= hp.y - 1.2 &&
+      Math.abs(this.heli.x - hp.x) <= hp.w * 0.55 &&
+      Math.abs(this.heli.z - hp.z) <= hp.d * 0.55;
+    if (onHelipadRoof) {
+      sx = THREE.MathUtils.clamp(sx, hp.x - hp.w * 0.45, hp.x + hp.w * 0.45);
+      sz = THREE.MathUtils.clamp(sz, hp.z - hp.d * 0.45, hp.z + hp.d * 0.45);
+    }
+
+    this.foot.x = sx;
+    this.foot.z = sz;
+    this.foot.y = Math.max(0.04, this.heli.y);
+    this.foot.peakAirY = this.foot.y;
+    this.foot.vy = 0;
+    this.foot.onGround = false;
+    this.foot.yaw = this.heli.yaw;
+    this.foot.pitch = 0;
+    this.foot.bobPhase = 0;
+
+    this.camera.far = this.currentMapId === 'island' ? 760 : 360;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog.density = this.currentMapId === 'island' ? 0.0024 : 0.0042;
+    this.city.setInteriorsVisible(true);
+    this.nav = this.city.getInteriorNav();
+    this.city.updateInteriors(this.foot.x, this.foot.z);
+
+    // Re-deploy foot cops on ground level nearby when you land in the city!
+    for (let i = 0; i < this.footCops.length; i++) {
+      const fc = this.footCops[i];
+      const ang = this.foot.yaw + Math.PI + (i === 0 ? -0.45 : 0.45);
+      fc.x = THREE.MathUtils.clamp(this.foot.x + Math.sin(ang) * 16, -210, 210);
+      fc.z = THREE.MathUtils.clamp(this.foot.z + Math.cos(ang) * 16, -210, 210);
+      fc.y = 0.04;
+      fc.vy = 0;
+      fc.onGround = true;
+      fc.inBuilding = false;
+      fc.breachTimer = 0;
+      fc.stairTarget = null;
+      fc.stairPhase = 0;
+      fc.stuckTimer = 0;
+      fc.detourTimer = 0;
+      fc.mesh.position.set(fc.x, fc.y, fc.z);
+      fc.mesh.visible = !this.noPoliceMode;
+    }
+
+    if (this.callbacks.onModeChange) {
+      this.callbacks.onModeChange({ onFoot: true, flyingHeli: false, insideBuilding: null, prompt: '' });
     }
   }
 
@@ -764,6 +1059,7 @@ export class HighwayGame {
     this.foot.x = this.worldX - rx * 2.35;
     this.foot.z = this.worldZ - rz * 2.35;
     this.foot.y = 0.04;
+    this.foot.peakAirY = 0.04;
     this.foot.vy = 0;
     this.foot.onGround = true;
     this.foot.yaw = this.carYaw;
@@ -804,9 +1100,11 @@ export class HighwayGame {
       fc.breachTimer = 0;
       fc.stairTarget = null;
       fc.stairPhase = 0;
+      fc.stuckTimer = 0;
+      fc.detourTimer = 0;
       fc.mesh.position.set(fc.x, fc.y, fc.z);
       fc.mesh.rotation.set(0, fc.yaw, 0);
-      fc.mesh.visible = true;
+      fc.mesh.visible = !this.noPoliceMode;
     }
 
     if (this.callbacks.onModeChange) {
@@ -847,6 +1145,8 @@ export class HighwayGame {
       this.freeDriving = false;
       this.freeDriveSpeed = 0;
       this.remergeCooldown = 0;
+      this.flyingHeli = false;
+      for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
       this.speed = 26;
       // Re-seed clean pursuit trail behind the car so police cruisers peel right back after you!
       const h = HEADINGS[this.headingIdx];
@@ -931,6 +1231,33 @@ export class HighwayGame {
       return;
     }
 
+    if (act.type === 'helicopter') {
+      this.enterHelicopter();
+      return;
+    }
+
+    if (act.type === 'enter_roof_stairs') {
+      const p = this.nav && this.nav.portals.find((pt) => pt.name === 'APEX WEST TOWER');
+      if (!p) return;
+      this.sound.playDoorToggle(false);
+      this.insidePortal = p;
+      this.insideRooms = this.nav.rooms.filter(
+        (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
+      );
+      this.foot.x = -14.8;
+      this.foot.y = 51.6;
+      this.foot.peakAirY = 51.6;
+      this.foot.z = -107.6;
+      this.foot.vy = 0;
+      this.foot.onGround = true;
+      this.foot.yaw = Math.PI * 0.5;
+      this.foot.pitch = -0.15;
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: true, insideBuilding: p.name, prompt: '' });
+      }
+      return;
+    }
+
     if (act.type === 'lot_car') {
       this.stealLotCar(act.stall);
       return;
@@ -946,6 +1273,7 @@ export class HighwayGame {
       );
       this.foot.x = p.intX;
       this.foot.y = p.intY;
+      this.foot.peakAirY = p.intY;
       this.foot.z = p.intZ;
       this.foot.vy = 0;
       this.foot.onGround = true;
@@ -972,6 +1300,7 @@ export class HighwayGame {
       this.sound.playDoorToggle(false);
       this.foot.x = p.extX;
       this.foot.y = p.extY;
+      this.foot.peakAirY = p.extY;
       this.foot.z = p.extZ;
       this.foot.vy = 0;
       this.foot.onGround = true;
@@ -1061,9 +1390,63 @@ export class HighwayGame {
     return next;
   }
 
+  toggleNoPoliceMode() {
+    this.setNoPoliceMode(!this.noPoliceMode);
+    return this.noPoliceMode;
+  }
+
+  setNoPoliceMode(enabled) {
+    this.noPoliceMode = !!enabled;
+    if (this.noPoliceMode) {
+      this.copDistance = 45;
+      this.wantedLevel = 1;
+      if (this.copLead) this.copLead.visible = false;
+      if (this.copWing) this.copWing.visible = false;
+      this._hideEscalationUnits();
+      for (const fc of this.footCops) fc.mesh.visible = false;
+      if (this.callbacks.onSirenFlash) this.callbacks.onSirenFlash(false, 0);
+    } else if (this.state === 'playing' && !this.spectateActive) {
+      this.copDistance = 17;
+      if (this.onFoot) {
+        for (let i = 0; i < this.footCops.length; i++) {
+          const fc = this.footCops[i];
+          const ang = this.foot.yaw + Math.PI + (i === 0 ? -0.45 : 0.45);
+          fc.x = this.foot.x + Math.sin(ang) * 14;
+          fc.z = this.foot.z + Math.cos(ang) * 14;
+          fc.y = this.foot.y;
+          fc.vy = 0;
+          fc.onGround = true;
+          fc.inBuilding = !!this.insidePortal;
+          fc.breachTimer = 0;
+          fc.stairTarget = null;
+          fc.stairPhase = 0;
+          fc.mesh.position.set(fc.x, fc.y, fc.z);
+          fc.mesh.visible = true;
+        }
+      } else if (!this.flyingHeli) {
+        const h = HEADINGS[this.headingIdx];
+        if (this.copLead) {
+          this.copLead.visible = true;
+          this.copLead.position.set(this.worldX - h.fx * 6.5 - h.rx * 2.2, 0, this.worldZ - h.fz * 6.5 - h.rz * 2.2);
+          this.copLead.rotation.set(0, this.carYaw, 0);
+        }
+        if (this.copWing) {
+          this.copWing.visible = true;
+          this.copWing.position.set(this.worldX - h.fx * 6.5 + h.rx * 2.2, 0, this.worldZ - h.fz * 6.5 + h.rz * 2.2);
+          this.copWing.rotation.set(0, this.carYaw, 0);
+        }
+      }
+    }
+  }
+
   startGame() {
     this.sound.init();
     this.garageOpen = false;
+    this.mapCutscene = null;
+    if (this.callbacks.onCutsceneUpdate) {
+      this.callbacks.onCutsceneUpdate({ active: false, fade: 0, title: '', subtitle: '' });
+    }
+    this.setActiveMap(this.selectedMapId);
     if (this.onFoot) {
       this._resetOnFootState();
     }
@@ -1119,6 +1502,8 @@ export class HighwayGame {
     this.hudAccum = 0;
     this.nitro = 100;
     this.nitroActive = false;
+    this.lives = 3;
+    this.hitInvulnTimer = 0;
 
     // Start on East Civic Ave (x = +54) driving North right past the Central Water Fountain Plaza (0, 0)!
     this.headingIdx = 0;
@@ -1138,20 +1523,44 @@ export class HighwayGame {
     this.lastTurnInterKey = '';
     this.freeDriving = false;
     this.freeDriveSpeed = 0;
+    this.flyingHeli = false;
+    this.foot.peakAirY = 0.04;
+    const hp = this.getActiveHelipad();
+    this.heli.x = hp.padX;
+    this.heli.y = hp.y;
+    this.heli.z = hp.padZ;
+    this.heli.yaw = 0;
+    this.heli.pitch = 0;
+    this.heli.roll = 0;
+    this.heli.fwdSpeed = 0;
+    this.heli.vy = 0;
+    this.heli.rotorSpeed = 0;
+    for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
+    if (this.playerHeli) {
+      this.playerHeli.position.set(hp.padX, hp.y + 1.85, hp.padZ);
+      this.playerHeli.rotation.set(0, 0, 0);
+      this.playerHeli.visible = true;
+    }
+    this.camera.far = this.currentMapId === 'island' ? 760 : 360;
+    this.camera.updateProjectionMatrix();
+    this.scene.fog.density = this.currentMapId === 'island' ? 0.0024 : 0.0086;
 
     this.playerCar.position.set(this.worldX, 0, this.worldZ);
     this.playerCar.rotation.set(0, 0, 0);
 
     // Seed clean pursuit trail & cop positions evenly side-by-side right behind player
-    this.copDistance = 17;
+    this.copDistance = this.noPoliceMode ? 45 : 17;
     this.wantedLevel = 1;
     this._hideEscalationUnits();
-    this.copLead.visible = true;
-    this.copWing.visible = true;
+    this.copLead.visible = !this.noPoliceMode;
+    this.copWing.visible = !this.noPoliceMode;
     this.copLead.position.set(this.worldX - 2.3, 0, this.worldZ + 5.8);
     this.copLead.rotation.set(0, 0, 0);
     this.copWing.position.set(this.worldX + 2.3, 0, this.worldZ + 5.8);
     this.copWing.rotation.set(0, 0, 0);
+    if (this.noPoliceMode && this.callbacks.onSirenFlash) {
+      this.callbacks.onSirenFlash(false, 0);
+    }
 
     this.playerTrail = [];
     for (let d = 24; d >= 0; d -= 2) {
@@ -1202,9 +1611,9 @@ export class HighwayGame {
   }
 
   _pickRandomPickupType(forcedKind = null) {
-    const powerIds = ['turbo', 'shield', 'magnet'];
+    const powerIds = this.lives < 3 ? ['turbo', 'shield', 'magnet', 'heart', 'heart'] : ['turbo', 'shield', 'magnet', 'heart'];
     const depowerIds = ['slow', 'invert', 'heat'];
-    const kind = forcedKind || (Math.random() < 0.58 ? 'powerup' : 'depower');
+    const kind = forcedKind || (Math.random() < 0.60 ? 'powerup' : 'depower');
     const pool = kind === 'powerup' ? powerIds : depowerIds;
     return pool[Math.floor(Math.random() * pool.length)];
   }
@@ -1275,7 +1684,13 @@ export class HighwayGame {
       this.score += 250;
       if (typeId === 'turbo') {
         this.nitro = Math.min(100, this.nitro + 55);
-        this.copDistance = Math.min(28, this.copDistance + 6);
+        this.copDistance = Math.min(45, this.copDistance + 6);
+      } else if (typeId === 'heart') {
+        if (this.lives < this.maxLives) {
+          this.lives += 1;
+        } else {
+          this.score += 350;
+        }
       } else if (typeId === 'magnet' && this.onFoot) {
         this.runCoins += 25;
         this.totalCoins += 25;
@@ -1307,6 +1722,10 @@ export class HighwayGame {
   }
 
   _updatePickupsAndEffects(dt) {
+    if (this.hitInvulnTimer > 0) {
+      this.hitInvulnTimer = Math.max(0, this.hitInvulnTimer - dt);
+    }
+
     // Tick down all active Power-Up & Depower-Up timers
     for (const k of Object.keys(this.activeEffects)) {
       if (this.activeEffects[k] > 0) {
@@ -1540,6 +1959,79 @@ export class HighwayGame {
     this.obstacles.push(car);
   }
 
+  /**
+   * 3-Lives Damage Handler:
+   * - If you still have > 1 heart, deducts 1 heart, blasts away the car/cop with a 2.2s grace period, and keeps you in the run!
+   * - On your last heart, triggers the full BUSTED / Game Over sequence!
+   */
+  _consumeLifeOrBust({ reason, mode, hitCar = null, hitCop = null, dir = null, damage = 1 }) {
+    if (this.state !== 'playing') return true;
+    if (this.hitInvulnTimer > 0 && mode !== 'fall') {
+      // Never phase through a second car or cop during brief post-hit grace — knock them flying without costing an extra heart!
+      if (hitCar && dir) {
+        this.fx.spawnExplosion(hitCar.position.x, 0.75, hitCar.position.z, dir.speed || 30);
+        this._launchHitCar(hitCar, dir.fx, dir.fz, dir.rx, dir.rz, dir.speed || 30);
+        this.shakeIntensity = Math.max(this.shakeIntensity, 0.45);
+      } else if (mode === 'foot_cop' && hitCop) {
+        const pushDx = hitCop.x - this.foot.x;
+        const pushDz = hitCop.z - this.foot.z;
+        const pushLen = Math.hypot(pushDx, pushDz) || 1;
+        hitCop.x += (pushDx / pushLen) * 5.0;
+        hitCop.z += (pushDz / pushLen) * 5.0;
+      }
+      return false;
+    }
+
+    if (this.lives > damage) {
+      this.lives -= damage;
+      this.hitInvulnTimer = mode === 'car_crash' ? 0.95 : mode === 'fall' ? 1.2 : 1.8;
+      this.sound.playHeartLost();
+      this.shakeIntensity = mode === 'fall' ? 0.65 : 0.78;
+      this.hudAccum = 1;
+
+      if (hitCar && dir) {
+        this.fx.spawnExplosion(hitCar.position.x, 0.75, hitCar.position.z, dir.speed || 32);
+        this._launchHitCar(hitCar, dir.fx, dir.fz, dir.rx, dir.rz, dir.speed || 32);
+        if (mode === 'car_crash') {
+          this.copDistance = Math.min(45, this.copDistance + 6);
+          this.speed = Math.max(24, this.speed * 0.72);
+        } else if (mode === 'foot_car') {
+          this.foot.vy = 6.5;
+          this.foot.onGround = false;
+        }
+      } else if (mode === 'car_boxed') {
+        this.copDistance = 16;
+        this.nitro = Math.min(100, this.nitro + 35);
+        this.fx.spawnSparks(this.worldX, 0.8, this.worldZ, 28, { speedMin: 5, speedMax: 13, upMin: 2, upMax: 7, biasZ: 0 });
+      } else if (mode === 'foot_cop' && hitCop) {
+        const pushDx = hitCop.x - this.foot.x;
+        const pushDz = hitCop.z - this.foot.z;
+        const pushLen = Math.hypot(pushDx, pushDz) || 1;
+        hitCop.x += (pushDx / pushLen) * 8.0;
+        hitCop.z += (pushDz / pushLen) * 8.0;
+        hitCop.vy = 5.4;
+        hitCop.onGround = false;
+        this.fx.spawnSparks(this.foot.x, this.foot.y + 1.0, this.foot.z, 26, { speedMin: 4, speedMax: 11, upMin: 2, upMax: 7, biasZ: 0 });
+      } else if (mode === 'fall') {
+        this.fx.spawnSparks(this.foot.x, this.foot.y + 0.3, this.foot.z, 22, { speedMin: 2.5, speedMax: 7.5, upMin: 1.5, upMax: 5.0, biasZ: 0 });
+      }
+      return false;
+    }
+
+    this.lives = 0;
+    this.hudAccum = 1;
+    if (mode === 'foot_car' || mode === 'foot_cop' || mode === 'fall') {
+      if (hitCar && dir) {
+        this.fx.spawnExplosion(hitCar.position.x, 0.75, hitCar.position.z, dir.speed || 20);
+        this._launchHitCar(hitCar, dir.fx, dir.fz, dir.rx, dir.rz, dir.speed || 20);
+      }
+      this._triggerOnFootBust(reason);
+    } else {
+      this._triggerBust(reason, hitCar);
+    }
+    return true;
+  }
+
   _launchHitCar(car, fx, fz, rx, rz, baseSpeed = 35) {
     const u = car.userData;
     u.hit = true;
@@ -1689,6 +2181,23 @@ export class HighwayGame {
 
     if (this.garageOpen || this.state === 'title') {
       this._updateGarageShowcase(dt);
+    } else if (this.state === 'playing' && this.mapCutscene) {
+      this._updateMapCutscene(dt);
+      this.city.update(dt);
+      this.skyDome.position.set(this.heli.x, 0, this.heli.z);
+      this.sunLight.position.set(this.heli.x - 18, 36, this.heli.z - 65);
+      this.sunLight.target.position.set(this.heli.x, 0, this.heli.z);
+      this.fx.update(dt, this.camera);
+      return;
+    } else if (this.state === 'playing' && this.flyingHeli) {
+      this._updateFlyingHeli(dt);
+      this.city.update(dt);
+      this.city.updateParkingLots(this.heli.x, this.heli.z, this.ownedSet, this.activeCarId);
+      this.skyDome.position.set(this.heli.x, 0, this.heli.z);
+      this.sunLight.position.set(this.heli.x - 18, 26, this.heli.z - 65);
+      this.sunLight.target.position.set(this.heli.x, 0, this.heli.z);
+      this.fx.update(dt, this.camera);
+      return;
     } else if (this.state === 'playing' && this.onFoot) {
       this._updateOnFoot(dt);
       this.city.update(dt);
@@ -2012,6 +2521,7 @@ export class HighwayGame {
     }
 
     for (const bc of this.city.buildingColliders) {
+      if (bc.maxY && y >= bc.maxY - 0.65) continue;
       const minX = bc.minX - radius;
       const maxX = bc.maxX + radius;
       const minZ = bc.minZ - radius;
@@ -2101,16 +2611,23 @@ export class HighwayGame {
 
     let baseY = 0.04;
 
-    // Outdoors: check open-air Multi-Level Parking Garage decks!
+    // Outdoors: check open-air Multi-Level Parking Garage decks & Apex Helipad Rooftop!
     if (this.nav) {
       for (const dk of this.nav.garageDecks) {
-        if (x >= dk.minX && x <= dk.maxX && z >= dk.minZ && z <= dk.maxZ && dk.y <= curY + 1.15) {
+        if (x >= dk.minX && x <= dk.maxX && z >= dk.minZ && z <= dk.maxZ && dk.y <= curY + 0.38) {
           if (dk.y > baseY) baseY = dk.y;
         }
       }
       if (this.nav.garageProps) {
         const gpTop = this._samplePropTopY(x, z, curY, this.nav.garageProps, 0.22);
         if (gpTop !== null && gpTop > baseY) baseY = gpTop;
+      }
+    }
+
+    // Also allow standing on top of flat city rooftops if you land the helicopter on another skyscraper!
+    for (const bc of this.city.buildingColliders) {
+      if (bc.maxY && x >= bc.minX && x <= bc.maxX && z >= bc.minZ && z <= bc.maxZ && bc.maxY <= curY + 0.55) {
+        if (bc.maxY > baseY) baseY = bc.maxY;
       }
     }
 
@@ -2129,6 +2646,32 @@ export class HighwayGame {
     if (dynTop !== null && dynTop > baseY) baseY = dynTop;
 
     return baseY;
+  }
+
+  /**
+   * Solid overhead concrete ceiling collision for the Multi-Level Parking Garage!
+   * Prevents jumping on top of a parked garage car and clipping through the solid concrete deck above.
+   */
+  _clampOverheadCeiling(x, z, prevY, nextY, vy, inBuilding) {
+    if (inBuilding || !this.nav || !this.nav.garageDecks) {
+      return { y: nextY, vy };
+    }
+    let y = nextY;
+    let outVy = vy;
+    for (const dk of this.nav.garageDecks) {
+      if (dk.isLanding) continue;
+      if (x < dk.minX || x > dk.maxX || z < dk.minZ || z > dk.maxZ) continue;
+      // Only check decks strictly ABOVE our feet before this jump frame!
+      if (prevY < dk.y - 0.55) {
+        const slabUnderside = dk.y - 0.68;
+        const maxFeetY = slabUnderside - 1.66;
+        if (y > maxFeetY) {
+          y = maxFeetY;
+          if (outVy > 0) outVy = 0;
+        }
+      }
+    }
+    return { y, vy: outVy };
   }
 
   _animateDoors(dt) {
@@ -2168,6 +2711,23 @@ export class HighwayGame {
     };
 
     if (!this.insidePortal) {
+      // 0. Flyable Rooftop Getaway Helicopter (on Downtown -> cutscene to Palm Bay Island! On Island -> free flight!)
+      if (this.playerHeli && Math.abs(f.y - this.heli.y) <= 4.5) {
+        const heliLabel = this.currentMapId === 'downtown'
+          ? '[E / G] FLY TO PALM BAY ISLAND 🚁'
+          : '[E / G] FLY HELICOPTER 🚁';
+        consider(
+          { type: 'helicopter', prompt: heliLabel },
+          this.heli.x, this.heli.y + 1.4, this.heli.z, 6.4
+        );
+      }
+      // 0b. Roof Stair Access Bulkhead back down into Apex West Tower (Downtown only)
+      if (this.currentMapId === 'downtown' && f.y > 49.0) {
+        consider(
+          { type: 'enter_roof_stairs', prompt: '[E] TAKE STAIRS DOWN INTO APEX TOWER' },
+          HELIPAD_ROOF.bulkheadX, HELIPAD_ROOF.y + 1.4, HELIPAD_ROOF.bulkheadZ, 5.2
+        );
+      }
       // 1. Get back into parked car
       if (this.parkedCarPos) {
         consider(
@@ -2233,6 +2793,11 @@ export class HighwayGame {
   }
 
   _updateFootCops(dt) {
+    if (this.noPoliceMode) {
+      for (const fc of this.footCops) fc.mesh.visible = false;
+      this._hideEscalationUnits();
+      return 99;
+    }
     const f = this.foot;
     let closestCopDist = 99;
 
@@ -2320,6 +2885,49 @@ export class HighwayGame {
             fc.stairPhase = Math.min(wps.length - 1, fc.stairPhase + 1);
           }
         }
+      } else if (!this.insidePortal && Math.abs(floorGap) > 1.8 && f.x >= 72 && f.x <= 116 && f.z >= 78 && f.z <= 110 && this.nav) {
+        // Outdoors on the Multi-Level Parking Garage Tower: route officers UP/DOWN the 2-lane East Stairwell after you!
+        const goingUp = floorGap > 0;
+        let stair = fc.stairTarget;
+        if (
+          !stair ||
+          stair.type !== 'single' ||
+          (goingUp && fc.y >= stair.baseY + stair.rise - 0.25) ||
+          (!goingUp && fc.y <= stair.baseY + 0.25)
+        ) {
+          stair = null;
+          let bestD = 999;
+          for (const s of this.nav.stairs) {
+            if (s.type !== 'single') continue;
+            const matchY = goingUp ? Math.abs(s.baseY - fc.y) : Math.abs(s.baseY + s.rise - fc.y);
+            if (matchY < 1.35 && matchY < bestD) {
+              bestD = matchY;
+              stair = s;
+            }
+          }
+          fc.stairTarget = stair;
+          fc.stairPhase = 0;
+        }
+
+        if (stair) {
+          // ry=0 climbs North (-Z) from +halfRun to -halfRun; ry=PI climbs South (+Z) from -halfRun to +halfRun
+          const signZ = Math.abs(stair.ry) < 0.5 ? 1 : -1;
+          const botZ = stair.cz + signZ * (stair.halfRun + 0.75);
+          const topZ = stair.cz - signZ * (stair.halfRun + 0.95);
+          const wps = goingUp
+            ? [{ x: stair.cx, z: botZ }, { x: stair.cx, z: topZ }]
+            : [{ x: stair.cx, z: topZ }, { x: stair.cx, z: botZ }];
+          const wp = wps[Math.min(fc.stairPhase, wps.length - 1)];
+          targetX = wp.x;
+          targetZ = wp.z;
+          if (Math.hypot(wp.x - fc.x, wp.z - fc.z) < 0.9) {
+            fc.stairPhase = Math.min(wps.length - 1, fc.stairPhase + 1);
+          }
+        } else {
+          // Officer is on street level outside the tower -> sprint straight to the ground-floor stairwell steps!
+          targetX = 110.0;
+          targetZ = 100.8;
+        }
       } else {
         fc.stairTarget = null;
         fc.stairPhase = 0;
@@ -2335,12 +2943,84 @@ export class HighwayGame {
       const dist = Math.hypot(dx, dz) || 1;
       const heatCopMult = this.activeEffects.heat > 0 ? 1.30 : 1.0;
       const moveStep = Math.min(dist, fc.speed * heatCopMult * dt);
-      const nx = fc.x + (dx / dist) * moveStep;
-      const nz = fc.z + (dz / dist) * moveStep;
+
+      // Anti-stuck detour steering: if a building, wall, or pillar blocks the straight line, steer around it cleanly!
+      let dirX = dx / dist;
+      let dirZ = dz / dist;
+      if (fc.detourTimer > 0) {
+        fc.detourTimer = Math.max(0, fc.detourTimer - dt);
+        const side = fc.detourSide || 1;
+        const perpX = -dirZ * side;
+        const perpZ = dirX * side;
+        dirX = dirX * 0.22 + perpX * 0.975;
+        dirZ = dirZ * 0.22 + perpZ * 0.975;
+        const dLen = Math.hypot(dirX, dirZ) || 1;
+        dirX /= dLen;
+        dirZ /= dLen;
+      }
+
+      const prevX = fc.x;
+      const prevZ = fc.z;
+      const nx = fc.x + dirX * moveStep;
+      const nz = fc.z + dirZ * moveStep;
 
       const resolved = this._resolveFootCollisions(fc.x, fc.z, nx, nz, fc.y, fc.inBuilding, 0.42, true);
       fc.x = resolved.x;
       fc.z = resolved.z;
+
+      const actualMoved = Math.hypot(fc.x - prevX, fc.z - prevZ);
+      if (moveStep > 0.025 && actualMoved < moveStep * 0.36) {
+        fc.stuckTimer = (fc.stuckTimer || 0) + dt;
+        if (fc.detourTimer <= 0) {
+          fc.detourTimer = 0.95;
+        }
+        if (fc.stuckTimer > 1.15 && fc.stuckTimer < 1.35) {
+          fc.detourSide = -(fc.detourSide || 1);
+          fc.detourTimer = 1.05;
+        }
+        // If STILL trapped behind a huge wall/building for >2.4s (or stuck below the Parking Garage!), flank smoothly onto your deck!
+        if (fc.stuckTimer >= 2.4) {
+          fc.stuckTimer = 0;
+          fc.detourTimer = 0;
+          fc.stairTarget = null;
+          fc.stairPhase = 0;
+          const onGarageTower = !fc.inBuilding && f.y > 2.0 && f.x >= 72 && f.x <= 116 && f.z >= 78 && f.z <= 110;
+          if (onGarageTower) {
+            fc.x = 107.4;
+            fc.z = THREE.MathUtils.clamp(f.z + (i === 0 ? -5.0 : 5.0), 82, 106);
+            fc.y = this._getFloorSupportY(fc.x, fc.z, f.y, false, null);
+            fc.vy = 0;
+            fc.onGround = true;
+          } else {
+            const backAng = f.yaw + (i === 0 ? -0.45 : 0.45);
+            const flankDist = fc.inBuilding ? 6.5 : 13.5;
+            const candX = f.x + Math.sin(backAng) * flankDist;
+            const candZ = f.z + Math.cos(backAng) * flankDist;
+            const safe = this._resolveFootCollisions(f.x, f.z, candX, candZ, f.y, fc.inBuilding, 0.48, true);
+            if (Math.hypot(safe.x - f.x, safe.z - f.z) > 4.2) {
+              fc.x = safe.x;
+              fc.z = safe.z;
+              fc.y = this._getFloorSupportY(fc.x, fc.z, f.y, fc.inBuilding, safe.room);
+              fc.vy = 0;
+              fc.onGround = true;
+            }
+          }
+        }
+      } else {
+        fc.stuckTimer = Math.max(0, (fc.stuckTimer || 0) - dt * 1.5);
+        // If outdoors and officer fell way behind across city blocks (>48m), sprint-flank back into the chase!
+        if (!fc.inBuilding && Math.hypot(f.x - fc.x, f.z - fc.z) > 48) {
+          const backAng = f.yaw + (i === 0 ? -0.5 : 0.5);
+          const safe = this._resolveFootCollisions(f.x, f.z, f.x + Math.sin(backAng) * 16, f.z + Math.cos(backAng) * 16, f.y, false, 0.48, true);
+          if (Math.hypot(safe.x - f.x, safe.z - f.z) > 7.5) {
+            fc.x = safe.x;
+            fc.z = safe.z;
+            fc.y = this._getFloorSupportY(fc.x, fc.z, f.y, false, null);
+            fc.vy = 0;
+            fc.onGround = true;
+          }
+        }
+      }
 
       // If a pursuing officer hits a low sidewalk barrier wall or couch, they JUMP cleanly over it after you!
       if (resolved.hitJumpable && fc.onGround) {
@@ -2348,9 +3028,13 @@ export class HighwayGame {
         fc.onGround = false;
       }
 
-      // Officer gravity & smooth stair/floor/wall-top support!
+      // Officer gravity, solid garage ceiling check & smooth stair/floor/wall-top support!
+      const prevCopY = fc.y;
       fc.vy -= 19.5 * dt;
       fc.y += fc.vy * dt;
+      const copCeil = this._clampOverheadCeiling(fc.x, fc.z, prevCopY, fc.y, fc.vy, fc.inBuilding);
+      fc.y = copCeil.y;
+      fc.vy = copCeil.vy;
       const supportY = this._getFloorSupportY(fc.x, fc.z, fc.y, fc.inBuilding, resolved.room);
       if (fc.y <= supportY + 0.06 && fc.vy <= 0.5) {
         fc.y = supportY;
@@ -2362,7 +3046,7 @@ export class HighwayGame {
       } else {
         fc.onGround = false;
       }
-      fc.yaw = Math.atan2(-dx, -dz);
+      fc.yaw = Math.atan2(-dirX, -dirZ);
 
       fc.mesh.position.set(fc.x, fc.y, fc.z);
       fc.mesh.rotation.set(0, fc.yaw, 0);
@@ -2371,7 +3055,7 @@ export class HighwayGame {
       const d3d = Math.hypot(fc.x - f.x, (fc.y - f.y) * 1.4, fc.z - f.z);
       if (d3d < closestCopDist) closestCopDist = d3d;
 
-      // Caught by pursuing officer on foot! (Shield Power-Up blasts the officer back so you escape!)
+      // Caught by pursuing officer on foot! (Shield absorbs first; otherwise uses 3-Lives heart system!)
       if (Math.hypot(fc.x - f.x, fc.z - f.z) < 1.32 && Math.abs(fc.y - f.y) < 1.45) {
         if (this.activeEffects.shield > 0) {
           this.activeEffects.shield = 0;
@@ -2389,8 +3073,9 @@ export class HighwayGame {
           continue;
         }
         const where = this.insidePortal ? `inside ${this.insidePortal.name}` : 'on foot';
-        this._triggerOnFootBust(`The cops chased you down and arrested you ${where}!`);
-        return closestCopDist;
+        if (this._consumeLifeOrBust({ reason: `The cops chased you down and arrested you ${where}!`, mode: 'foot_cop', hitCop: fc })) {
+          return closestCopDist;
+        }
       }
     }
 
@@ -2493,12 +3178,18 @@ export class HighwayGame {
     let moving = false;
 
     // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
+    const prevFootY = f.y;
     if (k.jump && f.onGround) {
       f.vy = this.activeEffects.turbo > 0 ? 9.4 : this.activeEffects.slow > 0 ? 6.2 : 7.9;
       f.onGround = false;
     }
     f.vy -= 19.5 * dt;
     f.y += f.vy * dt;
+
+    // Solid overhead concrete ceiling check (blocks jumping on parked garage cars to clip through the floor above!)
+    const ceilFix = this._clampOverheadCeiling(f.x, f.z, prevFootY, f.y, f.vy, !!this.insidePortal);
+    f.y = ceilFix.y;
+    f.vy = ceilFix.vy;
 
     if (len > 0.001) {
       moving = true;
@@ -2514,16 +3205,82 @@ export class HighwayGame {
       : null;
     const supportY = this._getFloorSupportY(f.x, f.z, f.y, !!this.insidePortal, activeRoom);
 
+    const wasOnGround = f.onGround;
+    if (!wasOnGround) {
+      f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
+    }
+
     if (f.y <= supportY + 0.06 && f.vy <= 0.5) {
+      const dropDist = !wasOnGround ? (f.peakAirY - supportY) : 0;
       f.y = supportY;
       f.vy = 0;
       f.onGround = true;
+      f.peakAirY = supportY;
+
+      // Fall Damage! Drops >= 5.2m (2+ Parking Garage floors or building ledges) cost 1 heart; skyscraper falls >= 18m cost 2 hearts!
+      if (dropDist >= 5.2) {
+        if (this.activeEffects.shield > 0) {
+          this.activeEffects.shield = 0;
+          this.sound.playShieldBreak();
+          this.shakeIntensity = 0.45;
+          this.fx.spawnSparks(f.x, f.y + 0.4, f.z, 22, { speedMin: 3, speedMax: 9, upMin: 1.5, upMax: 5, biasZ: 0 });
+          this.hudAccum = 1;
+        } else {
+          const fallDmg = dropDist >= 18.0 ? 2 : 1;
+          if (this._consumeLifeOrBust({ reason: `You fell ${Math.round(dropDist)}m and didn't survive the landing!`, mode: 'fall', damage: fallDmg })) {
+            return;
+          }
+        }
+      }
     } else if (f.onGround && Math.abs(supportY - f.y) <= 0.72) {
       // Smoothly hug steps going both UP and DOWN stairs (without auto-climbing 0.94m sidewalk barriers!)
       f.y += (supportY - f.y) * Math.min(1, dt * 22);
       f.vy = 0;
+      f.peakAirY = f.y;
     } else {
       f.onGround = false;
+      f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
+    }
+
+    // Seamless rooftop emergence when you climb all 7 floors of Apex West Tower up to the Helipad Deck!
+    if (this.insidePortal && this.insidePortal.name === 'APEX WEST TOWER' && f.y >= 52.35) {
+      this.sound.playDoorToggle(false);
+      this.insidePortal = null;
+      this.insideRooms = [];
+      f.x = HELIPAD_ROOF.bulkheadX - 1.9;
+      f.y = HELIPAD_ROOF.y;
+      f.peakAirY = f.y;
+      f.z = HELIPAD_ROOF.bulkheadZ + 1.8;
+      f.vy = 0;
+      f.onGround = true;
+      f.yaw = Math.PI * 0.35;
+      for (let i = 0; i < this.footCops.length; i++) {
+        const fc = this.footCops[i];
+        fc.inBuilding = false;
+        fc.breachTimer = 0;
+        fc.stairTarget = null;
+        fc.stairPhase = 0;
+        if (fc.y > 38) {
+          fc.x = HELIPAD_ROOF.bulkheadX - 0.8;
+          fc.y = HELIPAD_ROOF.y;
+          fc.z = HELIPAD_ROOF.bulkheadZ + 1.4 + i * 1.4;
+        } else {
+          fc.x = -20 + (i === 0 ? -4 : 4);
+          fc.y = 0.04;
+          fc.z = -84;
+        }
+        fc.mesh.position.set(fc.x, fc.y, fc.z);
+      }
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: true, insideBuilding: null, prompt: '' });
+      }
+    }
+
+    // Smoothly wind down the parked getaway helicopter's rotors while on foot
+    if (this.playerHeli && this.heli.rotorSpeed > 0.01) {
+      this.heli.rotorSpeed = Math.max(0, this.heli.rotorSpeed - dt * 8.5);
+      this.playerHeli.userData.mainRotor.rotation.y += dt * this.heli.rotorSpeed;
+      this.playerHeli.userData.tailRotor.rotation.x += dt * this.heli.rotorSpeed * 1.45;
     }
 
     // Smoothly animate swinging hinged doors & Bank Vault Door
@@ -2593,8 +3350,8 @@ export class HighwayGame {
     const closestCop = this._updateFootCops(dt);
     if (this.state !== 'playing') return;
 
-    this.copDistance = Math.min(28, closestCop);
-    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+    this.copDistance = this.noPoliceMode ? 45 : Math.min(28, closestCop);
+    const copCloseness = this.noPoliceMode ? 0 : THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
 
     // Check closest interactable & send crosshair prompt updates to HUD
     this.activeInteractable = this._findBestInteractable();
@@ -2618,6 +3375,321 @@ export class HighwayGame {
 
     const curSpeedMph = moving ? Math.round(moveSpeed * 2.24) : 0;
     this._emitHudUpdate(curSpeedMph, copCloseness, dt);
+  }
+
+  /**
+   * Automatic Cinematic Helicopter Cutscene:
+   * Lifts off Apex West Tower in Downtown City -> soars across the skyline -> fades through golden clouds ->
+   * swoops in over the turquoise ocean of Palm Bay Island -> seamlessly hands you full helicopter flight controls!
+   */
+  _updateMapCutscene(dt) {
+    const c = this.mapCutscene;
+    if (!c) return;
+    c.time += dt;
+    const h = this.heli;
+
+    // Full-speed spinning rotors during entire flight cutscene!
+    h.rotorSpeed = 44;
+    if (this.playerHeli) {
+      this.playerHeli.userData.mainRotor.rotation.y += dt * h.rotorSpeed;
+      this.playerHeli.userData.tailRotor.rotation.x += dt * h.rotorSpeed * 1.45;
+    }
+
+    if (c.time < 2.5) {
+      // Phase 1: Dramatic lift-off from Downtown City Helipad & climb out toward the horizon!
+      const p = THREE.MathUtils.clamp(c.time / 2.5, 0, 1);
+      const e = p * p * (3 - 2 * p);
+      h.x = c.startX - e * 48;
+      h.y = c.startY + e * 56;
+      h.z = c.startZ - p * p * 115;
+      h.yaw = 0.34 * e;
+      h.pitch = -0.22 * p;
+      h.roll = 0.14 * Math.sin(p * Math.PI);
+
+      if (this.playerHeli) {
+        this.playerHeli.position.set(h.x, h.y + 1.85, h.z);
+        this.playerHeli.rotation.order = 'YXZ';
+        this.playerHeli.rotation.set(h.pitch, h.yaw, h.roll);
+      }
+
+      // Sweeping cinema camera orbiting wide beside the climbing chopper
+      const camAng = 0.72 + p * 0.65;
+      const camDist = 17.5 + p * 7.0;
+      this.camera.position.set(
+        h.x + Math.sin(camAng) * camDist,
+        h.y + 4.8 + p * 2.5,
+        h.z + Math.cos(camAng) * camDist
+      );
+      this.camera.lookAt(h.x, h.y + 1.5, h.z - 8);
+
+      const fade = THREE.MathUtils.clamp((c.time - 2.0) / 0.48, 0, 1);
+      if (this.callbacks.onCutsceneUpdate) {
+        this.callbacks.onCutsceneUpdate({
+          active: true,
+          fade,
+          title: '🚁 DEPARTING DOWNTOWN CITY',
+          subtitle: 'Flying across the ocean to Palm Bay Island...'
+        });
+      }
+    } else {
+      // Midpoint swap (happens completely hidden behind peak cloud fade!)
+      if (!c.swapped) {
+        c.swapped = true;
+        this.setActiveMap(c.toMap);
+        this.selectedMapId = c.toMap;
+        this._saveProgress();
+
+        // Clear old Downtown traffic/coins/pickups & seed fresh Palm Bay Island streets!
+        for (const obs of this.obstacles) this.scene.remove(obs);
+        this.obstacles = [];
+        for (const coin of this.coins) this.scene.remove(coin);
+        this.coins = [];
+        for (const pk of this.pickups) this.scene.remove(pk);
+        this.pickups = [];
+        this.fx.clear();
+
+        // Park your getaway car cleanly on Palm Bay Island's East Boulevard so you can land & drive too!
+        this.headingIdx = 0;
+        this.roadGridIdx = 2;
+        this.laneX = LANES[1];
+        this.worldX = gridIndexToWorld(2) + this.laneX;
+        this.worldZ = 44;
+        this.carYaw = 0;
+        this.parkedCarPos = {
+          x: this.worldX,
+          z: this.worldZ,
+          yaw: 0,
+          headingIdx: 0,
+          roadGridIdx: 2,
+          laneX: this.laneX,
+          wasFreeDriving: false
+        };
+        if (this.playerCar) {
+          this.playerCar.visible = true;
+          this.playerCar.position.set(this.worldX, 0, this.worldZ);
+          this.playerCar.rotation.set(0, 0, 0);
+        }
+        for (let k = 0; k < 5; k++) this._spawnAmbientCityTraffic();
+        for (let k = 0; k < 6; k++) this._spawnAmbientRoadPickup();
+        this.scene.fog.density = 0.0020;
+      }
+
+      // Phase 2: Swooping in over the turquoise ocean & golden beaches of Palm Bay Island!
+      const p = THREE.MathUtils.clamp((c.time - 2.5) / 2.5, 0, 1);
+      const e = 1 - (1 - p) * (1 - p);
+      h.x = THREE.MathUtils.lerp(24, 0, e);
+      h.y = THREE.MathUtils.lerp(72, 42, e);
+      h.z = THREE.MathUtils.lerp(228, 76, p);
+      h.yaw = THREE.MathUtils.lerp(-0.18, 0, e);
+      h.pitch = -0.15 * (1 - p * 0.5);
+      h.roll = -0.16 * Math.sin(p * Math.PI);
+
+      if (this.playerHeli) {
+        this.playerHeli.position.set(h.x, h.y + 1.85, h.z);
+        this.playerHeli.rotation.order = 'YXZ';
+        this.playerHeli.rotation.set(h.pitch, h.yaw, h.roll);
+      }
+
+      // Smoothly transition from dramatic wide side sweep right into the live behind-chopper flight camera!
+      const sideBlend = 1 - e;
+      const desiredX = h.x + sideBlend * 18.0;
+      const desiredY = h.y + 5.4 + sideBlend * 4.5;
+      const desiredZ = h.z + 14.5 + sideBlend * 6.0;
+      this.camera.position.set(desiredX, desiredY, desiredZ);
+      this.camera.lookAt(h.x, h.y + 1.6, h.z - 10);
+
+      const fade = THREE.MathUtils.clamp(1 - (c.time - 2.5) / 0.58, 0, 1);
+      if (this.callbacks.onCutsceneUpdate) {
+        this.callbacks.onCutsceneUpdate({
+          active: true,
+          fade,
+          title: '🌴 ARRIVING AT PALM BAY ISLAND',
+          subtitle: 'Keep flying the helicopter — or land anywhere to explore!'
+        });
+      }
+    }
+
+    this.sound.update(dt, {
+      active: true,
+      speedRatio: 0.72,
+      copCloseness: 0,
+      steerIntensity: 0.15,
+      nitroActive: false,
+      busted: false
+    });
+
+    // Seamlessly hand off to live helicopter flight controls over Palm Bay Island!
+    if (c.time >= c.duration) {
+      this.mapCutscene = null;
+      this.flyingHeli = true;
+      h.fwdSpeed = 18;
+      h.vy = 0;
+      h.pitch = -0.1;
+      h.roll = 0;
+      this.camera.far = 820;
+      this.camera.updateProjectionMatrix();
+      this.scene.fog.density = 0.0022;
+      if (this.callbacks.onCutsceneUpdate) {
+        this.callbacks.onCutsceneUpdate({ active: false, fade: 0, title: '', subtitle: '' });
+      }
+      if (this.callbacks.onModeChange) {
+        this.callbacks.onModeChange({ onFoot: false, flyingHeli: true, insideBuilding: null, freeDriving: false, prompt: '' });
+      }
+    }
+  }
+
+  /**
+   * Full 3D Flyable Rooftop Helicopter simulation!
+   * W/S forward & back, A/D turn, SPACE/E climb, SHIFT/Q/C descend, G exit onto any rooftop/helipad/street!
+   */
+  _updateFlyingHeli(dt) {
+    const h = this.heli;
+    const k = h.keys;
+
+    // Spin rotors up to full flight RPM
+    h.rotorSpeed = Math.min(40, h.rotorSpeed + dt * 28);
+    if (this.playerHeli) {
+      this.playerHeli.userData.mainRotor.rotation.y += dt * h.rotorSpeed;
+      this.playerHeli.userData.tailRotor.rotation.x += dt * h.rotorSpeed * 1.45;
+    }
+
+    // Yaw turning & banked roll
+    const turnInput = (k.left ? 1 : 0) - (k.right ? 1 : 0);
+    h.yaw += turnInput * 2.05 * dt;
+
+    // Forward/reverse thrust
+    const thrustInput = (k.forward ? 1 : 0) - (k.back ? 1 : 0);
+    const maxFwd = this.activeEffects.turbo > 0 ? 64 : 48;
+    if (thrustInput > 0) {
+      h.fwdSpeed = Math.min(maxFwd, h.fwdSpeed + 28 * dt);
+    } else if (thrustInput < 0) {
+      h.fwdSpeed = Math.max(-18, h.fwdSpeed - 26 * dt);
+    } else {
+      h.fwdSpeed *= Math.max(0, 1 - dt * 1.85);
+      if (Math.abs(h.fwdSpeed) < 0.08) h.fwdSpeed = 0;
+    }
+
+    // Vertical climb / descend
+    const liftInput = (k.up ? 1 : 0) - (k.down ? 1 : 0);
+    const targetVy = liftInput * 19.5;
+    h.vy += (targetVy - h.vy) * Math.min(1, dt * 6.5);
+
+    const fwdX = -Math.sin(h.yaw);
+    const fwdZ = -Math.cos(h.yaw);
+    const heliBound = this.currentMapId === 'island' ? 340 : 265;
+    let nx = THREE.MathUtils.clamp(h.x + fwdX * h.fwdSpeed * dt, -heliBound, heliBound);
+    let nz = THREE.MathUtils.clamp(h.z + fwdZ * h.fwdSpeed * dt, -heliBound, heliBound);
+    let ny = THREE.MathUtils.clamp(h.y + h.vy * dt, 0.04, 185);
+
+    // Solid skyscraper wall bounce if flying lower than a building's roof!
+    const heliR = 3.2;
+    for (const bc of this.city.buildingColliders) {
+      if (bc.maxY && ny >= bc.maxY - 1.1) continue;
+      const minX = bc.minX - heliR;
+      const maxX = bc.maxX + heliR;
+      const minZ = bc.minZ - heliR;
+      const maxZ = bc.maxZ + heliR;
+      if (nx > minX && nx < maxX && nz > minZ && nz < maxZ) {
+        const dL = nx - minX;
+        const dR = maxX - nx;
+        const dT = nz - minZ;
+        const dB = maxZ - nz;
+        const m = Math.min(dL, dR, dT, dB);
+        if (m === dL) nx = minX;
+        else if (m === dR) nx = maxX;
+        else if (m === dT) nz = minZ;
+        else nz = maxZ;
+        h.fwdSpeed *= 0.45;
+      }
+    }
+
+    // Sample solid landing deck (Street/Beach, Active Helipad Roof, Parking Garage Roof, or ANY Skyscraper Roof!)
+    let groundY = 0.04;
+    const activeHp = this.getActiveHelipad();
+    if (
+      nx >= activeHp.x - activeHp.w * 0.5 &&
+      nx <= activeHp.x + activeHp.w * 0.5 &&
+      nz >= activeHp.z - activeHp.d * 0.5 &&
+      nz <= activeHp.z + activeHp.d * 0.5 &&
+      h.y >= activeHp.y - 1.5
+    ) {
+      groundY = Math.max(groundY, activeHp.y);
+    }
+    if (this.nav && this.nav.garageDecks) {
+      for (const dk of this.nav.garageDecks) {
+        if (nx >= dk.minX && nx <= dk.maxX && nz >= dk.minZ && nz <= dk.maxZ && h.y >= dk.y - 1.2) {
+          groundY = Math.max(groundY, dk.y);
+        }
+      }
+    }
+    for (const bc of this.city.buildingColliders) {
+      if (bc.maxY && nx >= bc.minX && nx <= bc.maxX && nz >= bc.minZ && nz <= bc.maxZ && h.y >= bc.maxY - 1.2) {
+        groundY = Math.max(groundY, bc.maxY);
+      }
+    }
+
+    if (ny <= groundY) {
+      ny = groundY;
+      if (h.vy < 0) h.vy = 0;
+      h.fwdSpeed *= Math.max(0, 1 - dt * 4.5);
+    }
+
+    h.x = nx;
+    h.y = ny;
+    h.z = nz;
+
+    // Realistic forward pitch & turn banking!
+    const airborne = h.y > groundY + 0.35;
+    const targetPitch = airborne ? THREE.MathUtils.clamp(-h.fwdSpeed * 0.0068, -0.30, 0.22) : 0;
+    const targetRoll = airborne ? turnInput * 0.28 : 0;
+    h.pitch += (targetPitch - h.pitch) * Math.min(1, dt * 6.5);
+    h.roll += (targetRoll - h.roll) * Math.min(1, dt * 6.5);
+
+    if (this.playerHeli) {
+      this.playerHeli.position.set(h.x, h.y + 1.85, h.z);
+      this.playerHeli.rotation.order = 'YXZ';
+      this.playerHeli.rotation.set(h.pitch, h.yaw, h.roll);
+    }
+
+    // Smooth cinematic helicopter chase camera (with Phone Mode touchpad glance support!)
+    if (!this.carLookDragging) {
+      this.carLookYawOffset *= Math.max(0, 1 - dt * 3.5);
+      this.carLookPitchOffset *= Math.max(0, 1 - dt * 3.5);
+    }
+    const camYaw = h.yaw + this.carLookYawOffset;
+    const cFwdX = -Math.sin(camYaw);
+    const cFwdZ = -Math.cos(camYaw);
+    const camDist = 14.5 + Math.abs(h.fwdSpeed) * 0.07;
+    const camHeight = 5.4 + this.carLookPitchOffset * 5.0;
+    const desiredCamX = h.x - cFwdX * camDist;
+    const desiredCamY = Math.max(1.2, h.y + camHeight);
+    const desiredCamZ = h.z - cFwdZ * camDist;
+
+    this.camera.position.x += (desiredCamX - this.camera.position.x) * Math.min(1, dt * 7.5);
+    this.camera.position.y += (desiredCamY - this.camera.position.y) * Math.min(1, dt * 7.5);
+    this.camera.position.z += (desiredCamZ - this.camera.position.z) * Math.min(1, dt * 7.5);
+    this.camera.lookAt(h.x + fwdX * 10, h.y + 1.6, h.z + fwdZ * 10);
+    this.camera.fov += (70 - this.camera.fov) * Math.min(1, dt * 6);
+    this.camera.updateProjectionMatrix();
+
+    // Update road pickups / effects & engine audio
+    this._updatePickupsAndEffects(dt);
+    const totalSpeed = Math.hypot(h.fwdSpeed, h.vy);
+    const curMph = Math.round(totalSpeed * 2.24);
+    if (curMph > this.topSpeedMph) this.topSpeedMph = curMph;
+    this.distance += totalSpeed * dt;
+    this.score += Math.round(totalSpeed * dt * 1.2);
+
+    this.sound.update(dt, {
+      active: true,
+      speedRatio: THREE.MathUtils.clamp(0.45 + totalSpeed / 65, 0.45, 1),
+      copCloseness: this.noPoliceMode ? 0 : 0.2,
+      steerIntensity: Math.abs(turnInput) * 0.35,
+      nitroActive: false,
+      busted: false
+    });
+
+    this._emitHudUpdate(curMph, this.noPoliceMode ? 0 : 0.15, dt);
   }
 
   /**
@@ -2967,7 +4039,9 @@ export class HighwayGame {
     if (mph > this.topSpeedMph) this.topSpeedMph = mph;
 
     // You're faster than the cops! Clean driving, Gas, Nitro & Turbo pull away; only braking/scraping/slow-mo lets them catch up!
-    if (this.nitroActive || this.activeEffects.turbo > 0) {
+    if (this.noPoliceMode) {
+      this.copDistance = 45;
+    } else if (this.nitroActive || this.activeEffects.turbo > 0) {
       this.copDistance = Math.min(45, this.copDistance + 10.5 * dt);
     } else if (this.keys.down) {
       this.copDistance = Math.max(0, this.copDistance - 9.0 * dt);
@@ -2979,9 +4053,10 @@ export class HighwayGame {
       this.copDistance = Math.min(45, this.copDistance + 2.4 * dt);
     }
 
-    if (this.copDistance <= 0.25) {
-      this._triggerBust('You slowed down too much and the cops boxed you in!');
-      return;
+    if (!this.noPoliceMode && this.copDistance <= 0.25) {
+      if (this._consumeLifeOrBust({ reason: 'You slowed down too much and the cops boxed you in!', mode: 'car_boxed' })) {
+        return;
+      }
     }
 
     this._updatePursuingCops(dt);
@@ -3013,7 +4088,7 @@ export class HighwayGame {
       return;
     }
 
-    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+    const copCloseness = this.noPoliceMode ? 0 : THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
     this.sound.update(dt, {
       active: true,
       speedRatio: THREE.MathUtils.clamp((this.speed - 20) / 65, 0, 1),
@@ -3241,6 +4316,8 @@ export class HighwayGame {
       this.freeDriving = false;
       this.freeDriveSpeed = 0;
       this.remergeCooldown = 0;
+      this.flyingHeli = false;
+      for (const k of Object.keys(this.heli.keys)) this.heli.keys[k] = false;
       this.turning = null;
       this.queuedTurn = 0;
       this.copDistance = Math.max(12, this.copDistance);
@@ -3261,7 +4338,7 @@ export class HighwayGame {
     }
 
     const mph = Math.round(Math.abs(this.freeDriveSpeed) * 2.24);
-    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+    const copCloseness = this.noPoliceMode ? 0 : THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
     this.sound.update(dt, {
       active: true,
       speedRatio: THREE.MathUtils.clamp(Math.abs(this.freeDriveSpeed) / 45, 0.05, 0.85),
@@ -3359,11 +4436,14 @@ export class HighwayGame {
 
     // Distance, traffic & police follow smoothly around the real corner!
     this.distance += this.speed * dt;
+    this._updatePickupsAndEffects(dt);
     this._updatePursuingCops(dt);
-    this._updateTrafficCars(dt, null);
+    if (this._updateTrafficCars(dt, null)) {
+      return;
+    }
 
     const mph = Math.round(this.speed * 2.24);
-    const copCloseness = THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
+    const copCloseness = this.noPoliceMode ? 0 : THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1);
     this.sound.update(dt, {
       active: true,
       speedRatio: THREE.MathUtils.clamp((this.speed - 20) / 65, 0, 1),
@@ -3514,6 +4594,12 @@ export class HighwayGame {
   }
 
   _updatePursuingCops(dt) {
+    if (this.noPoliceMode) {
+      if (this.copLead) this.copLead.visible = false;
+      if (this.copWing) this.copWing.visible = false;
+      this._hideEscalationUnits();
+      return;
+    }
     // Gradual, earned Wanted Level escalation as you outrun the law:
     // 1★ Cops (0m+) -> 2★ Tank (900m+) -> 3★ Helicopter (2000m+) -> 4★ FBI SUV (3400m+) -> 5★ SWAT Truck (5000m+)
     const prevWanted = this.wantedLevel;
@@ -3758,10 +4844,17 @@ export class HighwayGame {
         continue;
       }
 
-      // 1. CAR MODE COLLISION: slamming into moving traffic crashes & busts you (UNLESS Shield absorbs the hit!)
-      if (!this.onFoot && playerH) {
-        const alongP = relX * playerH.fx + relZ * playerH.fz;
-        const acrossP = Math.abs(relX * playerH.rx + relZ * playerH.rz);
+      // 1. CAR MODE COLLISION: slamming into moving traffic crashes & busts you (works straight, turning & free-driving!)
+      if (!this.onFoot && !this.flyingHeli) {
+        const ph = playerH || {
+          fx: -Math.sin(this.carYaw),
+          fz: -Math.cos(this.carYaw),
+          rx: Math.cos(this.carYaw),
+          rz: -Math.sin(this.carYaw)
+        };
+        const alongP = relX * ph.fx + relZ * ph.fz;
+        const acrossP = Math.abs(relX * ph.rx + relZ * ph.rz);
+        const crashSpd = this.freeDriving ? Math.max(14, Math.abs(this.freeDriveSpeed)) : this.speed;
         if (acrossP < 1.88 && Math.abs(alongP) < 4.15) {
           if (this.activeEffects.shield > 0) {
             this.activeEffects.shield = 0;
@@ -3776,13 +4869,20 @@ export class HighwayGame {
               biasZ: 0
             });
             // Fiery explosion + launch the burning car soaring & flipping off your Shield!
-            this.fx.spawnExplosion(car.position.x, 0.75, car.position.z, this.speed);
-            this._launchHitCar(car, playerH.fx, playerH.fz, playerH.rx, playerH.rz, this.speed);
+            this.fx.spawnExplosion(car.position.x, 0.75, car.position.z, crashSpd);
+            this._launchHitCar(car, ph.fx, ph.fz, ph.rx, ph.rz, crashSpd);
             this.hudAccum = 1;
             continue;
           }
-          this._triggerBust(`You crashed into a ${u.label} in traffic and the cops caught you!`, car);
-          return true;
+          if (this._consumeLifeOrBust({
+            reason: `You crashed into a ${u.label} in traffic and the cops caught you!`,
+            mode: 'car_crash',
+            hitCar: car,
+            dir: { fx: ph.fx, fz: ph.fz, rx: ph.rx, rz: ph.rz, speed: crashSpd }
+          })) {
+            return true;
+          }
+          continue;
         }
       }
 
@@ -3812,15 +4912,15 @@ export class HighwayGame {
             this.hudAccum = 1;
             continue;
           }
-          this.fx.spawnSparks(this.foot.x, this.foot.y + 0.8, this.foot.z, 36, {
-            speedMin: 4,
-            speedMax: 12,
-            upMin: 2,
-            upMax: 7,
-            biasZ: 0
-          });
-          this._triggerOnFootBust(`You got hit by a speeding ${u.label} in traffic!`);
-          return true;
+          if (this._consumeLifeOrBust({
+            reason: `You got hit by a speeding ${u.label} in traffic!`,
+            mode: 'foot_car',
+            hitCar: car,
+            dir: { fx: ch.fx, fz: ch.fz, rx: ch.rx, rz: ch.rz, speed: curSpd }
+          })) {
+            return true;
+          }
+          continue;
         }
       }
     }
@@ -3999,6 +5099,27 @@ export class HighwayGame {
           this.scene.remove(obs);
           this.obstacles.splice(i, 1);
           continue;
+        }
+        // Never phase through an already-crashed burning wreck sitting on the road ahead of you — punt it cleanly aside!
+        if (!this.onFoot && !this.flyingHeli && obs.position.y < 1.75 && rx * rx + rz * rz < 2.65 * 2.65) {
+          const d = Math.hypot(rx, rz) || 0.001;
+          const fx = -Math.sin(this.carYaw);
+          const fz = -Math.cos(this.carYaw);
+          const pushSpd = Math.max(18, this.speed * 0.72);
+          u.vx = (rx / d) * 12 + fx * pushSpd;
+          u.vz = (rz / d) * 12 + fz * pushSpd;
+          u.vy = Math.max(u.vy, 8.2);
+          u.rx += (Math.random() - 0.5) * 4.5;
+          u.ry += (Math.random() > 0.5 ? 1 : -1) * 5.2;
+          obs.position.x = this.worldX + (rx / d) * 2.75;
+          obs.position.z = this.worldZ + (rz / d) * 2.75;
+          this.fx.spawnSparks(obs.position.x, 0.7, obs.position.z, 14, {
+            speedMin: 4,
+            speedMax: 11,
+            upMin: 2,
+            upMax: 6,
+            biasZ: 0
+          });
         }
       }
 
@@ -4222,7 +5343,7 @@ export class HighwayGame {
       }
     }
 
-    const copCloseness = this.spectateActive
+    const copCloseness = this.spectateActive || this.noPoliceMode
       ? 0
       : this.state === 'playing'
         ? THREE.MathUtils.clamp(1 - this.copDistance / 28, 0, 1)
@@ -4349,6 +5470,8 @@ export class HighwayGame {
       copDistance: Math.max(0, Math.round(this.copDistance)),
       copCloseness,
       wantedLevel: this.wantedLevel,
+      lives: this.lives,
+      maxLives: this.maxLives,
       onFoot: this.onFoot,
       insideBuilding: this.insidePortal ? this.insidePortal.name : null,
       effects,

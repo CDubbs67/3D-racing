@@ -2468,19 +2468,29 @@ export function createTankUnit() {
  * twin jet turbine exhausts, chin FLIR thermal gimbal + Nightsun volumetric searchlight,
  * articulated swashplate 4-blade main rotor + shrouded Fenestron tail rotor & aviation strobes!
  */
-export function createHelicopterUnit() {
+export function createHelicopterUnit(isCivilian = false) {
   const s = getSharedAssets();
   const root = new THREE.Group();
 
-  const skinMat = new THREE.MeshPhysicalMaterial({
-    map: s.heliSkinTex,
-    roughness: 0.26,
-    metalness: 0.68,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12
-  });
+  const skinMat = isCivilian
+    ? new THREE.MeshPhysicalMaterial({
+        color: 0xb8162c,
+        roughness: 0.16,
+        metalness: 0.78,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05
+      })
+    : new THREE.MeshPhysicalMaterial({
+        map: s.heliSkinTex,
+        roughness: 0.26,
+        metalness: 0.68,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12
+      });
   const darkAirMat = new THREE.MeshStandardMaterial({ color: 0x111722, roughness: 0.42, metalness: 0.65 });
-  const airPlateMat = new THREE.MeshStandardMaterial({ map: s.airDecalTex, roughness: 0.35 });
+  const airPlateMat = isCivilian
+    ? new THREE.MeshStandardMaterial({ color: 0xffcf38, roughness: 0.22, metalness: 0.88 })
+    : new THREE.MeshStandardMaterial({ map: s.airDecalTex, roughness: 0.35 });
 
   // --- 1. LOFTED SCULPTED AIRCRAFT FUSELAGE (True streamlined nose -> cabin -> tapered tail!) ---
   const heliLen = 6.8;
@@ -2637,10 +2647,12 @@ export function createHelicopterUnit() {
   const redGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.redGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   redGlow.scale.set(4.8, 4.8, 1);
   redGlow.position.set(-1.42, -0.55, -0.3);
+  redGlow.visible = !isCivilian;
   root.add(redGlow);
   const blueGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: s.blueGlowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   blueGlow.scale.set(4.8, 4.8, 1);
   blueGlow.position.set(1.42, -0.55, -0.3);
+  blueGlow.visible = !isCivilian;
   root.add(blueGlow);
 
   // Nightsun gimbal searchlight & crisp volumetric spotlight beam
@@ -2667,6 +2679,7 @@ export function createHelicopterUnit() {
       depthWrite: false
     })
   );
+  searchCone.visible = !isCivilian;
   searchHub.add(searchCone);
   root.add(searchHub);
 
@@ -3568,12 +3581,34 @@ export const PICKUP_TYPES = {
   turbo:  { id: 'turbo',  kind: 'powerup', label: '⚡ TURBO BOOST',    color: 0x00f0ff, hex: '#00f0ff', duration: 7.5 },
   shield: { id: 'shield', kind: 'powerup', label: '🛡️ SHIELD',         color: 0x24ff88, hex: '#24ff88', duration: 10.0 },
   magnet: { id: 'magnet', kind: 'powerup', label: '🧲 COIN MAGNET 2×', color: 0xffd24d, hex: '#ffd24d', duration: 10.0 },
+  heart:  { id: 'heart',  kind: 'powerup', label: '❤️ +1 LIFE',        color: 0xff4d79, hex: '#ff4d79', duration: 2.2 },
   slow:   { id: 'slow',   kind: 'depower', label: '🐌 OIL SLOW-MO',    color: 0xa855f7, hex: '#a855f7', duration: 5.5 },
   invert: { id: 'invert', kind: 'depower', label: '🔀 INVERTED STEER', color: 0xff2a6d, hex: '#ff2a6d', duration: 4.5 },
   heat:   { id: 'heat',   kind: 'depower', label: '🚨 COP HEAT SPIKE', color: 0xff2044, hex: '#ff2044', duration: 6.0 }
 };
 
 let pickupAssetCache = null;
+
+function createHeartGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.44);
+  shape.bezierCurveTo(0.04, -0.40, 0.48, -0.06, 0.48, 0.18);
+  shape.bezierCurveTo(0.48, 0.40, 0.28, 0.50, 0.12, 0.42);
+  shape.bezierCurveTo(0.04, 0.38, 0, 0.28, 0, 0.24);
+  shape.bezierCurveTo(0, 0.28, -0.04, 0.38, -0.12, 0.42);
+  shape.bezierCurveTo(-0.28, 0.50, -0.48, 0.40, -0.48, 0.18);
+  shape.bezierCurveTo(-0.48, -0.06, -0.04, -0.40, 0, -0.44);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.22,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2,
+    curveSegments: 10
+  });
+  geo.center();
+  return geo;
+}
 
 function getPickupAssets() {
   if (pickupAssetCache) return pickupAssetCache;
@@ -3583,6 +3618,7 @@ function getPickupAssets() {
     turboCore: new THREE.OctahedronGeometry(0.52, 0),
     shieldCore: new THREE.IcosahedronGeometry(0.50, 1),
     magnetCore: new THREE.TorusGeometry(0.36, 0.13, 10, 18, Math.PI * 1.25),
+    heartCore: createHeartGeometry(),
     hazardCore: new THREE.OctahedronGeometry(0.50, 0),
     hazardBar: new THREE.BoxGeometry(1.18, 0.16, 0.16),
     mats: {}
@@ -3646,6 +3682,9 @@ export function createRoadPickupMesh(typeId) {
     } else if (def.id === 'shield') {
       const orb = new THREE.Mesh(a.shieldCore, m.core);
       spinGroup.add(orb);
+    } else if (def.id === 'heart') {
+      const heart = new THREE.Mesh(a.heartCore, m.core);
+      spinGroup.add(heart);
     } else {
       // Horseshoe Coin Magnet
       const mag = new THREE.Mesh(a.magnetCore, m.core);

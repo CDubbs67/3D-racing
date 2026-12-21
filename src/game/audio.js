@@ -360,4 +360,34 @@ export class SoundEngine {
       osc.stop(now + delay + 0.26);
     }
   }
+
+  playHeartLost() {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    // Heavy impact thud + warning downward double-beep when losing 1 life
+    const thud = this.ctx.createOscillator();
+    const tGain = this.ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(140, now);
+    thud.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+    tGain.gain.setValueAtTime(0.45, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    thud.connect(tGain);
+    tGain.connect(this.masterGain);
+    thud.start(now);
+    thud.stop(now + 0.36);
+
+    for (const [freq, delay] of [[380, 0.04], [255, 0.16]]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now + delay);
+      g.gain.setValueAtTime(0.14, now + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.14);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.16);
+    }
+  }
 }

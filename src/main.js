@@ -4,16 +4,24 @@ import { HighwayGame } from './game/HighwayGame.js';
 const canvas = document.getElementById('game-canvas');
 const devicePromptScreen = document.getElementById('device-prompt-screen');
 const btnSwitchDevice = document.getElementById('btn-switch-device');
+const btnTogglePolice = document.getElementById('btn-toggle-police');
 const startScreen = document.getElementById('start-screen');
 const gameoverScreen = document.getElementById('gameover-screen');
 const garageScreen = document.getElementById('garage-screen');
 const hud = document.getElementById('hud');
+const livesHud = document.getElementById('lives-hud');
 const sirenVignette = document.getElementById('siren-vignette');
+const cutsceneOverlay = document.getElementById('cutscene-overlay');
+const cutsceneFade = document.getElementById('cutscene-fade');
+const cutsceneTitle = document.getElementById('cutscene-title');
+const cutsceneSub = document.getElementById('cutscene-sub');
+const mapCards = Array.from(document.querySelectorAll('.map-card'));
 const fpsMeter = document.getElementById('fps-meter');
 const touchJoystick = document.getElementById('touch-joystick');
 const touchJoystickKnob = document.getElementById('touch-joystick-knob');
 const touchCarActions = document.getElementById('touch-car-actions');
 const touchFootActions = document.getElementById('touch-foot-actions');
+const touchHeliActions = document.getElementById('touch-heli-actions');
 const touchSpectateActions = document.getElementById('touch-spectate-actions');
 const touchUseBtn = document.getElementById('touch-use-btn');
 
@@ -219,6 +227,22 @@ const game = new HighwayGame(canvas, {
     fpsMeter.classList.toggle('low', fps < 30);
     fpsMeter.classList.toggle('mid', fps >= 30 && fps < 50);
   },
+  onCutsceneUpdate(info) {
+    if (!cutsceneOverlay) return;
+    const active = !!(info && info.active);
+    cutsceneOverlay.classList.toggle('hidden', !active);
+    document.body.classList.toggle('in-cutscene', active);
+    if (active) {
+      if (cutsceneFade) cutsceneFade.style.opacity = String((info.fade || 0).toFixed(3));
+      if (cutsceneTitle && info.title) cutsceneTitle.textContent = info.title;
+      if (cutsceneSub && info.subtitle) cutsceneSub.textContent = info.subtitle;
+    } else if (cutsceneFade) {
+      cutsceneFade.style.opacity = '0';
+    }
+  },
+  onMapChange(selectedId) {
+    syncMapCards(selectedId);
+  },
   onStateChange(state) {
     if (state === 'playing') {
       startScreen.classList.add('hidden');
@@ -229,15 +253,40 @@ const game = new HighwayGame(canvas, {
       document.body.classList.add('in-gameplay');
       document.body.classList.remove('spectating');
       if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
+      if (touchHeliActions) touchHeliActions.classList.add('hidden');
       if (touchCarActions) touchCarActions.classList.remove('hidden');
       if (touchFootActions) touchFootActions.classList.add('hidden');
     }
   },
   onModeChange(info) {
     const onFoot = !!info.onFoot;
+    const flyingHeli = !!info.flyingHeli;
     document.body.classList.toggle('on-foot', onFoot);
     fpCrosshair.classList.toggle('hidden', !onFoot);
-    fpLocationPill.classList.toggle('hidden', !onFoot);
+    fpLocationPill.classList.toggle('hidden', !onFoot && !flyingHeli);
+    if (flyingHeli) {
+      if (touchCarActions) touchCarActions.classList.add('hidden');
+      if (touchFootActions) touchFootActions.classList.add('hidden');
+      if (touchSpectateActions) touchSpectateActions.classList.add('hidden');
+      if (touchHeliActions) touchHeliActions.classList.remove('hidden');
+      if (touchUseBtn) touchUseBtn.classList.remove('ready');
+      fpInteractPrompt.classList.add('hidden');
+      if (document.pointerLockElement === canvas && document.exitPointerLock) {
+        document.exitPointerLock();
+      }
+      fpLocationPill.textContent = isPhoneMode
+        ? '🚁 FLYING HELICOPTER • JOYSTICK + UP/DOWN • LAND ANYWHERE'
+        : '🚁 FLYING HELICOPTER • LAND ON ANY ROOFTOP OR STREET';
+      controlsHint.innerHTML =
+        '<span><kbd>W</kbd>/<kbd>S</kbd> Fly Forward/Back</span>' +
+        '<span><kbd>A</kbd>/<kbd>D</kbd> Turn</span>' +
+        '<span><kbd>SPACE</kbd>/<kbd>E</kbd> Climb</span>' +
+        '<span><kbd>SHIFT</kbd>/<kbd>Q</kbd> Descend</span>' +
+        '<span><kbd>G</kbd> Exit Helicopter</span>' +
+        '<span><kbd>M</kbd> Sound</span>';
+      return;
+    }
+    if (touchHeliActions) touchHeliActions.classList.add('hidden');
     if (!onFoot) {
       if (touchCarActions) touchCarActions.classList.remove('hidden');
       if (touchFootActions) touchFootActions.classList.add('hidden');
@@ -301,6 +350,12 @@ const game = new HighwayGame(canvas, {
     hudNitroFill.style.width = `${data.nitro}%`;
     if (hudBest) hudBest.textContent = `BEST: ${data.bestScore.toLocaleString()}`;
 
+    if (livesHud && typeof data.lives === 'number') {
+      const hearts = data.lives > 0 ? '❤️'.repeat(data.lives) : '💔';
+      const empty = data.lives < 3 ? '🖤'.repeat(Math.max(0, 3 - data.lives)) : '';
+      livesHud.textContent = data.lives > 0 ? hearts + empty : '💔🖤🖤';
+    }
+
     const wl = data.wantedLevel || 1;
     if (hudWantedStars) {
       hudWantedStars.textContent = '★'.repeat(wl) + '☆'.repeat(5 - wl);
@@ -361,10 +416,28 @@ const game = new HighwayGame(canvas, {
       goNewBest.classList.add('hidden');
     }
     gameoverScreen.classList.remove('hidden');
-    document.body.classList.remove('in-gameplay');
+    document.body.classList.remove('in-gameplay', 'in-cutscene');
+    if (cutsceneOverlay) cutsceneOverlay.classList.add('hidden');
+    syncMapCards(game.getSelectedMap());
     resetJoystick();
   }
 });
+
+function syncMapCards(selectedId) {
+  for (const card of mapCards) {
+    card.classList.toggle('active', card.dataset.mapId === selectedId);
+  }
+}
+
+for (const card of mapCards) {
+  card.addEventListener('click', () => {
+    const id = card.dataset.mapId;
+    if (!id) return;
+    game.setSelectedMap(id);
+    syncMapCards(id);
+  });
+}
+syncMapCards(game.getSelectedMap());
 
 // --- Garage Shop Rendering & Interaction ---
 function syncCoinBadges() {
@@ -530,6 +603,7 @@ function openSpectate(fromScreen) {
   document.body.classList.add('spectating');
   if (touchCarActions) touchCarActions.classList.add('hidden');
   if (touchFootActions) touchFootActions.classList.add('hidden');
+  if (touchHeliActions) touchHeliActions.classList.add('hidden');
   if (touchSpectateActions) touchSpectateActions.classList.remove('hidden');
   resetJoystick();
   game.setSpectateMode(true);
@@ -550,6 +624,22 @@ function closeSpectate() {
 syncCoinBadges();
 
 // UI Buttons
+function syncPoliceButton() {
+  if (!btnTogglePolice) return;
+  btnTogglePolice.textContent = game.noPoliceMode
+    ? '🕊️ NO POLICE MODE: ON (TEST)'
+    : '🚓 POLICE PURSUIT: ON';
+}
+syncPoliceButton();
+
+if (btnTogglePolice) {
+  btnTogglePolice.addEventListener('click', () => {
+    game.toggleNoPoliceMode();
+    syncPoliceButton();
+    btnTogglePolice.blur();
+  });
+}
+
 document.getElementById('btn-start').addEventListener('click', () => {
   game.startGame();
 });
@@ -734,6 +824,23 @@ const footKeyMap = {
   ArrowDown: 'lookDown'
 };
 
+const heliKeyMap = {
+  KeyW: 'forward',
+  ArrowUp: 'forward',
+  KeyS: 'back',
+  ArrowDown: 'back',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  Space: 'up',
+  KeyE: 'up',
+  ShiftLeft: 'down',
+  ShiftRight: 'down',
+  KeyQ: 'down',
+  KeyC: 'down'
+};
+
 window.addEventListener('keydown', (e) => {
   if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) {
     return;
@@ -766,10 +873,35 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (e.code === 'KeyP' && !e.repeat) {
+    game.toggleNoPoliceMode();
+    syncPoliceButton();
+    return;
+  }
+
   if (e.code === 'KeyF' && !e.repeat) {
     e.preventDefault();
     const from = game.state === 'playing' ? 'playing' : game.state === 'gameover' ? 'gameover' : 'title';
     openSpectate(from);
+    return;
+  }
+
+  // Flyable Rooftop Helicopter Controls (W/S fly, A/D turn, SPACE/E climb, SHIFT/Q/C descend, G exit!)
+  if (game.flyingHeli && game.state === 'playing') {
+    if (e.code in heliKeyMap) {
+      e.preventDefault();
+      game.setHeliKey(heliKeyMap[e.code], true);
+      return;
+    }
+    if (e.code === 'KeyG' && !e.repeat) {
+      e.preventDefault();
+      game.toggleOnFoot();
+      return;
+    }
+    if (e.code === 'KeyM' && !e.repeat) {
+      const on = game.toggleSound();
+      if (btnSound) btnSound.textContent = on ? '🔊' : '🔇';
+    }
     return;
   }
 
@@ -830,6 +962,9 @@ window.addEventListener('keyup', (e) => {
   if (e.code in spectateKeyMap) {
     game.setSpectateKey(spectateKeyMap[e.code], false);
   }
+  if (e.code in heliKeyMap) {
+    game.setHeliKey(heliKeyMap[e.code], false);
+  }
   if (e.code in footKeyMap) {
     game.setFootKey(footKeyMap[e.code], false);
   }
@@ -880,6 +1015,14 @@ function applyJoystickVector(nx, ny, mag) {
     game.setSpectateKey('forward', up);
     game.setSpectateKey('back', down);
     game.setSpectateKey('fast', mag > 0.85);
+    return;
+  }
+
+  if (game.flyingHeli) {
+    game.setHeliKey('left', left);
+    game.setHeliKey('right', right);
+    game.setHeliKey('forward', up);
+    game.setHeliKey('back', down);
     return;
   }
 
@@ -1063,5 +1206,11 @@ bindTapTouchButton('touch-enter-car-btn', () => {
 bindHoldTouchButton('touch-jump-btn', () => game.setFootKey('jump', true), () => game.setFootKey('jump', false));
 bindTapTouchButton('touch-use-btn', () => game.interactOnFoot());
 bindTapTouchButton('touch-cam-btn', () => game.toggleFootView());
+bindHoldTouchButton('touch-heli-up-btn', () => game.setHeliKey('up', true), () => game.setHeliKey('up', false));
+bindHoldTouchButton('touch-heli-down-btn', () => game.setHeliKey('down', true), () => game.setHeliKey('down', false));
+bindTapTouchButton('touch-heli-exit-btn', () => {
+  resetJoystick();
+  game.toggleOnFoot();
+});
 bindHoldTouchButton('touch-spec-up-btn', () => game.setSpectateKey('up', true), () => game.setSpectateKey('up', false));
 bindHoldTouchButton('touch-spec-down-btn', () => game.setSpectateKey('down', true), () => game.setSpectateKey('down', false));
