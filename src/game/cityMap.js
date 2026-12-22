@@ -96,6 +96,12 @@ export const HELIPAD_ROOF = {
   bulkheadZ: -109.25
 };
 
+// Exact playable boundary dome encircling the entire handcrafted 4x4 downtown city & outer perimeter sidewalks
+export const MAP_DOME = {
+  radius: 256,
+  height: 205
+};
+
 // Map every car ID (0..99) to its assigned Parking Lot so the Garage can tell players where to find each car!
 export const CAR_LOT_LOOKUP = {};
 {
@@ -148,6 +154,7 @@ export class CityMap {
     this._buildParkingLots();
     this._buildOuterSkylineBackdrop();
     this._mergeStaticCityByMaterial();
+    this._buildMapBoundaryDome();
     // Lazy-build interiors ONLY when entering Spectate or On-Foot Mode -> 0 startup & driving lag!
     this.interiors = null;
   }
@@ -1988,20 +1995,20 @@ export class CityMap {
   }
 
   /**
-   * Dense outer skyline ring encircling the entire 4x4 downtown map in ONLY 4 InstancedMesh draw calls!
+   * Outer perimeter buildings strictly INSIDE the blue Map Boundary Dome (zero buildings past or poking through the dome!).
    */
   _buildOuterSkylineBackdrop() {
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const ringCoords = [];
 
-    // Perimeter outer blocks outside +/- 172m on all 4 sides
-    for (let x = -310; x <= 310; x += 36) {
-      for (const z of [-210, -265, 210, 265]) {
+    // Candidate first-ring perimeter slots lining the outer Ring Boulevards (+/-210)
+    for (let x = -220; x <= 220; x += 36) {
+      for (const z of [-210, 210]) {
         ringCoords.push([x, z]);
       }
     }
     for (let z = -175; z <= 175; z += 36) {
-      for (const x of [-210, -265, 210, 265]) {
+      for (const x of [-210, 210]) {
         ringCoords.push([x, z]);
       }
     }
@@ -2014,40 +2021,116 @@ export class CityMap {
       return m;
     });
 
+    const maxR = MAP_DOME.radius - 3.0;
+    const maxH = MAP_DOME.height - 3.0;
+
     ringCoords.forEach(([x, z], idx) => {
       const mIdx = idx % insts.length;
       const w = 22 + ((idx * 37) % 12);
       const d = 22 + ((idx * 53) % 12);
       const h = 26 + ((idx * 71) % 44);
+
+      // Exclude ANY building whose footprint or roof corner extends past or pokes through the blue dome!
+      const farX = Math.abs(x) + w * 0.5;
+      const farZ = Math.abs(z) + d * 0.5;
+      if (Math.hypot(farX / maxR, farZ / maxR, h / maxH) > 1.0) return;
+
       this._dummy.position.set(x, h * 0.5, z);
       this._dummy.rotation.set(0, 0, 0);
       this._dummy.scale.set(w, h, d);
       this._dummy.updateMatrix();
       insts[mIdx].setMatrixAt(insts[mIdx].count++, this._dummy.matrix);
 
-      // Register EVERY first-ring outer building lining the outer perimeter avenues (+/-210) so Spectate Mode furnishes them too!
-      const isFirstRing =
-        (Math.abs(z) === 210 && Math.abs(x) <= 215) ||
-        (Math.abs(x) === 210 && Math.abs(z) <= 180);
-      if (isFirstRing) {
-        this.extraInteriorBuildings.push({ x, z, w, d, h, isOuter: true });
-        this.buildingColliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5, minY: 0, maxY: h });
-        // Add an exterior entrance door facing inward toward the outer Ring Boulevard!
-        if (z === -210) this._addExteriorDoor(this.scene, x, 0.04, z + d * 0.5 + 0.06, 0, 4.2, 3.3);
-        else if (z === 210) this._addExteriorDoor(this.scene, x, 0.04, z - d * 0.5 - 0.06, Math.PI, 4.2, 3.3);
-        else if (x === -210) this._addExteriorDoor(this.scene, x + w * 0.5 + 0.06, 0.04, z, Math.PI / 2, 4.2, 3.3);
-        else if (x === 210) this._addExteriorDoor(this.scene, x - w * 0.5 - 0.06, 0.04, z, -Math.PI / 2, 4.2, 3.3);
-      }
+      this.extraInteriorBuildings.push({ x, z, w, d, h, isOuter: true });
+      this.buildingColliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5, minY: 0, maxY: h });
+      // Add an exterior entrance door facing inward toward the outer Ring Boulevard!
+      if (z === -210) this._addExteriorDoor(this.scene, x, 0.04, z + d * 0.5 + 0.06, 0, 4.2, 3.3);
+      else if (z === 210) this._addExteriorDoor(this.scene, x, 0.04, z - d * 0.5 - 0.06, Math.PI, 4.2, 3.3);
+      else if (x === -210) this._addExteriorDoor(this.scene, x + w * 0.5 + 0.06, 0.04, z, Math.PI / 2, 4.2, 3.3);
+      else if (x === 210) this._addExteriorDoor(this.scene, x - w * 0.5 - 0.06, 0.04, z, -Math.PI / 2, 4.2, 3.3);
     });
 
     for (const m of insts) m.instanceMatrix.needsUpdate = true;
   }
 
   /**
-   * Smoothly animates the Central Water Fountain jets/ripples & scrolls the Bank LED Stock Ticker (< 0.1ms/frame!)
+   * Builds a smooth, clean translucent blue boundary dome marking the exact playable map zone (zero grid lines, 1 draw call!).
    */
-  update(dt) {
+  _buildMapBoundaryDome() {
+    const R = MAP_DOME.radius;
+    const H = MAP_DOME.height;
+
+    this.domeUniforms = {
+      uTime: { value: 0 },
+      uPlayerPos: { value: new THREE.Vector3(0, 1.5, 42) },
+      uRadius: { value: R },
+      uHeight: { value: H }
+    };
+
+    const domeMat = new THREE.ShaderMaterial({
+      uniforms: this.domeUniforms,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      fog: false,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uPlayerPos;
+        uniform float uHeight;
+        varying vec3 vWorldPos;
+
+        void main() {
+          float elev = clamp(vWorldPos.y / uHeight, 0.0, 1.0);
+
+          // Smooth glowing base transition where dome meets the ground
+          float baseGlow = pow(1.0 - elev, 6.0) * 0.32;
+
+          // Soft proximity glow when approaching the boundary wall
+          float pDist = length(vWorldPos - uPlayerPos);
+          float prox = smoothstep(42.0, 3.0, pDist) * 0.30;
+
+          vec3 baseBlue = vec3(0.08, 0.55, 1.0);
+          vec3 lightBlue = vec3(0.36, 0.80, 1.0);
+          vec3 col = mix(baseBlue, lightBlue, clamp(baseGlow + prox, 0.0, 1.0));
+
+          float baseAlpha = mix(0.26, 0.14, elev);
+          float alpha = clamp(baseAlpha + baseGlow + prox, 0.0, 0.68);
+
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+
+    const domeGeo = new THREE.SphereGeometry(1, 56, 28, 0, Math.PI * 2, 0, Math.PI * 0.505);
+    this.boundaryDome = new THREE.Mesh(domeGeo, domeMat);
+    this.boundaryDome.scale.set(R, H, R);
+    this.boundaryDome.position.set(0, -0.5, 0);
+    this.boundaryDome.renderOrder = 12;
+    this.boundaryDome.frustumCulled = false;
+    this.boundaryDome.matrixAutoUpdate = false;
+    this.boundaryDome.updateMatrix();
+    this.scene.add(this.boundaryDome);
+  }
+
+  /**
+   * Smoothly animates the Central Water Fountain jets/ripples, scrolls the Bank LED Stock Ticker,
+   * and updates the blue Map Boundary Dome proximity shimmer (< 0.1ms/frame!)
+   */
+  update(dt, px = 0, py = 1.5, pz = 0) {
     this.fountainClock += dt;
+
+    if (this.domeUniforms) {
+      this.domeUniforms.uTime.value = this.fountainClock;
+      this.domeUniforms.uPlayerPos.value.set(px, py, pz);
+    }
 
     if (this.fountainWaterTex) {
       this.fountainWaterTex.rotation = this.fountainClock * 0.18;

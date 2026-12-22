@@ -8,6 +8,7 @@ import {
   GRID_MAX,
   GRID_MIN,
   HELIPAD_ROOF,
+  MAP_DOME,
   PARKING_LOT_DEFS,
   gridIndexToWorld,
   worldToNearestGridIndex
@@ -337,7 +338,7 @@ export class HighwayGame {
     this.scene.background = new THREE.Color(0x362f40);
     this.scene.fog = new THREE.FogExp2(0x362f40, 0.0086);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 360);
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 620);
 
     // Physically balanced dusk city lighting
     this.hemiLight = new THREE.HemisphereLight(0x9ab8e8, 0x3b2c2a, 1.12);
@@ -535,7 +536,7 @@ export class HighwayGame {
       // Restore normal gameplay camera range, fog, shadows & clean title preview vehicles
       if (this.city) this.city.setInteriorsVisible(false);
       this.renderer.shadowMap.autoUpdate = true;
-      this.camera.far = 360;
+      this.camera.far = 620;
       this.camera.fov = 66;
       this.camera.updateProjectionMatrix();
       this.scene.fog.density = 0.0086;
@@ -1644,7 +1645,7 @@ export class HighwayGame {
     this.foot.pitch = 0;
     this.foot.bobPhase = 0;
 
-    this.camera.far = this.currentMapId === 'island' ? 760 : 360;
+    this.camera.far = this.currentMapId === 'island' ? 760 : 620;
     this.camera.updateProjectionMatrix();
     this.scene.fog.density = this.currentMapId === 'island' ? 0.0024 : 0.0042;
     this.city.setInteriorsVisible(true);
@@ -2207,7 +2208,7 @@ export class HighwayGame {
       this.playerHeli.rotation.set(0, 0, 0);
       this.playerHeli.visible = true;
     }
-    this.camera.far = this.currentMapId === 'island' ? 760 : 360;
+    this.camera.far = this.currentMapId === 'island' ? 760 : 620;
     this.camera.updateProjectionMatrix();
     this.scene.fog.density = this.currentMapId === 'island' ? 0.0024 : 0.0086;
 
@@ -2835,7 +2836,7 @@ export class HighwayGame {
 
     if (this.spectateActive) {
       this._updateSpectate(dt);
-      this.city.update(dt);
+      this.city.update(dt, this.spectate.x, this.spectate.y, this.spectate.z);
       this.city.updateInteriors(this.spectate.x, this.spectate.z);
       this.city.updateParkingLots(this.spectate.x, this.spectate.z, this.ownedSet, null);
       this.skyDome.position.set(this.spectate.x, 0, this.spectate.z);
@@ -2849,7 +2850,7 @@ export class HighwayGame {
       this._updateGarageShowcase(dt);
     } else if (this.state === 'playing' && this.mapCutscene) {
       this._updateMapCutscene(dt);
-      this.city.update(dt);
+      this.city.update(dt, this.heli.x, this.heli.y, this.heli.z);
       this.skyDome.position.set(this.heli.x, 0, this.heli.z);
       this.sunLight.position.set(this.heli.x - 18, 36, this.heli.z - 65);
       this.sunLight.target.position.set(this.heli.x, 0, this.heli.z);
@@ -2858,7 +2859,7 @@ export class HighwayGame {
     } else if (this.state === 'playing' && this.flyingHeli) {
       this._updateFlyingHeli(dt);
       this._updateCivilians(dt, this.heli.x, this.heli.z);
-      this.city.update(dt);
+      this.city.update(dt, this.heli.x, this.heli.y, this.heli.z);
       this.city.updateParkingLots(this.heli.x, this.heli.z, this.ownedSet, this.activeCarId);
       this.skyDome.position.set(this.heli.x, 0, this.heli.z);
       this.sunLight.position.set(this.heli.x - 18, 26, this.heli.z - 65);
@@ -2868,7 +2869,7 @@ export class HighwayGame {
     } else if (this.state === 'playing' && this.onFoot) {
       this._updateOnFoot(dt);
       this._updateCivilians(dt, this.foot.x, this.foot.z);
-      this.city.update(dt);
+      this.city.update(dt, this.foot.x, this.foot.y + 1.1, this.foot.z);
       this.city.updateInteriors(this.foot.x, this.foot.z);
       this.city.updateParkingLots(this.foot.x, this.foot.z, this.ownedSet, this.activeCarId);
       this.skyDome.position.set(this.foot.x, 0, this.foot.z);
@@ -2888,7 +2889,7 @@ export class HighwayGame {
     const playerSteerAnim = this.keys.right ? 1 : this.keys.left ? -1 : 0;
     this._animateCarDrivers(dt, playerSteerAnim);
     this._updateCivilians(dt, this.worldX, this.worldZ);
-    this.city.update(dt);
+    this.city.update(dt, this.worldX, 1.2, this.worldZ);
     this.city.updateParkingLots(this.worldX, this.worldZ, this.ownedSet, this.activeCarId);
     this.skyDome.position.set(this.worldX, 0, this.worldZ);
     this.sunLight.position.set(this.worldX - 18, 26, this.worldZ - 65);
@@ -3272,9 +3273,13 @@ export class HighwayGame {
       return { x, z, room, hitJumpable };
     }
 
-    // Outdoors: clamp to playable city & keep outside solid building footprints + Central Fountain basin!
-    x = THREE.MathUtils.clamp(x, -235, 235);
-    z = THREE.MathUtils.clamp(z, -235, 235);
+    // Outdoors: enforce the exact curved blue Map Boundary Dome + keep outside solid building footprints & Central Fountain!
+    const domeMaxR = MAP_DOME.radius - Math.max(radius, 0.85);
+    const domeR = Math.hypot(x, z);
+    if (domeR > domeMaxR && domeR > 0.001) {
+      x = (x / domeR) * domeMaxR;
+      z = (z / domeR) * domeMaxR;
+    }
 
     // Central Grand Marble Water Fountain: exact visual outer marble rim (r = 18.60m, top y = 2.06m) + inner tiers (r = 8.4m)!
     const fDist = Math.hypot(x, z);
@@ -4422,10 +4427,22 @@ export class HighwayGame {
 
     const fwdX = -Math.sin(h.yaw);
     const fwdZ = -Math.cos(h.yaw);
-    const heliBound = this.currentMapId === 'island' ? 340 : 265;
-    let nx = THREE.MathUtils.clamp(h.x + fwdX * h.fwdSpeed * dt, -heliBound, heliBound);
-    let nz = THREE.MathUtils.clamp(h.z + fwdZ * h.fwdSpeed * dt, -heliBound, heliBound);
-    let ny = THREE.MathUtils.clamp(h.y + h.vy * dt, 0.04, 185);
+    const domeMaxR = MAP_DOME.radius - 2.8;
+    const domeMaxH = MAP_DOME.height - 3.2;
+    let nx = h.x + fwdX * h.fwdSpeed * dt;
+    let nz = h.z + fwdZ * h.fwdSpeed * dt;
+    let ny = THREE.MathUtils.clamp(h.y + h.vy * dt, 0.04, domeMaxH);
+
+    // Smoothly slide along the exact 3D inner curve of the blue Map Boundary Dome!
+    const domeNorm = Math.hypot(nx / domeMaxR, nz / domeMaxR, Math.max(0, ny) / domeMaxH);
+    if (domeNorm > 1.0 && domeNorm > 0.0001) {
+      const inv = 1.0 / domeNorm;
+      nx *= inv;
+      nz *= inv;
+      ny = Math.max(0.04, ny * inv);
+      h.fwdSpeed *= 0.82;
+      if (h.vy > 0) h.vy *= 0.5;
+    }
 
     // Solid tight-fit skyscraper & conical volcano wall bounce (matches exact visual mesh without 10ft invisible padding!)
     const heliR = 1.75;
@@ -4987,11 +5004,18 @@ export class HighwayGame {
     };
 
     for (let iter = 0; iter < 2; iter++) {
-      // Keep inside city bounds
+      // Keep inside city road ring & blue Map Boundary Dome
       if (x < -168) { x = -168; bumped = true; }
       if (x > 168) { x = 168; bumped = true; }
       if (z < -168) { z = -168; bumped = true; }
       if (z > 168) { z = 168; bumped = true; }
+      const carDomeR = Math.hypot(x, z);
+      const carMaxR = MAP_DOME.radius - 2.6;
+      if (carDomeR > carMaxR && carDomeR > 0.001) {
+        x = (x / carDomeR) * carMaxR;
+        z = (z / carDomeR) * carMaxR;
+        bumped = true;
+      }
 
       // Central Grand Water Fountain marble basin & outer step (exact visual radius 19.6m + car clearance!)
       const fDist = Math.hypot(x, z);
