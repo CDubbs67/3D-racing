@@ -601,6 +601,34 @@ function createWheelArchLip(radius, tube, mat, lite = false) {
 }
 
 /**
+ * Detailed 3-Spoke Sport Steering Wheel with red 12-o'clock top stripe marker
+ * (kept unmerged so it visibly spins in sync with the driver's hands on every turn!)
+ */
+function createSteeringWheelGroup(s, radius = 0.145) {
+  const g = new THREE.Group();
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.024, 8, 18), s.darkMetalMat);
+  g.add(rim);
+
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.040, 0.032, 10), s.carbonMat);
+  hub.rotation.x = Math.PI / 2;
+  g.add(hub);
+
+  // 3 spokes (9 o'clock, 3 o'clock, 6 o'clock)
+  const spokeH = new THREE.Mesh(new THREE.BoxGeometry(radius * 1.88, 0.022, 0.018), s.steelMat);
+  g.add(spokeH);
+  const spokeB = new THREE.Mesh(new THREE.BoxGeometry(0.024, radius * 0.94, 0.018), s.steelMat);
+  spokeB.position.y = -radius * 0.47;
+  g.add(spokeB);
+
+  // Bright red 12-o'clock top-center stripe so wheel rotation is super clear on turns!
+  const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.036, 0.036), s.caliperMat);
+  topMark.position.y = radius;
+  g.add(topMark);
+
+  return g;
+}
+
+/**
  * Hyper-Realistic Player Getaway Car (customizable paint, rims, body silhouette, spoiler, nitro flames & optional custom license plate!)
  * Pass { lite: true } for civilian traffic and { lite: true, staticParked: true } for parked lot cars (10x fewer draw calls & tris!).
  */
@@ -884,10 +912,17 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
   dashCowl.position.set(0, 0.90, -0.44);
   exteriorCabinGroup.add(dashCowl);
 
-  const steerWheel = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.022, 6, 14), s.darkMetalMat);
-  steerWheel.position.set(-0.34, 0.99 + roofDrop * 0.3, -0.24);
-  steerWheel.rotation.x = 0.28;
-  exteriorCabinGroup.add(steerWheel);
+  const steerWheel = createSteeringWheelGroup(s, 0.145);
+  steerWheel.position.set(-0.34, 1.03 + roofDrop * 0.35, -0.21);
+  steerWheel.rotation.order = 'XYZ';
+  steerWheel.rotation.x = 0.24;
+  root.add(steerWheel);
+
+  // Steering column shaft connecting wheel cleanly into dashboard cowl
+  const steerCol = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.26, 8), s.darkMetalMat);
+  steerCol.rotation.x = Math.PI * 0.5 + 0.24;
+  steerCol.position.set(-0.34, 0.99 + roofDrop * 0.35, -0.33);
+  exteriorCabinGroup.add(steerCol);
 
   for (const sx of [-0.34, 0.34]) {
     const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 0.09), s.seatLeatherMat);
@@ -1030,14 +1065,15 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
     wheels.push(w);
   }
 
-  // Merge all static meshes by material (keep wheels, nitroFlames, cabinGlass & driverMount separate!)
-  const skipSet = new Set(staticParked ? [cabinGlass, driverMount] : [...wheels, ...nitroFlames, cabinGlass, driverMount]);
+  // Merge all static meshes by material (keep wheels, nitroFlames, cabinGlass, steerWheel & driverMount separate!)
+  const skipSet = new Set(staticParked ? [cabinGlass, steerWheel, driverMount] : [...wheels, ...nitroFlames, cabinGlass, steerWheel, driverMount]);
   mergeGroupMeshesByMaterial(root, skipSet, !lite, !lite);
 
   root.userData = {
     wheels,
     nitroFlames,
     tailMat,
+    steerWheel,
     driverMount,
     driverUnit
   };
@@ -1146,10 +1182,14 @@ export function createPoliceCar(withDynamicLights = true) {
   const copDash = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.14, 0.30), s.cabinInteriorMat);
   copDash.position.set(0, 0.96, -0.50);
   root.add(copDash);
-  const copWheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 14), s.darkMetalMat);
-  copWheel.position.set(-0.36, 1.05, -0.28);
-  copWheel.rotation.x = 0.28;
+  const copWheel = createSteeringWheelGroup(s, 0.15);
+  copWheel.position.set(-0.36, 1.09, -0.23);
+  copWheel.rotation.x = 0.24;
   root.add(copWheel);
+  const copCol = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.28, 8), s.darkMetalMat);
+  copCol.rotation.x = Math.PI * 0.5 + 0.24;
+  copCol.position.set(-0.36, 1.05, -0.36);
+  root.add(copCol);
   for (const sx of [-0.36, 0.36]) {
     const sb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.10), s.seatLeatherMat);
     sb.position.set(sx, 1.04, 0.46);
@@ -1344,6 +1384,7 @@ export function createPoliceCar(withDynamicLights = true) {
     blueGlow,
     redLight,
     blueLight,
+    steerWheel: copWheel,
     driverMount: copDriverMount,
     driverUnit: copDriverUnit
   };
@@ -3331,93 +3372,181 @@ function createRiggedSkinnedMesh(geo, mat) {
 }
 
 /**
- * Shared humanoid run / walk / jump / idle skeletal animator!
- * Drives realistic opposite-limb leg kicks, backward knee bends, forward elbow bends, torso counter-twist & hip bob!
+ * Shared humanoid run / walk / realistic physics-driven jump / landing / idle skeletal animator!
+ * Drives realistic takeoff, apex tuck, descending foot-reach, landing knee-bend shock absorption,
+ * opposite-limb leg kicks, backward knee bends, forward elbow bends, torso counter-twist & hip bob!
  */
-export function animateHumanoidBones(bones, phase, speedRatio = 0, airborne = false) {
+export function animateHumanoidBones(bones, phase, speedRatio = 0, airborne = false, jumpState = null) {
   if (!bones) return;
   const s = Math.max(0, Math.min(1.25, speedRatio));
+  const dt = jumpState && jumpState.dt ? Math.min(jumpState.dt, 0.05) : 0.016;
+  const blend = (cur, target, rate = 16) => cur + (target - cur) * Math.min(1, dt * rate);
 
-  if (airborne) {
-    // Athletic jump / barrier-vault pose: deep knee tuck, legs neatly tucked inward & arms lifted!
-    bones.hips.position.y = 0.90;
-    bones.spine.rotation.set(-0.20, 0, 0);
-    bones.legLU.rotation.set(1.05, 0, 0.14);
-    bones.legLL.rotation.set(-1.45, 0, -0.04);
-    bones.legRU.rotation.set(-0.45, 0, -0.14);
-    bones.legRL.rotation.set(-1.05, 0, 0.04);
-    bones.armLU.rotation.set(0.95, 0, -0.20);
-    bones.armLL.rotation.x = 1.25;
-    bones.armRU.rotation.set(-0.50, 0, 0.20);
-    bones.armRL.rotation.x = 1.10;
-    bones.head.rotation.x = 0.12;
+  // 1. Pre-jump Wind-Up / Countermovement: deeper knee bend + arms swung further BACK right before springing off!
+  const windupT = jumpState && jumpState.windupT > 0 ? THREE.MathUtils.clamp(jumpState.windupT, 0, 1) : 0;
+  if (!airborne && windupT > 0.01) {
+    const w = Math.sin(windupT * Math.PI * 0.78);
+    bones.hips.position.y = blend(bones.hips.position.y, 0.88 - 0.21 * w, 30);
+    bones.hips.rotation.y = blend(bones.hips.rotation.y, 0, 20);
+    bones.spine.rotation.x = blend(bones.spine.rotation.x, -0.34 * w, 28);
+    bones.spine.rotation.y = blend(bones.spine.rotation.y, 0, 20);
+    bones.head.rotation.x = blend(bones.head.rotation.x, 0.22 * w, 24);
+    bones.head.rotation.y = blend(bones.head.rotation.y, 0, 20);
+
+    // Deeper athletic knee bend loading the jump
+    bones.legLU.rotation.x = blend(bones.legLU.rotation.x, 0.68 * w, 30);
+    bones.legLU.rotation.z = blend(bones.legLU.rotation.z, 0.10, 20);
+    bones.legLL.rotation.x = blend(bones.legLL.rotation.x, -1.24 * w, 30);
+    bones.legLL.rotation.z = blend(bones.legLL.rotation.z, -0.04, 20);
+    bones.legRU.rotation.x = blend(bones.legRU.rotation.x, 0.68 * w, 30);
+    bones.legRU.rotation.z = blend(bones.legRU.rotation.z, -0.10, 20);
+    bones.legRL.rotation.x = blend(bones.legRL.rotation.x, -1.24 * w, 30);
+    bones.legRL.rotation.z = blend(bones.legRL.rotation.z, 0.04, 20);
+
+    // Swing BOTH arms further BACK behind the body to build jump momentum!
+    bones.armLU.rotation.x = blend(bones.armLU.rotation.x, -1.12 * w, 30);
+    bones.armLU.rotation.z = blend(bones.armLU.rotation.z, -0.16 * w, 22);
+    bones.armLL.rotation.x = blend(bones.armLL.rotation.x, 0.16 * w + 0.06, 24);
+    bones.armRU.rotation.x = blend(bones.armRU.rotation.x, -1.12 * w, 30);
+    bones.armRU.rotation.z = blend(bones.armRU.rotation.z, 0.16 * w, 22);
+    bones.armRL.rotation.x = blend(bones.armRL.rotation.x, 0.16 * w + 0.06, 24);
     return;
   }
 
+  if (airborne) {
+    // Natural Countermovement Jump: Arms swing UP on liftoff -> Athletic knee bend at apex (NOT full-full ball!) -> Reach down to land!
+    const vy = jumpState && typeof jumpState.vy === 'number' ? jumpState.vy : 0;
+    const lead = jumpState && jumpState.leadSign ? jumpState.leadSign : 1;
+    const vyNorm = THREE.MathUtils.clamp(vy / 7.4, -1.15, 1.15);
+    const riseT = Math.max(0, vyNorm); // 1 at takeoff, 0 at apex
+    const fallT = Math.max(0, -vyNorm); // 0 at apex, 1 while descending
+    const apexT = 1 - Math.min(1, Math.abs(vyNorm) * 1.02);
+    const runBias = THREE.MathUtils.clamp(s, 0, 1);
+
+    const tgtHipY = 0.88 + riseT * 0.04 + apexT * 0.08 - fallT * 0.03;
+    const tgtSpineX = -0.08 * riseT - 0.19 * apexT - 0.14 * fallT;
+    const tgtHeadX = 0.10 * riseT + 0.08 * apexT - 0.12 * fallT;
+
+    // Athletic mid-air knee bend (thigh ~1.02 rad, knee ~-1.48 rad at apex — clearly bent without being a full ball tuck!)
+    const baseThigh = 0.40 * riseT + 1.02 * apexT + 0.18 * fallT;
+    const baseKnee = -(0.56 * riseT + 1.48 * apexT + 0.28 * fallT);
+    const runOffset = 0.16 * runBias * (riseT + apexT * 0.6);
+
+    const thighL = baseThigh + (lead > 0 ? runOffset : -runOffset);
+    const kneeL = baseKnee + (lead > 0 ? -0.10 * runBias : 0.10 * runBias);
+    const thighR = baseThigh + (lead > 0 ? -runOffset : runOffset);
+    const kneeR = baseKnee + (lead > 0 ? 0.10 * runBias : -0.10 * runBias);
+
+    // Arms whip UP & FORWARD out of the backswing on takeoff, then ease naturally for mid-air & landing balance!
+    const armX = 1.15 * riseT + 0.62 * apexT + 0.26 * fallT;
+    const elbowX = 0.42 * riseT + 0.72 * apexT + 0.44 * fallT;
+    const armOut = 0.12 * riseT + 0.20 * apexT + 0.28 * fallT;
+
+    bones.hips.position.y = blend(bones.hips.position.y, tgtHipY, 20);
+    bones.hips.rotation.y = blend(bones.hips.rotation.y, lead * 0.04 * runBias, 14);
+    bones.spine.rotation.x = blend(bones.spine.rotation.x, tgtSpineX, 18);
+    bones.spine.rotation.y = blend(bones.spine.rotation.y, -lead * 0.08 * runBias * (1 - fallT * 0.5), 14);
+    bones.head.rotation.x = blend(bones.head.rotation.x, tgtHeadX, 16);
+    bones.head.rotation.y = blend(bones.head.rotation.y, 0, 14);
+
+    bones.legLU.rotation.x = blend(bones.legLU.rotation.x, thighL, 20);
+    bones.legLU.rotation.z = blend(bones.legLU.rotation.z, 0.11, 16);
+    bones.legLL.rotation.x = blend(bones.legLL.rotation.x, kneeL, 20);
+    bones.legLL.rotation.z = blend(bones.legLL.rotation.z, -0.04, 16);
+
+    bones.legRU.rotation.x = blend(bones.legRU.rotation.x, thighR, 20);
+    bones.legRU.rotation.z = blend(bones.legRU.rotation.z, -0.11, 16);
+    bones.legRL.rotation.x = blend(bones.legRL.rotation.x, kneeR, 20);
+    bones.legRL.rotation.z = blend(bones.legRL.rotation.z, 0.04, 16);
+
+    bones.armLU.rotation.x = blend(bones.armLU.rotation.x, armX, 20);
+    bones.armLU.rotation.z = blend(bones.armLU.rotation.z, -armOut, 16);
+    bones.armLL.rotation.x = blend(bones.armLL.rotation.x, elbowX, 20);
+
+    bones.armRU.rotation.x = blend(bones.armRU.rotation.x, armX, 20);
+    bones.armRU.rotation.z = blend(bones.armRU.rotation.z, armOut, 16);
+    bones.armRL.rotation.x = blend(bones.armRL.rotation.x, elbowX, 20);
+    return;
+  }
+
+  // Smooth knee-bend shock absorption right after touching down from a jump!
+  const landTimer = jumpState && jumpState.landTimer > 0 ? jumpState.landTimer : 0;
+  const landPower = jumpState && jumpState.landPower ? jumpState.landPower : 0.7;
+  const landK = landTimer > 0 ? Math.sin(THREE.MathUtils.clamp(landTimer / 0.24, 0, 1) * Math.PI) * landPower : 0;
+
   if (s > 0.03) {
-    // Crisp, biomechanically clear running stride where KNEES & ELBOWS visibly bend and straighten every step!
+    // Crisp, biomechanically clear running/walking stride (supports BOTH forward moveDir=+1 AND true backward moveDir=-1!)
+    const moveDir = jumpState && jumpState.moveDir === -1 ? -1 : 1;
+    const effS = moveDir < 0 ? s * 0.76 : s;
     const sinP = Math.sin(phase);
     const cosP = Math.cos(phase);
 
-    // True FORWARD running biomechanics (ZERO moonwalking!):
-    // - When thigh swings FORWARD (cosP > 0), knee bends HIGH in the air to carry the foot forward!
-    // - When thigh pushes BACKWARD (cosP < 0), leg extends straight & low on the ground pushing body forward!
-    const thighL = (sinP >= 0 ? sinP * 0.74 : sinP * 0.54) * s;
-    const thighR = (-sinP >= 0 ? -sinP * 0.74 : -sinP * 0.54) * s;
+    // True biomechanics (ZERO moonwalking forward OR backward!):
+    // - Forward (phase increasing): cosP > 0 = forward swing (knee bends high); cosP < 0 = ground push back (leg straight)
+    // - Backward (phase decreasing): cosP > 0 = backward swing (knee bends high stepping back); cosP < 0 = ground push forward (leg straight)
+    const thighL = (sinP >= 0 ? sinP * 0.74 : sinP * 0.54) * effS + landK * 0.34;
+    const thighR = (-sinP >= 0 ? -sinP * 0.74 : -sinP * 0.54) * effS + landK * 0.34;
 
-    const kneeFlexL = Math.max(0, Math.cos(phase + 0.15)) * 1.42;
-    const kneeFlexR = Math.max(0, Math.cos(phase + Math.PI + 0.15)) * 1.42;
+    const kneeFlexL = Math.max(0, Math.cos(phase + 0.15 * moveDir)) * 1.42;
+    const kneeFlexR = Math.max(0, Math.cos(phase + Math.PI + 0.15 * moveDir)) * 1.42;
 
     // Upper arm swings opposite its leg (+0.62 forward, -0.48 back)
-    const upperArmL = (-sinP >= 0 ? -sinP * 0.62 : -sinP * 0.48) * s;
-    const upperArmR = (sinP >= 0 ? sinP * 0.62 : sinP * 0.48) * s;
+    const upperArmL = (-sinP >= 0 ? -sinP * 0.62 : -sinP * 0.48) * effS;
+    const upperArmR = (sinP >= 0 ? sinP * 0.62 : sinP * 0.48) * effS;
 
-    // Elbow flexes forward (~80°) as the arm drives forward and extends cleanly on the backswing!
-    const elbowFlexL = (0.16 + Math.max(0, -sinP * 0.75 + cosP * 0.35) * 1.28) * Math.min(1.1, s + 0.15);
-    const elbowFlexR = (0.16 + Math.max(0, sinP * 0.75 - cosP * 0.35) * 1.28) * Math.min(1.1, s + 0.15);
+    // Elbow flexes forward as the arm drives forward and extends cleanly on the backswing!
+    const elbowFlexL = (0.16 + Math.max(0, -sinP * 0.75 + cosP * 0.35 * moveDir) * 1.28) * Math.min(1.1, effS + 0.15);
+    const elbowFlexR = (0.16 + Math.max(0, sinP * 0.75 - cosP * 0.35 * moveDir) * 1.28) * Math.min(1.1, effS + 0.15);
 
-    // Energetic sprint hip bob, forward torso lean & shoulder counter-twist
-    bones.hips.position.y = 0.88 + Math.abs(sinP) * 0.075 * s;
-    bones.hips.rotation.y = sinP * 0.055 * s;
-    bones.spine.rotation.x = -0.14 * s;
-    bones.spine.rotation.y = -sinP * 0.18 * s;
-    bones.head.rotation.x = 0.10 * s;
-    bones.head.rotation.y = sinP * 0.06 * s;
+    // Energetic sprint hip bob, forward torso lean (or upright/slightly back-balanced when walking backwards!)
+    const torsoLean = moveDir < 0 ? 0.06 * effS : -0.14 * effS;
+    bones.hips.position.y = blend(bones.hips.position.y, 0.88 + Math.abs(sinP) * 0.075 * effS - landK * 0.14, 20);
+    bones.hips.rotation.y = blend(bones.hips.rotation.y, sinP * 0.055 * effS, 18);
+    bones.spine.rotation.x = blend(bones.spine.rotation.x, torsoLean - landK * 0.18, 18);
+    bones.spine.rotation.y = blend(bones.spine.rotation.y, -sinP * 0.18 * effS, 18);
+    bones.head.rotation.x = blend(bones.head.rotation.x, (moveDir < 0 ? -0.04 : 0.10) * effS + landK * 0.08, 18);
+    bones.head.rotation.y = blend(bones.head.rotation.y, sinP * 0.06 * effS, 18);
 
-    // Apply Thighs & Knees tucked cleanly inward (+0.15 / -0.15 adduction -> straight narrow athletic running stride!)
-    bones.legLU.rotation.set(thighL, 0, 0.15);
-    bones.legLL.rotation.set(-(0.08 + Math.min(1.48, kneeFlexL * s)), 0, -0.05);
-    bones.legRU.rotation.set(thighR, 0, -0.15);
-    bones.legRL.rotation.set(-(0.08 + Math.min(1.48, kneeFlexR * s)), 0, 0.05);
+    // Apply Thighs & Knees tucked cleanly inward (+0.15 / -0.15 adduction -> straight narrow athletic stride!)
+    bones.legLU.rotation.x = blend(bones.legLU.rotation.x, thighL, 22);
+    bones.legLU.rotation.z = blend(bones.legLU.rotation.z, 0.15, 18);
+    bones.legLL.rotation.x = blend(bones.legLL.rotation.x, -(0.08 + Math.min(1.48, kneeFlexL * effS + landK * 0.64)), 22);
+    bones.legLL.rotation.z = blend(bones.legLL.rotation.z, -0.05, 18);
+    bones.legRU.rotation.x = blend(bones.legRU.rotation.x, thighR, 22);
+    bones.legRU.rotation.z = blend(bones.legRU.rotation.z, -0.15, 18);
+    bones.legRL.rotation.x = blend(bones.legRL.rotation.x, -(0.08 + Math.min(1.48, kneeFlexR * effS + landK * 0.64)), 22);
+    bones.legRL.rotation.z = blend(bones.legRL.rotation.z, 0.05, 18);
 
     // Apply Shoulders & Elbows (positive X bends elbow cleanly forward!)
-    bones.armLU.rotation.set(upperArmL, 0, -0.06);
-    bones.armLL.rotation.x = Math.min(1.52, elbowFlexL);
-    bones.armRU.rotation.set(upperArmR, 0, 0.06);
-    bones.armRL.rotation.x = Math.min(1.52, elbowFlexR);
+    bones.armLU.rotation.x = blend(bones.armLU.rotation.x, upperArmL, 20);
+    bones.armLU.rotation.z = blend(bones.armLU.rotation.z, -0.06 - landK * 0.14, 18);
+    bones.armLL.rotation.x = blend(bones.armLL.rotation.x, Math.min(1.52, elbowFlexL + landK * 0.25), 20);
+    bones.armRU.rotation.x = blend(bones.armRU.rotation.x, upperArmR, 20);
+    bones.armRU.rotation.z = blend(bones.armRU.rotation.z, 0.06 + landK * 0.14, 18);
+    bones.armRL.rotation.x = blend(bones.armRL.rotation.x, Math.min(1.52, elbowFlexR + landK * 0.25), 20);
   } else {
-    // Subtle relaxed breathing idle pose (with legs tucked neatly in!)
+    // Subtle relaxed breathing idle pose (+ crisp knee-bend shock absorption on stationary jump landing!)
     const breath = Math.sin(phase * 0.25) * 0.025;
-    bones.hips.position.y += (0.88 - bones.hips.position.y) * 0.2;
-    bones.hips.rotation.y *= 0.82;
-    bones.spine.rotation.x += (breath - bones.spine.rotation.x) * 0.2;
-    bones.spine.rotation.y *= 0.82;
-    bones.head.rotation.x *= 0.82;
-    bones.head.rotation.y *= 0.82;
-    bones.legLU.rotation.x *= 0.82;
-    bones.legLU.rotation.z += (0.11 - bones.legLU.rotation.z) * 0.25;
-    bones.legLL.rotation.x *= 0.82;
-    bones.legLL.rotation.z += (-0.04 - bones.legLL.rotation.z) * 0.25;
-    bones.legRU.rotation.x *= 0.82;
-    bones.legRU.rotation.z += (-0.11 - bones.legRU.rotation.z) * 0.25;
-    bones.legRL.rotation.x *= 0.82;
-    bones.legRL.rotation.z += (0.04 - bones.legRL.rotation.z) * 0.25;
-    bones.armLU.rotation.x *= 0.82;
-    bones.armLU.rotation.z *= 0.82;
-    bones.armLL.rotation.x += (0.08 - bones.armLL.rotation.x) * 0.2;
-    bones.armRU.rotation.x *= 0.82;
-    bones.armRU.rotation.z *= 0.82;
-    bones.armRL.rotation.x += (0.08 - bones.armRL.rotation.x) * 0.2;
+    bones.hips.position.y = blend(bones.hips.position.y, 0.88 - landK * 0.16, 18);
+    bones.hips.rotation.y = blend(bones.hips.rotation.y, 0, 14);
+    bones.spine.rotation.x = blend(bones.spine.rotation.x, breath - landK * 0.24, 16);
+    bones.spine.rotation.y = blend(bones.spine.rotation.y, 0, 14);
+    bones.head.rotation.x = blend(bones.head.rotation.x, landK * 0.10, 14);
+    bones.head.rotation.y = blend(bones.head.rotation.y, 0, 14);
+    bones.legLU.rotation.x = blend(bones.legLU.rotation.x, landK * 0.46, 18);
+    bones.legLU.rotation.z = blend(bones.legLU.rotation.z, 0.11, 16);
+    bones.legLL.rotation.x = blend(bones.legLL.rotation.x, -landK * 0.86, 18);
+    bones.legLL.rotation.z = blend(bones.legLL.rotation.z, -0.04, 16);
+    bones.legRU.rotation.x = blend(bones.legRU.rotation.x, landK * 0.46, 18);
+    bones.legRU.rotation.z = blend(bones.legRU.rotation.z, -0.11, 16);
+    bones.legRL.rotation.x = blend(bones.legRL.rotation.x, -landK * 0.86, 18);
+    bones.legRL.rotation.z = blend(bones.legRL.rotation.z, 0.04, 16);
+    bones.armLU.rotation.x = blend(bones.armLU.rotation.x, -landK * 0.18, 16);
+    bones.armLU.rotation.z = blend(bones.armLU.rotation.z, -landK * 0.20, 16);
+    bones.armLL.rotation.x = blend(bones.armLL.rotation.x, 0.08 + landK * 0.44, 16);
+    bones.armRU.rotation.x = blend(bones.armRU.rotation.x, -landK * 0.18, 16);
+    bones.armRU.rotation.z = blend(bones.armRU.rotation.z, landK * 0.20, 16);
+    bones.armRL.rotation.x = blend(bones.armRL.rotation.x, 0.08 + landK * 0.44, 16);
   }
 }
 
@@ -3439,19 +3568,23 @@ export function poseHumanoidSeated(bones, phase = 0, mode = 'sit', steerAngle = 
     const steer = THREE.MathUtils.clamp(steerAngle, -1, 1);
     bones.hips.position.set(0, 0.55, 0);
     bones.hips.rotation.set(0, 0, 0);
-    bones.spine.rotation.set(0.08 + breath, steer * 0.06, -steer * 0.04);
-    bones.head.rotation.set(lookX, lookY, 0);
+    bones.spine.rotation.set(0.06 + breath, -steer * 0.08, -steer * 0.05);
+    bones.head.rotation.set(lookX, -steer * 0.34 + Math.sin(phase * 0.6) * 0.04, 0);
 
     bones.legLU.rotation.set(1.36, 0, 0.08);
     bones.legLL.rotation.set(-1.26, 0, -0.03);
     bones.legRU.rotation.set(1.36, 0, -0.08);
     bones.legRL.rotation.set(-1.26, 0, 0.03);
 
-    // Hands forward gripping & turning the steering wheel!
-    bones.armLU.rotation.set(1.06 - steer * 0.18, 0.14, -0.06);
-    bones.armLL.rotation.set(0.46 + steer * 0.12, 0, 0);
-    bones.armRU.rotation.set(1.06 + steer * 0.18, -0.14, 0.06);
-    bones.armRL.rotation.set(0.46 - steer * 0.12, 0, 0);
+    // Hands locked directly onto the 9-and-3 steering wheel rim!
+    // Both hands curve INWARD along the circular rim whether arcing UP (toward 12) or DOWN (toward 6)!
+    // Turning right (steer > 0): Left hand arcs UP & IN, Right hand pulls DOWN & IN (clockwise!).
+    // Turning left  (steer < 0): Right hand arcs UP & IN, Left hand pulls DOWN & IN (counter-clockwise!).
+    const absS = Math.abs(steer);
+    bones.armLU.rotation.set(1.40 + steer * 0.28, -0.05 - absS * 0.20, 0.04 + Math.max(0, steer) * 0.06);
+    bones.armLL.rotation.set(0.22 + absS * 0.08, 0, 0);
+    bones.armRU.rotation.set(1.40 - steer * 0.28, 0.05 + absS * 0.20, -0.04 - Math.max(0, -steer) * 0.06);
+    bones.armRL.rotation.set(0.22 + absS * 0.08, 0, 0);
     return;
   }
 

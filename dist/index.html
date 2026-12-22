@@ -13,7 +13,7 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-RTWqjodn.js"></script>
+  <script type="module" crossorigin src="./assets/index-4stT7c4h.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-C-r-19Xd.css">
 </head>
 <body>
@@ -22,17 +22,6 @@
 
     <!-- Siren Screen-Edge Flash Overlay -->
     <div id="siren-vignette" aria-hidden="true"></div>
-
-    <!-- Cinematic Helicopter Map-Transfer Cutscene Overlay -->
-    <div id="cutscene-overlay" class="cutscene-overlay hidden" aria-hidden="true">
-      <div class="cutscene-bar top"></div>
-      <div id="cutscene-fade" class="cutscene-fade"></div>
-      <div class="cutscene-caption">
-        <div id="cutscene-title" class="cutscene-title">🚁 DEPARTING DOWNTOWN CITY</div>
-        <div id="cutscene-sub" class="cutscene-sub">Flying across the ocean to Palm Bay Island...</div>
-      </div>
-      <div class="cutscene-bar bottom"></div>
-    </div>
 
     <!-- Live FPS Meter -->
     <div id="fps-meter" class="fps-meter" aria-label="Frames Per Second">-- FPS</div>
@@ -117,26 +106,8 @@
       </div>
     </div>
 
-    <!-- Startup Game Password Gate -->
-    <div id="game-pass-screen" class="overlay">
-      <div class="title-card pass-card">
-        <div class="police-badge-bar">
-          <span class="bar-red"></span>
-          <span class="badge-text">ACCESS REQUIRED</span>
-          <span class="bar-blue"></span>
-        </div>
-        <h2 class="device-title">HIGHWAY PURSUIT 3D</h2>
-        <p class="game-subtitle">Enter the password to play.</p>
-        <input id="game-pass-input" class="pass-input" type="password" autocomplete="off" placeholder="Enter password..." />
-        <div id="game-pass-error" class="pass-error hidden">❌ Incorrect password</div>
-        <div class="start-actions">
-          <button id="btn-game-pass-submit" class="primary-btn">ENTER GAME</button>
-        </div>
-      </div>
-    </div>
-
     <!-- First-Launch Device Choice Prompt (Phone vs Computer) -->
-    <div id="device-prompt-screen" class="overlay hidden">
+    <div id="device-prompt-screen" class="overlay">
       <div class="title-card device-card">
         <div class="police-badge-bar">
           <span class="bar-red"></span>
@@ -178,22 +149,6 @@
           <div class="legend-item">🏛️ Enterable Buildings</div>
           <div class="legend-item">💰 Bank Vault Heists</div>
           <div class="legend-item">🚓 5-Star Pursuit</div>
-        </div>
-
-        <div class="map-picker-block">
-          <div class="map-picker-label">CHOOSE MAP</div>
-          <div class="map-picker-row">
-            <button type="button" class="map-card active" data-map-id="downtown">
-              <span class="map-card-icon">🏙️</span>
-              <span class="map-card-name">DOWNTOWN CITY</span>
-              <span class="map-card-desc">Fountain • Banks • Apex Helipad</span>
-            </button>
-            <button type="button" class="map-card" data-map-id="island">
-              <span class="map-card-icon">🌴</span>
-              <span class="map-card-name">PALM BAY ISLAND</span>
-              <span class="map-card-desc">Ocean • Volcano • Lighthouse • Lagoon</span>
-            </button>
-          </div>
         </div>
 
         <div class="start-actions">
@@ -249,22 +204,6 @@
         </div>
 
         <div id="go-new-best" class="new-best-badge hidden">🏆 NEW HIGH SCORE!</div>
-
-        <div class="map-picker-block">
-          <div class="map-picker-label">PICK YOUR NEXT MAP</div>
-          <div class="map-picker-row">
-            <button type="button" class="map-card active" data-map-id="downtown">
-              <span class="map-card-icon">🏙️</span>
-              <span class="map-card-name">DOWNTOWN CITY</span>
-              <span class="map-card-desc">Fountain • Banks • Apex Helipad</span>
-            </button>
-            <button type="button" class="map-card" data-map-id="island">
-              <span class="map-card-icon">🌴</span>
-              <span class="map-card-name">PALM BAY ISLAND</span>
-              <span class="map-card-desc">Ocean • Volcano • Lighthouse • Lagoon</span>
-            </button>
-          </div>
-        </div>
 
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>

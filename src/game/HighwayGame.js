@@ -13,7 +13,6 @@ import {
   worldToNearestGridIndex
 } from './cityMap.js';
 import { EffectsManager } from './effects.js';
-import { ISLAND_HELIPAD, IslandMap } from './islandMap.js';
 import {
   PICKUP_TYPES,
   animateHumanoidBones,
@@ -32,7 +31,7 @@ import {
   poseHumanoidDive,
   poseHumanoidSeated
 } from './models.js';
-import { createRealisticSkyTexture, createTropicalSkyTexture } from './textures.js';
+import { createRealisticSkyTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
 const ROAD_HALF_WIDTH = 6.10;
@@ -177,6 +176,10 @@ export class HighwayGame {
       yaw: 0,
       pitch: 0,
       bobPhase: 0,
+      jumpWindup: 0,
+      landTimer: 0,
+      landPower: 0,
+      jumpLeadSign: 1,
       keys: {
         forward: false,
         back: false,
@@ -241,7 +244,7 @@ export class HighwayGame {
       }
     };
 
-    // Multi-Map System ('downtown' = Downtown City, 'island' = Palm Bay Island) + Helicopter Travel Cutscene!
+    // Downtown City Map
     this.currentMapId = 'downtown';
     this.selectedMapId = 'downtown';
     this.mapCutscene = null;
@@ -250,21 +253,13 @@ export class HighwayGame {
     this._initScene();
     this.fx = new EffectsManager(this.scene);
 
-    // Mount each map inside its own root THREE.Group for instant zero-lag switching!
     this.downtownGroup = new THREE.Group();
     this.scene.add(this.downtownGroup);
     this.downtownMap = new CityMap(this.downtownGroup);
 
-    this.islandGroup = new THREE.Group();
-    this.islandGroup.visible = false;
-    this.scene.add(this.islandGroup);
-    this.islandMap = null; // Lazily built on first flight/visit to Palm Bay Island!
-
     this.city = this.downtownMap;
+    this.nav = this.city.getInteriorNav();
     this._initVehicles();
-    if (this.selectedMapId === 'island') {
-      this.setActiveMap('island');
-    }
 
     this.clock = new THREE.Clock();
     this._fpsFrames = 0;
@@ -379,10 +374,6 @@ export class HighwayGame {
       if (this.ownedCars.includes(savedSel)) {
         this.selectedCarId = savedSel;
       }
-      const savedMap = localStorage.getItem('highway_pursuit_map');
-      if (savedMap === 'downtown' || savedMap === 'island') {
-        this.selectedMapId = savedMap;
-      }
     } catch {
       // Ignore storage errors in restricted embeds
     }
@@ -394,79 +385,13 @@ export class HighwayGame {
       localStorage.setItem('highway_pursuit_coins', String(this.totalCoins));
       localStorage.setItem('highway_pursuit_owned', JSON.stringify(this.ownedCars));
       localStorage.setItem('highway_pursuit_car', this.selectedCarId);
-      localStorage.setItem('highway_pursuit_map', this.selectedMapId);
     } catch {
       // Ignore storage errors
     }
   }
 
   getActiveHelipad() {
-    return this.currentMapId === 'island' ? ISLAND_HELIPAD : HELIPAD_ROOF;
-  }
-
-  getSelectedMap() {
-    return this.selectedMapId;
-  }
-
-  setSelectedMap(mapId) {
-    this.selectedMapId = mapId === 'island' ? 'island' : 'downtown';
-    this._saveProgress();
-    if (this.state === 'title' || this.state === 'gameover' || this.garageOpen) {
-      this.setActiveMap(this.selectedMapId);
-      const hp = this.getActiveHelipad();
-      if (this.playerHeli) {
-        this.heli.x = hp.padX;
-        this.heli.y = hp.y;
-        this.heli.z = hp.padZ;
-        this.playerHeli.position.set(hp.padX, hp.y + 1.85, hp.padZ);
-        this.playerHeli.rotation.set(0, 0, 0);
-      }
-    }
-    if (this.callbacks.onMapChange) {
-      this.callbacks.onMapChange(this.selectedMapId, this.currentMapId);
-    }
-  }
-
-  setActiveMap(mapId) {
-    const target = mapId === 'island' ? 'island' : 'downtown';
-    if (target === 'island' && !this.islandMap) {
-      this.islandMap = new IslandMap(this.islandGroup);
-      this.islandSkyTex = createTropicalSkyTexture();
-    }
-
-    this.downtownGroup.visible = target === 'downtown';
-    this.islandGroup.visible = target === 'island';
-    this.currentMapId = target;
-    this.city = target === 'island' ? this.islandMap : this.downtownMap;
-    this.nav = this.city.getInteriorNav();
-
-    if (target === 'island') {
-      this.skyDome.material.map = this.islandSkyTex;
-      this.skyDome.material.needsUpdate = true;
-      this.scene.background.setHex(0x6bd4f5);
-      this.scene.fog.color.setHex(0x6bd4f5);
-      this.hemiLight.color.setHex(0xd4f4ff);
-      this.hemiLight.groundColor.setHex(0x887552);
-      this.hemiLight.intensity = 1.25;
-      this.sunLight.color.setHex(0xfff1c4);
-      this.sunLight.intensity = 2.65;
-      this.rimLight.color.setHex(0x45d4e8);
-    } else {
-      this.skyDome.material.map = this.downtownSkyTex;
-      this.skyDome.material.needsUpdate = true;
-      this.scene.background.setHex(0x362f40);
-      this.scene.fog.color.setHex(0x362f40);
-      this.hemiLight.color.setHex(0x9ab8e8);
-      this.hemiLight.groundColor.setHex(0x3b2c2a);
-      this.hemiLight.intensity = 1.12;
-      this.sunLight.color.setHex(0xffb574);
-      this.sunLight.intensity = 2.35;
-      this.rimLight.color.setHex(0x7ca2d6);
-    }
-
-    if (this.callbacks.onMapChange) {
-      this.callbacks.onMapChange(this.selectedMapId, this.currentMapId);
-    }
+    return HELIPAD_ROOF;
   }
 
   getGarageState() {
@@ -725,39 +650,91 @@ export class HighwayGame {
     }
   }
 
-  _animateCarDrivers(dt, steerAngle = 0) {
-    // Animate YOUR player character sitting in YOUR car turning the wheel & looking into corners!
-    if (this.playerCar && this.playerCar.userData && this.playerCar.userData.driverUnit) {
+  _animateCarDrivers(dt, rawSteerTarget = 0) {
+    // Compute smooth live steering wheel angle for YOUR car (positive = RIGHT / clockwise, negative = LEFT / counter-clockwise!)
+    let targetSteer = rawSteerTarget;
+    if (this.garageOpen || this.state === 'title') {
+      const curYaw = this.playerCar.rotation.y;
+      const prevYaw = this.playerCar.userData._prevYaw !== undefined ? this.playerCar.userData._prevYaw : curYaw;
+      const yawRate = dt > 0.001 ? shortestAngleDelta(prevYaw, curYaw) / dt : 0;
+      this.playerCar.userData._prevYaw = curYaw;
+      // In Three.js: turning LEFT increases yaw (yawRate > 0) => steer < 0; turning RIGHT decreases yaw (yawRate < 0) => steer > 0!
+      targetSteer = THREE.MathUtils.clamp(-yawRate * 0.95, -1, 1);
+    } else if (this.turning) {
+      targetSteer = this.turning.dir;
+    } else if (this.freeDriving) {
+      const inv = this.activeEffects.invert > 0 ? -1 : 1;
+      targetSteer = ((this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0)) * inv;
+    } else if (Math.abs(this.laneVX) > 0.25) {
+      targetSteer = THREE.MathUtils.clamp(this.laneVX / 11.5, -1, 1);
+    }
+    this._playerSteerSmooth = (this._playerSteerSmooth || 0) + (targetSteer - (this._playerSteerSmooth || 0)) * Math.min(1, dt * 11);
+    const pSteer = this._playerSteerSmooth;
+
+    // Animate YOUR player character's hands & spinning 3-spoke steering wheel in YOUR car!
+    if (this.playerCar && this.playerCar.userData) {
+      if (this.playerCar.userData.steerWheel) {
+        this.playerCar.userData.steerWheel.rotation.z = -pSteer * 0.95;
+      }
       const drv = this.playerCar.userData.driverUnit;
-      drv.visible = !this.onFoot && !this.flyingHeli && !this.spectateActive;
-      if (drv.visible && drv.userData && drv.userData.bones) {
-        drv.userData.phase += dt * 1.4;
-        poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', steerAngle);
+      if (drv) {
+        drv.visible = !this.onFoot && !this.flyingHeli && !this.spectateActive;
+        if (drv.visible && drv.userData && drv.userData.bones) {
+          drv.userData.phase += dt * 1.4;
+          poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', pSteer);
+        }
       }
     }
-    // Animate Police Officer drivers in pursuing police cruisers (hide when officers step out to chase you on foot!)
+
+    // Animate Police Officer drivers & steering wheels purely from live cruiser yaw turning rate!
     const copInCar = !this.onFoot && !this.spectateActive && !this.noPoliceMode;
     for (const cop of [this.copLead, this.copWing]) {
-      const drv = cop && cop.userData ? cop.userData.driverUnit : null;
+      if (!cop || !cop.userData) continue;
+      const curYaw = cop.rotation.y;
+      const prevYaw = cop.userData._prevYaw !== undefined ? cop.userData._prevYaw : curYaw;
+      const yawRate = dt > 0.001 ? shortestAngleDelta(prevYaw, curYaw) / dt : 0;
+      cop.userData._prevYaw = curYaw;
+      const rawCopSteer = THREE.MathUtils.clamp(-yawRate * 0.95, -1, 1);
+      cop.userData._steerSmooth = (cop.userData._steerSmooth || 0) + (rawCopSteer - (cop.userData._steerSmooth || 0)) * Math.min(1, dt * 10);
+      const cSteer = cop.userData._steerSmooth;
+
+      if (cop.userData.steerWheel) {
+        cop.userData.steerWheel.rotation.z = -cSteer * 0.95;
+      }
+      const drv = cop.userData.driverUnit;
       if (!drv) continue;
       drv.visible = copInCar && !!cop.visible;
       if (drv.visible && drv.userData && drv.userData.bones) {
         drv.userData.phase += dt * 1.2;
-        poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', 0);
+        poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', cSteer);
       }
     }
-    // Animate Civilian drivers inside nearby moving traffic cars
+
+    // Animate Civilian drivers & spinning steering wheels inside nearby moving traffic cars!
     const refX = this.onFoot ? this.foot.x : this.worldX;
     const refZ = this.onFoot ? this.foot.z : this.worldZ;
     for (let i = 0; i < this.obstacles.length; i++) {
       const car = this.obstacles[i];
-      const drv = car && car.visible && car.userData ? car.userData.driverUnit : null;
-      if (!drv || !drv.userData || !drv.userData.bones) continue;
+      if (!car || !car.visible || !car.userData) continue;
       const dx = car.position.x - refX;
       const dz = car.position.z - refZ;
       if (dx * dx + dz * dz > 75 * 75) continue;
+
+      if (car.userData.turnSteer) {
+        car.userData.turnSteer *= Math.exp(-3.2 * dt);
+        if (Math.abs(car.userData.turnSteer) < 0.01) car.userData.turnSteer = 0;
+      }
+      const tSteer = THREE.MathUtils.clamp(
+        (car.userData.turnSteer || 0) + Math.sin(this.sirenClock * 1.3 + i * 1.7) * 0.08,
+        -1, 1
+      );
+      if (car.userData.steerWheel) {
+        car.userData.steerWheel.rotation.z = -tSteer * 0.95;
+      }
+      const drv = car.userData.driverUnit;
+      if (!drv || !drv.userData || !drv.userData.bones) continue;
       drv.userData.phase += dt * 1.1;
-      poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', 0);
+      poseHumanoidSeated(drv.userData.bones, drv.userData.phase, 'drive', tSteer);
     }
   }
 
@@ -1095,7 +1072,19 @@ export class HighwayGame {
         c.z = nz;
       }
 
-      // Hard pairwise separation so indoor walking civilians NEVER overlap each other or seated people!
+      // Hard pairwise separation from other indoor civilians AND from the player (even when you stand still in front of them!)
+      if (Math.abs(this.foot.y - c.y) < 1.5) {
+        const pdx = c.x - this.foot.x;
+        const pdz = c.z - this.foot.z;
+        const pdSq = pdx * pdx + pdz * pdz;
+        const pMin = 0.84;
+        if (pdSq < pMin * pMin && pdSq > 1e-6) {
+          const pd = Math.sqrt(pdSq);
+          c.x = this.foot.x + (pdx / pd) * pMin;
+          c.z = this.foot.z + (pdz / pd) * pMin;
+          blocked = true;
+        }
+      }
       for (let j = 0; j < this.indoorCivilians.length; j++) {
         if (i === j) continue;
         const o = this.indoorCivilians[j];
@@ -1312,13 +1301,36 @@ export class HighwayGame {
       c.pushX *= Math.exp(-1.9 * dt);
       c.pushZ *= Math.exp(-1.9 * dt);
 
-      const spd = c.speed * (c.panicTimer > 0 ? 1.85 : 1.0);
+      // If you stand right in front of this NPC on foot, politely sidestep around you OR pause instead of walking through you!
+      let blockedByPlayer = false;
+      if (this.onFoot && !this.insidePortal && Math.abs(this.foot.y - c.y) < 1.5) {
+        const fdx = this.foot.x - c.x;
+        const fdz = this.foot.z - c.z;
+        const fdSq = fdx * fdx + fdz * fdz;
+        const fwdX = -Math.sin(c.yaw);
+        const fwdZ = -Math.cos(c.yaw);
+        const ahead = fdx * fwdX + fdz * fwdZ;
+        if (fdSq < 2.6 * 2.6 && ahead > -0.2) {
+          // Sidestep gently onto the opposite half of the sidewalk to pass around you!
+          const sideX = Math.cos(c.yaw);
+          const sideZ = -Math.sin(c.yaw);
+          const latRel = fdx * sideX + fdz * sideZ;
+          const dodgeSign = latRel >= 0 ? -1 : 1;
+          c.latOff = THREE.MathUtils.clamp(c.latOff + dodgeSign * c.dir * 1.45 * dt, -0.82, 0.82);
+        }
+        if (fdSq < 1.08 * 1.08 && ahead > 0.10) {
+          blockedByPlayer = true;
+        }
+      }
+
+      const spd = blockedByPlayer ? 0 : c.speed * (c.panicTimer > 0 ? 1.85 : 1.0);
       c.perimS = (c.perimS + c.dir * spd * dt + 360.4) % 360.4;
       const pt = this._sampleBlockSidewalk(c.bxIdx, c.bzIdx, c.perimS, c.dir, c.latOff);
       c.x = pt.x + c.pushX;
       c.z = pt.z + c.pushZ;
       c.y = 0.14;
       c.yaw = pt.yaw;
+      c.blockedByPlayer = blockedByPlayer;
     }
 
     // 2. Solid Pedestrian-to-Pedestrian Separation & Sidestepping (ZERO passing through each other!)
@@ -1363,6 +1375,23 @@ export class HighwayGame {
     for (let i = 0; i < this.civilians.length; i++) {
       const c = this.civilians[i];
       if (!c.mesh.visible || c.diving) continue;
+
+      // Keep solid separation from the player on foot (even when you stand completely still in front of an NPC!)
+      if (this.onFoot && !this.insidePortal && Math.abs(this.foot.y - c.y) < 1.5) {
+        const pdx = c.x - this.foot.x;
+        const pdz = c.z - this.foot.z;
+        const pdSq = pdx * pdx + pdz * pdz;
+        const pMin = 0.86;
+        if (pdSq < pMin * pMin && pdSq > 1e-6) {
+          const pd = Math.sqrt(pdSq);
+          const push = pMin - pd;
+          c.x += (pdx / pd) * push;
+          c.z += (pdz / pd) * push;
+          c.pushX = THREE.MathUtils.clamp(c.pushX + (pdx / pd) * push, -2.0, 2.0);
+          c.pushZ = THREE.MathUtils.clamp(c.pushZ + (pdz / pd) * push, -2.0, 2.0);
+          c.blockedByPlayer = true;
+        }
+      }
 
       // Keep solid separation from pursuing Foot Cops on the street
       for (const fc of this.footCops) {
@@ -1425,11 +1454,12 @@ export class HighwayGame {
       c.mesh.position.set(c.x, c.y, c.z);
       c.mesh.rotation.set(0, c.yaw, 0);
 
-      // Animate live 11-bone skeletal walk/jog cycle (legs, knees, arms, elbows & head)!
+      // Animate live 11-bone skeletal walk/jog cycle (or idle cleanly when stopped in front of you!)
       const u = c.mesh.userData;
       if (u && u.bones) {
-        u.stridePhase += dt * (c.panicTimer > 0 ? 10.2 : 6.4);
-        animateHumanoidBones(u.bones, u.stridePhase, c.panicTimer > 0 ? 0.92 : 0.54, false);
+        const cSpdRatio = c.blockedByPlayer ? 0 : (c.panicTimer > 0 ? 0.92 : 0.54);
+        u.stridePhase += dt * (c.blockedByPlayer ? 2.0 : (c.panicTimer > 0 ? 10.2 : 6.4));
+        animateHumanoidBones(u.bones, u.stridePhase, cSpdRatio, false);
       }
     }
   }
@@ -1560,38 +1590,7 @@ export class HighwayGame {
       this.callbacks.onInteractPrompt('');
     }
 
-    // Boarding the helicopter in Downtown City triggers an automatic cinematic flight cutscene to Palm Bay Island!
-    if (this.currentMapId === 'downtown') {
-      this.flyingHeli = false;
-      this.mapCutscene = {
-        time: 0,
-        duration: 5.0,
-        swapped: false,
-        startX: this.heli.x,
-        startY: this.heli.y,
-        startZ: this.heli.z,
-        fromMap: 'downtown',
-        toMap: 'island'
-      };
-      this.camera.far = 920;
-      this.camera.fov = 66;
-      this.camera.updateProjectionMatrix();
-      this.scene.fog.density = 0.0018;
-      if (this.callbacks.onModeChange) {
-        this.callbacks.onModeChange({ onFoot: false, flyingHeli: false, insideBuilding: null, freeDriving: false, prompt: '' });
-      }
-      if (this.callbacks.onCutsceneUpdate) {
-        this.callbacks.onCutsceneUpdate({
-          active: true,
-          fade: 0,
-          title: '🚁 DEPARTING DOWNTOWN CITY',
-          subtitle: 'Flying across the ocean to Palm Bay Island...'
-        });
-      }
-      return;
-    }
-
-    // Already on Palm Bay Island: take direct manual helicopter flight control immediately!
+    // Take direct manual helicopter flight control over Downtown City!
     this.flyingHeli = true;
     this.camera.far = 820;
     this.camera.updateProjectionMatrix();
@@ -2113,10 +2112,7 @@ export class HighwayGame {
     this.sound.init();
     this.garageOpen = false;
     this.mapCutscene = null;
-    if (this.callbacks.onCutsceneUpdate) {
-      this.callbacks.onCutsceneUpdate({ active: false, fade: 0, title: '', subtitle: '' });
-    }
-    this.setActiveMap(this.selectedMapId);
+    this.nav = this.city.getInteriorNav();
     if (this.onFoot) {
       this._resetOnFootState();
     }
@@ -3062,10 +3058,12 @@ export class HighwayGame {
     addVeh(this.tankUnit, 1.65, 3.25, 2.35, false);
     addVeh(this.fbiUnit, 1.12, 2.55, 1.85, false);
     addVeh(this.swatUnit, 1.30, 3.10, 2.40, false);
-    // Solid 3D colliders for broken/crashed cars lying on the ground (so you NEVER walk through wrecks on foot — you can even jump on top of them!)
+    // Solid 3D colliders for BOTH crashed wrecks AND stopped/slow traffic cars (e.g. traffic jam behind a crash — NEVER phase through stopped cars on foot!)
     for (const obs of this.obstacles) {
-      if (!obs || !obs.visible || !obs.userData || !obs.userData.hit) continue;
+      if (!obs || !obs.visible || !obs.userData) continue;
       if (obs.position.y > 2.2) continue;
+      const isStoppedOrWreck = !!obs.userData.hit || (obs.userData.curSpeed ?? 16) <= 3.5;
+      if (!isStoppedOrWreck) continue;
       const dx = obs.position.x - this.foot.x;
       const dz = obs.position.z - this.foot.z;
       if (dx * dx + dz * dz > 26 * 26) continue;
@@ -3278,10 +3276,16 @@ export class HighwayGame {
     x = THREE.MathUtils.clamp(x, -235, 235);
     z = THREE.MathUtils.clamp(z, -235, 235);
 
+    // Central Grand Marble Water Fountain: exact visual outer marble rim (r = 18.60m, top y = 2.06m) + inner tiers (r = 8.4m)!
     const fDist = Math.hypot(x, z);
-    if (fDist < 17.2 && fDist > 0.01) {
-      x = (x / fDist) * 17.2;
-      z = (z / fDist) * 17.2;
+    const rimR = 18.60 + radius;
+    if (y < 1.92 && fDist < rimR && fDist > 0.01) {
+      x = (x / fDist) * rimR;
+      z = (z / fDist) * rimR;
+      hitJumpable = true;
+    } else if (y < 13.8 && fDist < 8.35 + radius && fDist > 0.01) {
+      x = (x / fDist) * (8.35 + radius);
+      z = (z / fDist) * (8.35 + radius);
     }
 
     for (const bc of this.city.buildingColliders) {
@@ -3412,11 +3416,25 @@ export class HighwayGame {
       }
     }
 
-    // First National Bank grand marble front steps (Downtown City only)
-    if (this.currentMapId === 'downtown' && x >= -118 && x <= -74 && z >= -87.5 && z <= -77.5) {
-      const stepT = THREE.MathUtils.clamp((-77.5 - z) / 5.0, 0, 1);
-      const stepY = 0.04 + stepT * 1.80;
-      if (stepY > baseY) baseY = stepY;
+    // Central Grand Marble Water Fountain: outer marble step (r=18.55..19.65 -> y=0.50), rim (r=16.7..18.6 -> y=2.06), water pool (r<16.8 -> y=1.24)!
+    const fDistSupp = Math.hypot(x, z);
+    if (fDistSupp <= 19.65 && fDistSupp >= 18.55) {
+      if (0.50 > baseY) baseY = 0.50;
+    } else if (fDistSupp < 18.65 && fDistSupp >= 16.65 && curY >= 1.65) {
+      if (2.06 > baseY) baseY = 2.06;
+    } else if (fDistSupp < 16.65 && fDistSupp >= 8.35 && curY >= 0.90) {
+      if (1.24 > baseY) baseY = 1.24;
+    }
+
+    // First National Bank grand marble front steps & raised platform (x: -118..-74, z: -114..-77.5)!
+    if (x >= -118 && x <= -74 && z >= -114 && z <= -77.5) {
+      if (z >= -82.5) {
+        const stepT = THREE.MathUtils.clamp((-77.5 - z) / 5.0, 0, 1);
+        const stepY = 0.04 + stepT * 1.80;
+        if (stepY > baseY) baseY = stepY;
+      } else if (curY >= 1.48) {
+        if (1.84 > baseY) baseY = 1.84;
+      }
     }
 
     // Allow jumping & standing cleanly ON TOP of concrete sidewalk barriers, hedges, benches, planters & cars!
@@ -3492,22 +3510,18 @@ export class HighwayGame {
     };
 
     if (!this.insidePortal) {
-      // 0. Flyable Rooftop Getaway Helicopter (on Downtown -> cutscene to Palm Bay Island! On Island -> free flight!)
+      // 0. Flyable Rooftop Getaway Helicopter over Downtown City!
       if (this.playerHeli && Math.abs(f.y - this.heli.y) <= 4.5) {
-        const heliLabel = this.currentMapId === 'downtown'
-          ? '[E / G] FLY TO PALM BAY ISLAND 🚁'
-          : '[E / G] FLY HELICOPTER 🚁';
         consider(
-          { type: 'helicopter', prompt: heliLabel },
+          { type: 'helicopter', prompt: '[E / G] FLY HELICOPTER 🚁' },
           this.heli.x, this.heli.y + 1.4, this.heli.z, 6.4
         );
       }
-      // 0b. Roof Stair Access Bulkhead back down into Apex West Tower (Downtown) or Grand Palm Resort (Island)
+      // 0b. Roof Stair Access Bulkhead back down into Apex West Tower
       const hp = this.getActiveHelipad();
       if (f.y > hp.y - 4.0 && hp.bulkheadX !== undefined) {
-        const bName = this.currentMapId === 'island' ? 'GRAND PALM RESORT' : 'APEX TOWER';
         consider(
-          { type: 'enter_roof_stairs', prompt: `[E] TAKE STAIRS DOWN INTO ${bName}` },
+          { type: 'enter_roof_stairs', prompt: '[E] TAKE STAIRS DOWN INTO APEX TOWER' },
           hp.bulkheadX, hp.y + 1.4, hp.bulkheadZ, 5.2
         );
       }
@@ -3884,8 +3898,14 @@ export class HighwayGame {
     if (!u) return;
     u.stridePhase += dt * (moving ? 11.5 : 2.4);
     if (u.bones) {
-      // Real 11-bone skeletal leg, knee, arm, elbow, torso & head animation!
-      animateHumanoidBones(u.bones, u.stridePhase, moving ? 1.02 : 0, !fc.onGround);
+      // Real 11-bone skeletal leg, knee, arm, elbow, torso & head animation (including realistic velocity-driven jump!)
+      animateHumanoidBones(u.bones, u.stridePhase, moving ? 1.02 : 0, !fc.onGround, {
+        vy: fc.vy || 0,
+        landTimer: 0,
+        landPower: 0,
+        dt,
+        leadSign: Math.sin(u.stridePhase) >= 0 ? 1 : -1
+      });
       if (u.modelPivot) {
         u.modelPivot.position.y = 0;
         u.modelPivot.rotation.set(0, 0, 0);
@@ -3960,13 +3980,27 @@ export class HighwayGame {
     const moveSpeed = (k.sprint ? 5.4 : 2.2) * boostMult;
     let moving = false;
 
-    // Jump & Gravity FIRST so jumping while sprinting cleanly vaults over 0.94m concrete sidewalk walls & couches!
+    // Realistic Countermovement Jump: 0.15s knee-bend + arm-backswing anticipation, then explosive liftoff!
     const prevFootY = f.y;
-    if (k.jump && f.onGround) {
-      f.vy = this.activeEffects.turbo > 0 ? 9.4 : this.activeEffects.slow > 0 ? 6.2 : 7.9;
-      f.onGround = false;
+    const WINDUP_DUR = 0.15;
+    if (f.landTimer > 0) f.landTimer = Math.max(0, f.landTimer - dt);
+    if (f.jumpWindup > 0) {
+      f.jumpWindup += dt;
+      if (f.jumpWindup >= WINDUP_DUR) {
+        f.jumpWindup = 0;
+        if (f.onGround) {
+          f.vy = this.activeEffects.turbo > 0 ? 8.8 : this.activeEffects.slow > 0 ? 6.0 : 7.55;
+          f.onGround = false;
+          f.landTimer = 0;
+          const uAv = this.playerAvatar && this.playerAvatar.userData;
+          f.jumpLeadSign = uAv && Math.sin(uAv.stridePhase || 0) >= 0 ? 1 : -1;
+        }
+      }
+    } else if (k.jump && f.onGround) {
+      f.jumpWindup = 0.001;
+      f.landTimer = 0;
     }
-    f.vy -= 19.5 * dt;
+    f.vy -= 21.2 * dt;
     f.y += f.vy * dt;
 
     // Solid overhead concrete ceiling check (blocks jumping on parked garage cars to clip through the floor above!)
@@ -3995,10 +4029,17 @@ export class HighwayGame {
 
     if (f.y <= supportY + 0.06 && f.vy <= 0.5) {
       const dropDist = !wasOnGround ? (f.peakAirY - supportY) : 0;
+      const impactVy = !wasOnGround ? Math.abs(f.vy) : 0;
       f.y = supportY;
       f.vy = 0;
       f.onGround = true;
       f.peakAirY = supportY;
+
+      // Trigger realistic knee-bend landing absorption & subtle First-Person touchdown dip!
+      if (!wasOnGround && (dropDist >= 0.35 || impactVy >= 3.2)) {
+        f.landTimer = 0.24;
+        f.landPower = THREE.MathUtils.clamp(0.45 + dropDist * 0.28, 0.45, 1.0);
+      }
 
       // Fall Damage! Drops >= 5.2m (2+ Parking Garage floors or building ledges) cost 1 heart; skyscraper falls >= 18m cost 2 hearts!
       if (dropDist >= 5.2) {
@@ -4075,15 +4116,20 @@ export class HighwayGame {
     this._updateIndoorCivilians(dt);
     this._animateCarDrivers(dt, 0);
 
-    // Subtle realistic first-person walking/sprinting head-bob!
+    // Subtle realistic first-person walking/sprinting head-bob + tactile landing knee-bend dip!
     if (moving && f.onGround) {
       f.bobPhase += dt * (k.sprint ? 13.5 : 9.2);
     } else {
       f.bobPhase = 0;
     }
-    const bobY = moving && f.onGround ? Math.sin(f.bobPhase) * 0.055 : 0;
+    const bobY = moving && f.onGround && f.jumpWindup === 0 ? Math.sin(f.bobPhase) * 0.055 : 0;
+    const windupT = f.jumpWindup > 0 ? THREE.MathUtils.clamp(f.jumpWindup / WINDUP_DUR, 0, 1) : 0;
+    const windupDip = windupT > 0 ? -Math.sin(windupT * Math.PI * 0.72) * 0.11 : 0;
+    const landDip = f.landTimer > 0
+      ? -Math.sin(THREE.MathUtils.clamp(f.landTimer / 0.24, 0, 1) * Math.PI) * 0.13 * (f.landPower || 0.7)
+      : 0;
 
-    // Sync your sculpted 3D Player Character Avatar with real moving legs, knees, arms & elbows!
+    // Sync your sculpted 3D Player Character Avatar with real moving legs, knees, arms, elbows (forward & backward!) & countermovement jump!
     if (this.playerAvatar) {
       this.playerAvatar.visible = true;
       this.playerAvatar.position.set(f.x, f.y, f.z);
@@ -4091,14 +4137,25 @@ export class HighwayGame {
       const u = this.playerAvatar.userData;
       if (u.fullMesh) u.fullMesh.visible = this.footThirdPerson;
       if (u.fpBodyMesh) u.fpBodyMesh.visible = !this.footThirdPerson;
-      u.stridePhase += dt * (moving ? (k.sprint ? 13.5 : 9.4) : 2.2);
+      const walkingBack = moving && moveFwd < 0 && Math.abs(moveFwd) >= Math.abs(moveRight);
+      const moveDir = walkingBack ? -1 : 1;
+      u.stridePhase += dt * (moving ? (k.sprint ? 13.5 : 9.4) * moveDir : 2.2);
       const spdRatio = moving ? (k.sprint ? 1.15 : 0.72) : 0;
-      animateHumanoidBones(u.fullBones, u.stridePhase, spdRatio, !f.onGround);
-      animateHumanoidBones(u.fpBones, u.stridePhase, spdRatio, !f.onGround);
+      const jumpAnim = {
+        vy: f.vy,
+        windupT,
+        landTimer: f.landTimer,
+        landPower: f.landPower,
+        dt,
+        leadSign: f.jumpLeadSign || 1,
+        moveDir
+      };
+      animateHumanoidBones(u.fullBones, u.stridePhase, spdRatio, !f.onGround, jumpAnim);
+      animateHumanoidBones(u.fpBones, u.stridePhase, spdRatio, !f.onGround, jumpAnim);
     }
 
     // Update True First-Person Camera (or optional Over-the-Shoulder 3rd-Person when toggled with C)!
-    const eyeY = f.y + 1.66 + bobY;
+    const eyeY = f.y + 1.66 + bobY + windupDip + landDip;
     const cosP = Math.cos(f.pitch);
     const sinP = Math.sin(f.pitch);
     const lookX = -sinY * cosP;
@@ -4936,11 +4993,11 @@ export class HighwayGame {
       if (z < -168) { z = -168; bumped = true; }
       if (z > 168) { z = 168; bumped = true; }
 
-      // Central Grand Water Fountain / Emerald Lagoon basin
+      // Central Grand Water Fountain marble basin & outer step (exact visual radius 19.6m + car clearance!)
       const fDist = Math.hypot(x, z);
-      if (fDist < 18.6 && fDist > 0.001) {
-        x = (x / fDist) * 18.6;
-        z = (z / fDist) * 18.6;
+      if (fDist < 20.5 && fDist > 0.001) {
+        x = (x / fDist) * 20.5;
+        z = (z / fDist) * 20.5;
         bumped = true;
       }
 
@@ -4977,9 +5034,11 @@ export class HighwayGame {
         }
       }
 
-      // Broken/crashed cars lying on the street
+      // Crashed wrecks AND stopped/slow traffic cars queued behind a crash (never phase through stopped cars!)
       for (const obs of this.obstacles) {
-        if (!obs || !obs.visible || !obs.userData || !obs.userData.hit || obs.position.y > 1.85) continue;
+        if (!obs || !obs.visible || !obs.userData || obs.position.y > 1.85) continue;
+        const isStoppedOrWreck = !!obs.userData.hit || (obs.userData.curSpeed ?? 16) <= 3.5;
+        if (!isStoppedOrWreck) continue;
         if (Math.abs(obs.position.x - x) > 5.5 || Math.abs(obs.position.z - z) > 5.5) continue;
         const c = Math.abs(Math.cos(obs.rotation.y));
         const s = Math.abs(Math.sin(obs.rotation.y));
@@ -5601,6 +5660,7 @@ export class HighwayGame {
       }
 
       const curSpd = blockedAhead ? 0 : spd;
+      u.curSpeed = curSpd;
       if (u.tailMat) u.tailMat.emissiveIntensity = blockedAhead ? 8.5 : 3.2;
 
       car.position.x += ch.fx * curSpd * dt;
@@ -5626,9 +5686,11 @@ export class HighwayGame {
             u.lastTurnKey = key;
             const leftH = (u.dirHeadingIdx + 3) % 4;
             const rightH = (u.dirHeadingIdx + 1) % 4;
-            const nextHIdx = canGo(rightH) ? rightH : leftH;
+            const turningRight = canGo(rightH);
+            const nextHIdx = turningRight ? rightH : leftH;
             const nextH = HEADINGS[nextHIdx];
             u.dirHeadingIdx = nextHIdx;
+            u.turnSteer = turningRight ? 1.0 : -1.0;
             u.roadGridIdx = nextH.axis === 'ns' ? interGX : interGZ;
             u.laneOffset = LANES[2 + (i % 2)];
             const newCenter = gridIndexToWorld(u.roadGridIdx);

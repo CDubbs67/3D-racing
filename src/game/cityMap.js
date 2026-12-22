@@ -1088,9 +1088,13 @@ export class CityMap {
       const bz = Math.sin(ba) * 20.6;
       const bench = this._createParkBench();
       bench.position.set(bx, 0, bz);
-      bench.rotation.y = Math.atan2(-Math.cos(ba), -Math.sin(ba));
+      const bRot = Math.atan2(-Math.cos(ba), -Math.sin(ba));
+      bench.rotation.y = bRot;
       plaza.add(bench);
-      this._addWorldBox(bx, 0.04, bz, 1.85, 0.95, 1.85, true);
+      // Tight oriented footprint matching the actual 2.2m x 0.58m wooden bench (zero invisible air wall!)
+      const bCos = Math.abs(Math.cos(bRot));
+      const bSin = Math.abs(Math.sin(bRot));
+      this._addWorldBox(bx, 0.04, bz, 2.20 * bCos + 0.58 * bSin, 0.92, 2.20 * bSin + 0.58 * bCos, true);
     }
 
     this.scene.add(plaza);
@@ -1185,12 +1189,25 @@ export class CityMap {
         h,
         isOuter: false
       });
+      const podiumH = Math.min(4.2, h * 0.2);
+      const pwFull = w * 1.04;
+      const pdFull = d * 1.04;
+      // Exact ground-floor podium collider matching the 1.04x podium skirt flush to the inch!
+      this.buildingColliders.push({
+        minX: parent.position.x + x - pwFull * 0.5,
+        maxX: parent.position.x + x + pwFull * 0.5,
+        minZ: parent.position.z + z - pdFull * 0.5,
+        maxZ: parent.position.z + z + pdFull * 0.5,
+        minY: 0,
+        maxY: podiumH
+      });
+      // Tower shaft collider above the podium
       this.buildingColliders.push({
         minX: parent.position.x + x - w * 0.5,
         maxX: parent.position.x + x + w * 0.5,
         minZ: parent.position.z + z - d * 0.5,
         maxZ: parent.position.z + z + d * 0.5,
-        minY: 0,
+        minY: podiumH,
         maxY: h + 0.5
       });
       if (setback && h > 24) {
@@ -1204,9 +1221,6 @@ export class CityMap {
         });
       }
       const isGlass = facadeIdx < 2;
-      const podiumH = Math.min(4.2, h * 0.2);
-      const pwFull = w * 1.04;
-      const pdFull = d * 1.04;
       // Open-top podium skirt + narrow exterior perimeter ledge (zero horizontal slab slicing ground-floor lobbies/stairs!)
       const podium = new THREE.Mesh(makeHollowBoxGeo(pwFull, podiumH, pdFull, true, false), this.darkMarbleMat);
       podium.position.set(x, podiumH * 0.5, z);
@@ -1296,7 +1310,11 @@ export class CityMap {
       const bankHall = new THREE.Mesh(new THREE.BoxGeometry(36, 17, 26), this.civicStoneMat);
       bankHall.position.set(12, 10.3, 8);
       blk.add(bankHall);
-      this.buildingColliders.push({ minX: -114, maxX: -78, minZ: -113, maxZ: -87 });
+      this.buildingColliders.push({ minX: -114, maxX: -78, minZ: -113, maxZ: -87, minY: 0, maxY: 20.5 });
+      // Solid West, East & North marble platform walls (front South stairs remain open to climb cleanly up to y = 1.84!)
+      this._addWorldBox(-117.7, 0.04, -98.5, 0.7, 1.80, 31.0, true);
+      this._addWorldBox(-74.3, 0.04, -98.5, 0.7, 1.80, 31.0, true);
+      this._addWorldBox(-96.0, 0.04, -113.7, 44.0, 1.80, 0.7, true);
 
       // Recessed glowing bronze grand bank double lobby doorway with handles
       this._addExteriorDoor(blk, 12, 1.8, 21.05, 0, 5.2, 5.6, this.bronzeMat);
@@ -1552,7 +1570,7 @@ export class CityMap {
       const cafe = new THREE.Mesh(new THREE.BoxGeometry(20, 9.5, 20), this.facadeMats[2]);
       cafe.position.set(-24, 4.75, 24);
       blk.add(cafe);
-      this.buildingColliders.push({ minX: 74, maxX: 94, minZ: 14, maxZ: 34 });
+      this.buildingColliders.push({ minX: 74, maxX: 94, minZ: 14, maxZ: 34, minY: 0, maxY: 9.6 });
       const awning = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.45, 3.6), this.cafeAwningMat);
       awning.position.set(-24, 4.3, 34.8);
       awning.rotation.x = 0.28;
@@ -1567,6 +1585,7 @@ export class CityMap {
       const cafePalm = this._createHyperPalmTree(9.5);
       cafePalm.position.set(-37, 0, 37);
       blk.add(cafePalm);
+      this._addWorldBox(blk.position.x - 37, 0.04, blk.position.z + 37, 0.7, 4.5, 0.7, false);
 
       // Rear Office Tower
       addOfficeBuilding(blk, 16, 26, 26, 28, 24, 1, true);
@@ -1594,7 +1613,7 @@ export class CityMap {
       const mall = new THREE.Mesh(new THREE.BoxGeometry(36, 13, 30), this.facadeMats[3]);
       mall.position.set(-20, 6.5, 16);
       blk.add(mall);
-      this.buildingColliders.push({ minX: -146, maxX: -110, minZ: 109, maxZ: 139 });
+      this.buildingColliders.push({ minX: -146, maxX: -110, minZ: 109, maxZ: 139, minY: 0, maxY: 13.1 });
       this._addExteriorDoor(blk, -20, 0, 0.9, Math.PI, 6.2, 3.8, this.steelMat);
       const dome = new THREE.Mesh(new THREE.SphereGeometry(12, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), this.glassMat);
       dome.position.set(-20, 13, 16);
@@ -1609,6 +1628,7 @@ export class CityMap {
         const palm = this._createHyperPalmTree(10.5);
         palm.position.set(px, 0, pz);
         blk.add(palm);
+        this._addWorldBox(blk.position.x + px, 0.04, blk.position.z + pz, 0.7, 4.5, 0.7, false);
       }
     }
 
@@ -1622,7 +1642,7 @@ export class CityMap {
       const hosp = new THREE.Mesh(new THREE.BoxGeometry(32, 24, 26), this.hospitalMat);
       hosp.position.set(20, 12, 8);
       blk.add(hosp);
-      this.buildingColliders.push({ minX: 4, maxX: 36, minZ: 103, maxZ: 129 });
+      this.buildingColliders.push({ minX: 4, maxX: 36, minZ: 103, maxZ: 129, minY: 0, maxY: 24.1 });
       this._addExteriorDoor(blk, 20, 0, -5.12, Math.PI, 5.6, 3.5, this.steelMat);
       const ambCanopy = new THREE.Mesh(new THREE.BoxGeometry(14, 0.6, 7), this.steelMat);
       ambCanopy.position.set(20, 4.6, -8.5);
@@ -1646,7 +1666,7 @@ export class CityMap {
       const hall = new THREE.Mesh(new THREE.BoxGeometry(34, 16, 26), this.civicStoneMat);
       hall.position.set(-20, 8, -12);
       blk.add(hall);
-      this.buildingColliders.push({ minX: -37, maxX: -3, minZ: 83, maxZ: 109 });
+      this.buildingColliders.push({ minX: -37, maxX: -3, minZ: 83, maxZ: 109, minY: 0, maxY: 16.1 });
       this._addExteriorDoor(blk, -20, 0, -25.12, Math.PI, 5.2, 4.4, this.bronzeMat);
       for (let c = 0; c < 4; c++) {
         const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.78, 14, 10), this.marbleMat);
@@ -2011,7 +2031,7 @@ export class CityMap {
         (Math.abs(x) === 210 && Math.abs(z) <= 180);
       if (isFirstRing) {
         this.extraInteriorBuildings.push({ x, z, w, d, h, isOuter: true });
-        this.buildingColliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5 });
+        this.buildingColliders.push({ minX: x - w * 0.5, maxX: x + w * 0.5, minZ: z - d * 0.5, maxZ: z + d * 0.5, minY: 0, maxY: h });
         // Add an exterior entrance door facing inward toward the outer Ring Boulevard!
         if (z === -210) this._addExteriorDoor(this.scene, x, 0.04, z + d * 0.5 + 0.06, 0, 4.2, 3.3);
         else if (z === 210) this._addExteriorDoor(this.scene, x, 0.04, z - d * 0.5 - 0.06, Math.PI, 4.2, 3.3);

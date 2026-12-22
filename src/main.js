@@ -2,11 +2,6 @@ import { AVENUE_COORDS, MAP_LANDMARKS } from './game/cityMap.js';
 import { HighwayGame } from './game/HighwayGame.js';
 
 const canvas = document.getElementById('game-canvas');
-const gamePassScreen = document.getElementById('game-pass-screen');
-const gamePassInput = document.getElementById('game-pass-input');
-const gamePassError = document.getElementById('game-pass-error');
-const btnGamePassSubmit = document.getElementById('btn-game-pass-submit');
-const GAME_PASSWORD = 'jonathanimadethisgame';
 const devicePromptScreen = document.getElementById('device-prompt-screen');
 const btnSwitchDevice = document.getElementById('btn-switch-device');
 const startScreen = document.getElementById('start-screen');
@@ -15,11 +10,6 @@ const garageScreen = document.getElementById('garage-screen');
 const hud = document.getElementById('hud');
 const livesHud = document.getElementById('lives-hud');
 const sirenVignette = document.getElementById('siren-vignette');
-const cutsceneOverlay = document.getElementById('cutscene-overlay');
-const cutsceneFade = document.getElementById('cutscene-fade');
-const cutsceneTitle = document.getElementById('cutscene-title');
-const cutsceneSub = document.getElementById('cutscene-sub');
-const mapCards = Array.from(document.querySelectorAll('.map-card'));
 const fpsMeter = document.getElementById('fps-meter');
 const touchJoystick = document.getElementById('touch-joystick');
 const touchJoystickKnob = document.getElementById('touch-joystick-knob');
@@ -225,22 +215,6 @@ const game = new HighwayGame(canvas, {
     fpsMeter.classList.toggle('low', fps < 30);
     fpsMeter.classList.toggle('mid', fps >= 30 && fps < 50);
   },
-  onCutsceneUpdate(info) {
-    if (!cutsceneOverlay) return;
-    const active = !!(info && info.active);
-    cutsceneOverlay.classList.toggle('hidden', !active);
-    document.body.classList.toggle('in-cutscene', active);
-    if (active) {
-      if (cutsceneFade) cutsceneFade.style.opacity = String((info.fade || 0).toFixed(3));
-      if (cutsceneTitle && info.title) cutsceneTitle.textContent = info.title;
-      if (cutsceneSub && info.subtitle) cutsceneSub.textContent = info.subtitle;
-    } else if (cutsceneFade) {
-      cutsceneFade.style.opacity = '0';
-    }
-  },
-  onMapChange(selectedId) {
-    syncMapCards(selectedId);
-  },
   onStateChange(state) {
     if (state === 'playing') {
       startScreen.classList.add('hidden');
@@ -406,27 +380,9 @@ const game = new HighwayGame(canvas, {
     }
     gameoverScreen.classList.remove('hidden');
     document.body.classList.remove('in-gameplay', 'in-cutscene');
-    if (cutsceneOverlay) cutsceneOverlay.classList.add('hidden');
-    syncMapCards(game.getSelectedMap());
     resetJoystick();
   }
 });
-
-function syncMapCards(selectedId) {
-  for (const card of mapCards) {
-    card.classList.toggle('active', card.dataset.mapId === selectedId);
-  }
-}
-
-for (const card of mapCards) {
-  card.addEventListener('click', () => {
-    const id = card.dataset.mapId;
-    if (!id) return;
-    game.setSelectedMap(id);
-    syncMapCards(id);
-  });
-}
-syncMapCards(game.getSelectedMap());
 
 // --- Garage Shop Rendering & Interaction ---
 function syncCoinBadges() {
@@ -742,9 +698,6 @@ const heliKeyMap = {
 };
 
 window.addEventListener('keydown', (e) => {
-  if (gamePassScreen && !gamePassScreen.classList.contains('hidden')) {
-    return;
-  }
   if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) {
     return;
   }
@@ -846,34 +799,6 @@ window.addEventListener('keyup', (e) => {
     game.setInput(keyMap[e.code], false);
   }
 });
-
-// --- Startup Game Password Gate ---
-function submitGamePassword() {
-  const val = gamePassInput ? gamePassInput.value.trim() : '';
-  if (val === GAME_PASSWORD) {
-    if (gamePassScreen) gamePassScreen.classList.add('hidden');
-    if (gamePassError) gamePassError.classList.add('hidden');
-    if (gamePassInput) gamePassInput.blur();
-    if (devicePromptScreen) devicePromptScreen.classList.remove('hidden');
-  } else {
-    if (gamePassError) gamePassError.classList.remove('hidden');
-    if (gamePassInput) {
-      gamePassInput.value = '';
-      gamePassInput.focus();
-    }
-  }
-}
-
-if (btnGamePassSubmit) btnGamePassSubmit.addEventListener('click', submitGamePassword);
-if (gamePassInput) {
-  gamePassInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      submitGamePassword();
-    }
-  });
-  setTimeout(() => gamePassInput.focus(), 60);
-}
 
 // --- Device Selection (Phone / Tablet vs Computer) ---
 function setDeviceMode(phone) {
