@@ -417,7 +417,7 @@ export function mergeGeosSimple(geos) {
  * Collapses all static descendant Meshes of a Group into ONE merged Mesh per shared Material,
  * slashing 50-80 draw calls per vehicle down to ~7-10 with ZERO visual difference!
  */
-function mergeGroupMeshesByMaterial(root, skipSet = new Set(), castShadow = false, receiveShadow = false) {
+export function mergeGroupMeshesByMaterial(root, skipSet = new Set(), castShadow = false, receiveShadow = false) {
   root.updateMatrixWorld(true);
   const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const buckets = new Map();
@@ -3789,34 +3789,78 @@ export function poseHumanoidSeated(bones, phase = 0, mode = 'sit', steerAngle = 
 export function poseHumanoidDive(bones, t = 0) {
   if (!bones) return;
   const p = THREE.MathUtils.clamp(t, 0, 1);
-  if (p < 0.52) {
-    const a = Math.sin((p / 0.52) * Math.PI);
-    bones.hips.position.set(0, 0.88 - a * 0.10, 0);
+  if (p < 0.55) {
+    // Athletic sideways dive leap (kept safely ABOVE ground -> knees & hands NEVER clip into sidewalk!)
+    const a = Math.sin((p / 0.55) * Math.PI);
+    bones.hips.position.set(0, 0.90 - a * 0.04, 0);
     bones.hips.rotation.set(0, 0, 0);
-    bones.spine.rotation.set(-0.22 * a, 0, 0);
-    bones.head.rotation.set(0.32 * a, 0, 0);
-    bones.armLU.rotation.set(1.55 * a + 0.35, 0, -0.22 * a);
-    bones.armLL.rotation.set(0.55 * a + 0.18, 0, 0);
-    bones.armRU.rotation.set(1.55 * a + 0.35, 0, 0.22 * a);
-    bones.armRL.rotation.set(0.55 * a + 0.18, 0, 0);
-    bones.legLU.rotation.set(-0.35 * a, 0, 0.12);
-    bones.legLL.rotation.set(-0.85 * a, 0, -0.04);
-    bones.legRU.rotation.set(0.28 * a, 0, -0.12);
-    bones.legRL.rotation.set(-1.10 * a, 0, 0.04);
+    bones.spine.rotation.set(-0.24 * a, 0, 0);
+    bones.head.rotation.set(0.28 * a, 0, 0);
+    bones.armLU.rotation.set(1.15 * a + 0.22, 0, -0.28 * a);
+    bones.armLL.rotation.set(0.65 * a + 0.15, 0, 0);
+    bones.armRU.rotation.set(1.15 * a + 0.22, 0, 0.28 * a);
+    bones.armRL.rotation.set(0.65 * a + 0.15, 0, 0);
+    bones.legLU.rotation.set(0.35 * a, 0, 0.10);
+    bones.legLL.rotation.set(-0.95 * a, 0, -0.04);
+    bones.legRU.rotation.set(-0.15 * a, 0, -0.10);
+    bones.legRL.rotation.set(-0.85 * a, 0, 0.04);
   } else {
-    const r = 1 - (p - 0.52) / 0.48; // 1 -> 0 smoothly back to standing!
-    bones.hips.position.set(0, 0.88 - r * 0.24, 0);
+    // Clean upright athletic landing crouch & immediate recovery onto feet (zero ground clipping!)
+    const r = 1 - (p - 0.55) / 0.45;
+    bones.hips.position.set(0, 0.88 - r * 0.12, 0);
     bones.hips.rotation.set(0, 0, 0);
-    bones.spine.rotation.set(-0.32 * r, 0, 0);
-    bones.head.rotation.set(0.20 * r, 0, 0);
-    bones.armLU.rotation.set(0.95 * r, 0, -0.14 * r);
-    bones.armLL.rotation.set(0.85 * r + 0.08, 0, 0);
-    bones.armRU.rotation.set(0.95 * r, 0, 0.14 * r);
-    bones.armRL.rotation.set(0.85 * r + 0.08, 0, 0);
-    bones.legLU.rotation.set(0.88 * r, 0, 0.12);
-    bones.legLL.rotation.set(-1.25 * r, 0, -0.04);
-    bones.legRU.rotation.set(0.52 * r, 0, -0.12);
-    bones.legRL.rotation.set(-0.95 * r, 0, 0.04);
+    bones.spine.rotation.set(-0.22 * r, 0, 0);
+    bones.head.rotation.set(0.16 * r, 0, 0);
+    bones.armLU.rotation.set(0.62 * r, 0, -0.18 * r);
+    bones.armLL.rotation.set(0.68 * r, 0, 0);
+    bones.armRU.rotation.set(0.62 * r, 0, 0.18 * r);
+    bones.armRL.rotation.set(0.68 * r, 0, 0);
+    bones.legLU.rotation.set(0.42 * r, 0, 0.06);
+    bones.legLL.rotation.set(-0.68 * r, 0, -0.03);
+    bones.legRU.rotation.set(0.26 * r, 0, -0.06);
+    bones.legRL.rotation.set(-0.54 * r, 0, 0.03);
+  }
+}
+
+/**
+ * Post-Dive Civilian Reaction Animation:
+ * - Phase 1 (0.00..0.48): Briskly brushes dust off chest, shirt & pants with both hands!
+ * - Phase 2 (0.48..1.00): Raises right fist & shakes arm angrily yelling at the driver!
+ */
+export function poseHumanoidDustAndYell(bones, progress = 0, yellAtPlayer = true) {
+  if (!bones) return;
+  const p = THREE.MathUtils.clamp(progress, 0, 1);
+  bones.hips.position.set(0, 0.88, 0);
+  bones.hips.rotation.set(0, 0, 0);
+  bones.legLU.rotation.set(0.04, 0, 0.05);
+  bones.legLL.rotation.set(-0.06, 0, -0.02);
+  bones.legRU.rotation.set(-0.04, 0, -0.05);
+  bones.legRL.rotation.set(-0.06, 0, 0.02);
+
+  if (p < 0.48 || !yellAtPlayer) {
+    // Brisk alternating dust-off swipe across chest & legs while looking slightly down at clothes!
+    const t = (p / 0.48) * Math.PI * 5.0;
+    const swL = Math.sin(t);
+    const swR = Math.sin(t + Math.PI);
+    bones.spine.rotation.set(-0.14, swL * 0.06, 0);
+    bones.head.rotation.set(-0.24, swL * 0.08, 0);
+    bones.armLU.rotation.set(0.62 + swL * 0.28, 0, 0.24 + swL * 0.12);
+    bones.armLL.rotation.set(1.05 + swL * 0.35, 0, 0);
+    bones.armRU.rotation.set(0.62 + swR * 0.28, 0, -0.24 - swR * 0.12);
+    bones.armRL.rotation.set(1.05 + swR * 0.35, 0, 0);
+  } else {
+    // Angry fist-shake & shouting at the car that almost hit them!
+    const yt = ((p - 0.48) / 0.52);
+    const shake = Math.sin(yt * Math.PI * 7.5);
+    const fade = Math.sin(Math.min(1, yt * 1.15) * Math.PI);
+    bones.spine.rotation.set(-0.10 - 0.06 * Math.abs(shake), -0.14 * fade, 0);
+    bones.head.rotation.set(0.14 + shake * 0.10, 0, 0);
+    // Right arm raised high shaking fist forward angrily!
+    bones.armRU.rotation.set(2.15 * fade + shake * 0.34, 0, -0.18 * fade);
+    bones.armRL.rotation.set(0.75 * fade + shake * 0.22, 0, 0);
+    // Left arm gesturing out indignantly
+    bones.armLU.rotation.set(0.55 * fade - shake * 0.16, 0, -0.36 * fade);
+    bones.armLL.rotation.set(0.82 * fade, 0, 0);
   }
 }
 

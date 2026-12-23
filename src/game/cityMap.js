@@ -15,6 +15,7 @@ import {
   createHedgeTexture,
   createHelipadTexture,
   createHospitalFacadeTexture,
+  createHyperChristmasWreathTexture,
   createHyperGrassPBRMaps,
   createHyperLeafFoliageTexture,
   createHyperPineBoughTexture,
@@ -180,6 +181,7 @@ export class CityMap {
     this._buildParkingLots();
     this._buildOuterSkylineBackdrop();
     this._mergeStaticCityByMaterial();
+    this._buildInstancedAnimatedDoors();
     this._buildMapBoundaryDome();
     // Lazy-build interiors ONLY when entering Spectate or On-Foot Mode -> 0 startup & driving lag!
     this.interiors = null;
@@ -209,6 +211,7 @@ export class CityMap {
       root.traverse((obj) => {
         if (lotGroups.has(obj) || isAnimatedDoorLeaf(obj)) return;
         if (!obj.isMesh || obj.isInstancedMesh || obj.isSkinnedMesh) return;
+        if (obj.children && obj.children.length > 0) return; // Never remove a mesh that parents other visible meshes!
         const mat = obj.material;
         if (!mat || Array.isArray(mat)) return;
 
@@ -273,14 +276,18 @@ export class CityMap {
       this.interiors.visible = !!visible;
     }
     // Toggle see-through exterior window glass & storefront doors when interiors are active (On-Foot/Spectate),
-    // while keeping warm solid architectural glass during high-speed driving for locked 60 FPS!
+    // while keeping crisp sky-blue reflective architectural glass (NEVER black, NEVER blown-out white!) in Car Mode!
     if (this.extWindowGlassMat) {
       const wantTrans = !!visible;
       if (this.extWindowGlassMat.transparent !== wantTrans) {
         this.extWindowGlassMat.transparent = wantTrans;
-        this.extWindowGlassMat.opacity = wantTrans ? 0.52 : 1.0;
+        this.extWindowGlassMat.opacity = wantTrans ? 0.44 : 1.0;
         this.extWindowGlassMat.depthWrite = !wantTrans;
-        this.extWindowGlassMat.emissiveIntensity = wantTrans ? 0.28 : 0.72;
+        this.extWindowGlassMat.color.setHex(wantTrans ? 0xaad6f5 : 0x6ea8dc);
+        this.extWindowGlassMat.emissive.setHex(wantTrans ? 0x101e2e : 0x3a5c80);
+        this.extWindowGlassMat.emissiveIntensity = wantTrans ? 0.14 : 0.56;
+        this.extWindowGlassMat.roughness = wantTrans ? 0.08 : 0.16;
+        this.extWindowGlassMat.metalness = wantTrans ? 0.30 : 0.38;
         this.extWindowGlassMat.needsUpdate = true;
       }
     }
@@ -288,9 +295,13 @@ export class CityMap {
       const wantTrans = !!visible;
       if (this.doorGlassMat.transparent !== wantTrans) {
         this.doorGlassMat.transparent = wantTrans;
-        this.doorGlassMat.opacity = wantTrans ? 0.56 : 1.0;
+        this.doorGlassMat.opacity = wantTrans ? 0.46 : 1.0;
         this.doorGlassMat.depthWrite = !wantTrans;
-        this.doorGlassMat.emissiveIntensity = wantTrans ? 0.30 : 0.85;
+        this.doorGlassMat.color.setHex(wantTrans ? 0xaad6f5 : 0x72acdf);
+        this.doorGlassMat.emissive.setHex(wantTrans ? 0x101e2e : 0x3e6288);
+        this.doorGlassMat.emissiveIntensity = wantTrans ? 0.14 : 0.58;
+        this.doorGlassMat.roughness = wantTrans ? 0.08 : 0.16;
+        this.doorGlassMat.metalness = wantTrans ? 0.30 : 0.38;
         this.doorGlassMat.needsUpdate = true;
       }
     }
@@ -316,17 +327,22 @@ export class CityMap {
   }
 
   /**
-   * Distance-culls interior building groups so every visible building down the block shows its real interior through windows (210m radius!)
+   * Distance-culls interior building groups (110m radius) AND per-building interactive curtain panels (48m radius) for locked 60 FPS!
    */
   updateInteriors(camX, camZ) {
     if (!this.interiors || !this.interiors.visible) return;
-    const maxDistSq = 210 * 210;
+    const maxDistSq = 110 * 110;
+    const curtDistSq = 48 * 48;
     for (const grp of this.interiors.children) {
       const cx = grp.userData.cx ?? grp.position.x;
       const cz = grp.userData.cz ?? grp.position.z;
       const dx = cx - camX;
       const dz = cz - camZ;
-      grp.visible = dx * dx + dz * dz <= maxDistSq;
+      const dSq = dx * dx + dz * dz;
+      grp.visible = dSq <= maxDistSq;
+      if (grp.visible && grp.userData.curtainGroup) {
+        grp.userData.curtainGroup.visible = dSq <= curtDistSq;
+      }
     }
   }
 
@@ -337,7 +353,7 @@ export class CityMap {
     let best = null;
     let bestD = 999;
     for (const ed of this.exteriorDoors) {
-      if (!ed.leftHinge || !ed.rightHinge) continue;
+      if (ed.leafIdxL === undefined) continue;
       const d = Math.hypot(ed.x - wx, ed.z - wz);
       if (d < bestD && d < 5.5) {
         bestD = d;
@@ -491,21 +507,38 @@ export class CityMap {
       roughness: 0.2
     });
     const winGlassTex = createWindowGlassTexture();
+    // Crisp sky-blue reflective architectural glass in Car Mode (NEVER black, NEVER solid white!)
     this.doorGlassMat = new THREE.MeshStandardMaterial({
       map: winGlassTex,
-      color: 0xd8f0ff,
-      emissive: 0xffc66e,
-      emissiveIntensity: 0.85,
-      roughness: 0.08,
-      metalness: 0.32
+      color: 0x72acdf,
+      emissive: 0x3e6288,
+      emissiveIntensity: 0.58,
+      roughness: 0.16,
+      metalness: 0.38
     });
     this.extWindowGlassMat = new THREE.MeshStandardMaterial({
       map: winGlassTex,
-      color: 0xd8f0ff,
-      emissive: 0xffcc78,
-      emissiveIntensity: 0.72,
-      roughness: 0.06,
-      metalness: 0.36
+      color: 0x6ea8dc,
+      emissive: 0x3a5c80,
+      emissiveIntensity: 0.56,
+      roughness: 0.16,
+      metalness: 0.38
+    });
+    // Matching solid sky-blue reflective glass for unfurnished high skyscraper upper floors (windows all the way up!)
+    this.upperGlassMat = new THREE.MeshStandardMaterial({
+      map: winGlassTex,
+      color: 0x6ea8dc,
+      emissive: 0x3a5c80,
+      emissiveIntensity: 0.54,
+      roughness: 0.16,
+      metalness: 0.40
+    });
+    this.wreathCardMat = new THREE.MeshStandardMaterial({
+      map: createHyperChristmasWreathTexture(),
+      alphaTest: 0.32,
+      roughness: 0.56,
+      metalness: 0.14,
+      side: THREE.DoubleSide
     });
     // Temporary Christmas Event hyper-realistic shared PBR materials (auto-merged across all wreaths & plaza trees -> ~0 FPS cost!)
     this.pineBoughMat = new THREE.MeshStandardMaterial({
@@ -660,24 +693,35 @@ export class CityMap {
     return tex;
   }
 
-  _addSign(parent, title, subtitle, w, h, x, y, z, ry = 0, bg = '#101828', accent = '#ffcf48', textCol = '#ffffff') {
+  _addSign(parent, title, subtitle, w, h, x, y, z, ry = 0, bg = '#101828', accent = '#ffcf48', textCol = '#ffffff', doubleSided = false) {
     const tex = createLandmarkSignTexture(title, subtitle, bg, accent, textCol);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       emissiveMap: tex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.42,
-      roughness: 0.3
+      emissiveIntensity: 0.55,
+      roughness: 0.28
     });
+    // Use a Group wrapper so _mergeStaticCityByMaterial merges ONLY the dark frame without EVER deleting the textured sign face!
+    const grp = new THREE.Group();
+    grp.position.set(x, y, z);
+    grp.rotation.y = ry;
+    parent.add(grp);
+
     const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, h + 0.35, 0.25), this.darkMat);
-    frame.position.set(x, y, z);
-    frame.rotation.y = ry;
-    parent.add(frame);
+    grp.add(frame);
 
     const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     face.position.set(0, 0, 0.14);
-    frame.add(face);
-    return frame;
+    grp.add(face);
+
+    if (doubleSided) {
+      const faceBack = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+      faceBack.position.set(0, 0, -0.14);
+      faceBack.rotation.y = Math.PI;
+      grp.add(faceBack);
+    }
+    return grp;
   }
 
   /**
@@ -1391,7 +1435,7 @@ export class CityMap {
     g.position.set(x, y, z);
     g.rotation.y = ry;
 
-    // Open perimeter doorway frame (left jamb, right jamb, top lintel)
+    // Open perimeter doorway frame (left jamb, right jamb, top lintel + projecting awning -> statically merged for 0 extra draw calls!)
     const jambW = 0.26;
     for (const side of [-1, 1]) {
       const jamb = new THREE.Mesh(new THREE.BoxGeometry(jambW, h + 0.15, 0.32), fMat);
@@ -1401,99 +1445,13 @@ export class CityMap {
     const header = new THREE.Mesh(new THREE.BoxGeometry(w + jambW * 2, 0.28, 0.32), fMat);
     header.position.set(0, h + 0.14, 0);
     g.add(header);
-
-    // Real animated hinged left & right double glass doors (with pull handles & Christmas wreaths swinging right on each leaf!)
-    const leafW = w * 0.5 - 0.04;
-    const leafH = h - 0.10;
-    const buildLeaf = (side) => {
-      const hinge = new THREE.Group();
-      hinge.position.set(side * (w * 0.5), 0, 0.14);
-      hinge.userData.isAnimatedDoorLeaf = true;
-
-      const innerX = -side * (leafW * 0.5);
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(leafW, leafH), this.doorGlassMat);
-      glass.position.set(innerX, leafH * 0.5, 0.02);
-      hinge.add(glass);
-
-      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.08, leafH, 0.06), this.darkMat);
-      stile.position.set(-side * (leafW - 0.04), leafH * 0.5, 0.03);
-      hinge.add(stile);
-
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.10), this.goldMat);
-      handle.position.set(-side * (leafW - 0.24), h * 0.46, 0.06);
-      hinge.add(handle);
-
-      // Temporary Christmas Event: Hyper-Realistic Pine-Needle Wreath mounted right on each swinging door leaf!
-      if (CHRISTMAS_EVENT) {
-        const wy = Math.min(h - 0.72, Math.max(1.65, h * 0.58));
-        const baubleMats = [this.wreathBaubleRedMat, this.wreathGoldMat, this.wreathBaubleSilverMat];
-        const wr = new THREE.Group();
-        wr.position.set(innerX, wy, 0.08);
-
-        const core = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.052, 6, 14), this.wreathPineMat);
-        wr.add(core);
-        for (let s = 0; s < 10; s++) {
-          const a = (s / 10) * Math.PI * 2;
-          const sprig = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
-          sprig.position.set(Math.cos(a) * 0.26, Math.sin(a) * 0.26, 0.02 + (s % 2) * 0.025);
-          sprig.rotation.order = 'ZYX';
-          sprig.rotation.z = a - Math.PI * 0.14;
-          sprig.rotation.x = 0.28 + (s % 2) * 0.12;
-          sprig.scale.set(0.34, 0.36, 1.0);
-          wr.add(sprig);
-        }
-        const knot = new THREE.Mesh(new THREE.SphereGeometry(0.058, 7, 7), this.wreathRibbonMat);
-        knot.position.set(0, -0.31, 0.09);
-        wr.add(knot);
-        for (const bs of [-1, 1]) {
-          const loop = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.028, 7, 12), this.wreathRibbonMat);
-          loop.position.set(bs * 0.105, -0.29, 0.085);
-          loop.rotation.z = bs * 0.28;
-          loop.scale.set(1.25, 0.78, 0.65);
-          wr.add(loop);
-
-          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.24, 0.022), this.wreathRibbonMat);
-          tail.position.set(bs * 0.065, -0.45, 0.075);
-          tail.rotation.z = -bs * 0.24;
-          wr.add(tail);
-        }
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2 + 0.32;
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 7), baubleMats[k % 3]);
-          orb.position.set(Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0.095);
-          wr.add(orb);
-
-          const la = a + Math.PI / 6;
-          const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 5, 5), this.wreathLedMat);
-          led.position.set(Math.cos(la) * 0.35, Math.sin(la) * 0.35, 0.085);
-          wr.add(led);
-        }
-        for (let c = 0; c < 3; c++) {
-          const a = (c / 3) * Math.PI * 2 + 0.55;
-          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.10, 7), this.wreathPineConeMat);
-          cone.position.set(Math.cos(a) * 0.29, Math.sin(a) * 0.29, 0.09);
-          cone.rotation.z = a - Math.PI * 0.5;
-          cone.rotation.x = 0.45;
-          wr.add(cone);
-        }
-        hinge.add(wr);
-      }
-
-      g.add(hinge);
-      return hinge;
-    };
-
-    const leftHinge = buildLeaf(-1);
-    const rightHinge = buildLeaf(1);
-
-    // Sleek projecting entrance awning canopy above the doors
     const awning = new THREE.Mesh(new THREE.BoxGeometry(w + 1.1, 0.22, 1.35), fMat);
     awning.position.set(0, h + 0.18, 0.65);
     g.add(awning);
 
     parent.add(g);
 
-    // Register real world-space entrance door (with live animated hinges!) for First-Person On-Foot building entry!
+    // Register real world-space entrance door (batched into ONLY 3 InstancedMeshes for ALL 45 swinging double doors + 90 hyper-realistic wreaths -> 60 FPS!)
     const px = parent.position ? parent.position.x : 0;
     const py = parent.position ? parent.position.y : 0;
     const pz = parent.position ? parent.position.z : 0;
@@ -1502,15 +1460,114 @@ export class CityMap {
       y: py + y,
       z: pz + z,
       ry,
+      w,
+      h,
       nx: Math.sin(ry),
       nz: Math.cos(ry),
-      leftHinge,
-      rightHinge,
       curAngle: 0,
       targetAngle: 0,
       closeTimer: 0
     });
     return g;
+  }
+
+  /**
+   * Batches ALL 45 animated swinging double entrance doors + ALL 90 hyper-realistic Christmas Wreaths
+   * into JUST 3 InstancedMesh draw calls (down from 3,060 draw calls -> restores locked 60 FPS!).
+   */
+  _buildInstancedAnimatedDoors() {
+    const count = this.exteriorDoors.length * 2;
+    if (count === 0) return;
+
+    const glassGeo = new THREE.PlaneGeometry(1, 1);
+    const handleGeo = new THREE.BoxGeometry(0.06, 0.72, 0.10);
+    const wreathGeo = new THREE.PlaneGeometry(0.96, 0.96);
+
+    this.instDoorGlass = new THREE.InstancedMesh(glassGeo, this.doorGlassMat, count);
+    this.instDoorHandle = new THREE.InstancedMesh(handleGeo, this.goldMat, count);
+    this.instDoorWreath = CHRISTMAS_EVENT ? new THREE.InstancedMesh(wreathGeo, this.wreathCardMat, count) : null;
+
+    this.instDoorGlass.frustumCulled = false;
+    this.instDoorHandle.frustumCulled = false;
+    this.scene.add(this.instDoorGlass);
+    this.scene.add(this.instDoorHandle);
+    if (this.instDoorWreath) {
+      this.instDoorWreath.frustumCulled = false;
+      this.scene.add(this.instDoorWreath);
+    }
+
+    this._doorM4 = new THREE.Matrix4();
+    this._doorHingeM4 = new THREE.Matrix4();
+    this._doorLocalM4 = new THREE.Matrix4();
+    this._doorPosV = new THREE.Vector3();
+    this._doorQuat = new THREE.Quaternion();
+    this._doorScaleV = new THREE.Vector3();
+    this._doorEuler = new THREE.Euler();
+
+    for (let i = 0; i < this.exteriorDoors.length; i++) {
+      const ed = this.exteriorDoors[i];
+      ed.leafIdxL = i * 2;
+      ed.leafIdxR = i * 2 + 1;
+      this._updateExteriorDoorInstance(ed);
+    }
+    this.instDoorGlass.instanceMatrix.needsUpdate = true;
+    this.instDoorHandle.instanceMatrix.needsUpdate = true;
+    if (this.instDoorWreath) this.instDoorWreath.instanceMatrix.needsUpdate = true;
+  }
+
+  _updateExteriorDoorInstance(ed) {
+    const leafW = ed.w * 0.5 - 0.04;
+    const leafH = ed.h - 0.10;
+    const cosD = Math.cos(ed.ry);
+    const sinD = Math.sin(ed.ry);
+
+    const writeLeaf = (instIdx, side, swingAngle) => {
+      // Hinge pivot in world space at door frame edge (x = side * w/2, z = 0.14 in door local frame)
+      const hxLocal = side * (ed.w * 0.5);
+      const hzLocal = 0.14;
+      const wx = ed.x + hxLocal * cosD + hzLocal * sinD;
+      const wy = ed.y;
+      const wz = ed.z - hxLocal * sinD + hzLocal * cosD;
+
+      this._doorEuler.set(0, ed.ry + swingAngle, 0);
+      this._doorQuat.setFromEuler(this._doorEuler);
+      this._doorHingeM4.compose(this._doorPosV.set(wx, wy, wz), this._doorQuat, this._doorScaleV.set(1, 1, 1));
+
+      const innerX = -side * (leafW * 0.5);
+
+      // 1. Glass pane
+      this._doorLocalM4.compose(
+        this._doorPosV.set(innerX, leafH * 0.5, 0.02),
+        this._doorQuat.identity(),
+        this._doorScaleV.set(leafW, leafH, 1)
+      );
+      this._doorM4.multiplyMatrices(this._doorHingeM4, this._doorLocalM4);
+      this.instDoorGlass.setMatrixAt(instIdx, this._doorM4);
+
+      // 2. Gold push/pull handle
+      this._doorLocalM4.compose(
+        this._doorPosV.set(-side * (leafW - 0.24), ed.h * 0.46, 0.07),
+        this._doorQuat.identity(),
+        this._doorScaleV.set(1, 1, 1)
+      );
+      this._doorM4.multiplyMatrices(this._doorHingeM4, this._doorLocalM4);
+      this.instDoorHandle.setMatrixAt(instIdx, this._doorM4);
+
+      // 3. Hyper-realistic Christmas Wreath mounted on the swinging door leaf!
+      if (this.instDoorWreath) {
+        const wyOff = Math.min(ed.h - 0.72, Math.max(1.65, ed.h * 0.58));
+        this._doorLocalM4.compose(
+          this._doorPosV.set(innerX, wyOff, 0.09),
+          this._doorQuat.identity(),
+          this._doorScaleV.set(1, 1, 1)
+        );
+        this._doorM4.multiplyMatrices(this._doorHingeM4, this._doorLocalM4);
+        this.instDoorWreath.setMatrixAt(instIdx, this._doorM4);
+      }
+    };
+
+    writeLeaf(ed.leafIdxL, -1, ed.curAngle);
+    writeLeaf(ed.leafIdxR, 1, -ed.curAngle);
   }
 
   /**
@@ -1556,9 +1613,10 @@ export class CityMap {
       const refW = opts.refW || w;
       const refD = opts.refD || d;
       const doorFace = opts.doorFace || null; // 'n' | 's' | 'e' | 'w'
-      const revealDepth = opts.revealDepth || 0.90;
+      const revealDepth = opts.revealDepth || 0.26;
       const frameMat = opts.frameMat || this.darkMat;
       const revealMat = opts.revealMat || wallMat;
+      const upperDecorBands = opts.upperDecorBands || [];
 
       const buildFace = (faceW, refSpan, faceKey, posX, posZ, ry) => {
         const hw = faceW * 0.5;
@@ -1588,7 +1646,19 @@ export class CityMap {
             hole.lineTo(x0, y1);
             hole.closePath();
             sh.holes.push(hole);
-            cutRects.push({ cx: bay.cx, w: bay.w, y0, y1 });
+            cutRects.push({ cx: bay.cx, w: bay.w, y0, y1, isCut: true });
+          }
+        }
+        // Matching framed windows on higher unfurnished skyscraper floors (mounted flush on solid wall -> windows ALL the way up!)
+        for (const band of upperDecorBands) {
+          const y0 = Math.max(0.45, band.y0);
+          const y1 = Math.min(h - 0.35, band.y1);
+          if (y1 - y0 < 1.2) continue;
+          for (const bay of bays) {
+            const x0 = bay.cx - bay.w * 0.5;
+            const x1 = bay.cx + bay.w * 0.5;
+            if (x0 < -hw + 0.5 || x1 > hw - 0.5) continue;
+            cutRects.push({ cx: bay.cx, w: bay.w, y0, y1, isCut: false });
           }
         }
 
@@ -1611,40 +1681,44 @@ export class CityMap {
         for (const r of cutRects) {
           const wh = r.y1 - r.y0;
           const cy = (r.y0 + r.y1) * 0.5;
-          const pane = new THREE.Mesh(new THREE.PlaneGeometry(r.w, wh), this.extWindowGlassMat);
-          pane.position.set(r.cx, cy, -0.015);
+          const paneZ = r.isCut ? -0.015 : 0.025;
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(r.w, wh), r.isCut ? this.extWindowGlassMat : this.upperGlassMat);
+          pane.position.set(r.cx, cy, paneZ);
           faceGrp.add(pane);
 
           // Sleek 2-inch slim outer window frame matched to the building's architectural style!
+          const fz = r.isCut ? 0.015 : 0.035;
           const sill = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.16, 0.09, 0.08), frameMat);
-          sill.position.set(r.cx, r.y0, 0.015);
+          sill.position.set(r.cx, r.y0, fz);
           faceGrp.add(sill);
           const head = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.16, 0.08, 0.07), frameMat);
-          head.position.set(r.cx, r.y1, 0.015);
+          head.position.set(r.cx, r.y1, fz);
           faceGrp.add(head);
           for (const side of [-1, 1]) {
             const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.075, wh + 0.08, 0.07), frameMat);
-            jamb.position.set(r.cx + side * (r.w * 0.5), cy, 0.015);
+            jamb.position.set(r.cx + side * (r.w * 0.5), cy, fz);
             faceGrp.add(jamb);
           }
           const mV = new THREE.Mesh(new THREE.BoxGeometry(0.045, wh, 0.035), frameMat);
-          mV.position.set(r.cx, cy, 0.0);
+          mV.position.set(r.cx, cy, fz - 0.005);
           faceGrp.add(mV);
           const mH = new THREE.Mesh(new THREE.BoxGeometry(r.w, 0.045, 0.035), frameMat);
-          mH.position.set(r.cx, cy, 0.0);
+          mH.position.set(r.cx, cy, fz - 0.005);
           faceGrp.add(mH);
 
-          // Solid wall-matched window reveal liner tunnel bridging outer wall -> inner room wall cleanly!
-          const revBot = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.08, 0.05, revealDepth), revealMat);
-          revBot.position.set(r.cx, r.y0 - 0.02, -revealDepth * 0.5 - 0.01);
-          faceGrp.add(revBot);
-          const revTop = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.08, 0.05, revealDepth), revealMat);
-          revTop.position.set(r.cx, r.y1 + 0.02, -revealDepth * 0.5 - 0.01);
-          faceGrp.add(revTop);
-          for (const side of [-1, 1]) {
-            const revSide = new THREE.Mesh(new THREE.BoxGeometry(0.05, wh + 0.08, revealDepth), revealMat);
-            revSide.position.set(r.cx + side * (r.w * 0.5 + 0.02), cy, -revealDepth * 0.5 - 0.01);
-            faceGrp.add(revSide);
+          // Solid wall-matched window reveal liner ONLY on cut-out furnished floors!
+          if (r.isCut) {
+            const revBot = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.08, 0.05, revealDepth), revealMat);
+            revBot.position.set(r.cx, r.y0 - 0.02, -revealDepth * 0.5 - 0.01);
+            faceGrp.add(revBot);
+            const revTop = new THREE.Mesh(new THREE.BoxGeometry(r.w + 0.08, 0.05, revealDepth), revealMat);
+            revTop.position.set(r.cx, r.y1 + 0.02, -revealDepth * 0.5 - 0.01);
+            faceGrp.add(revTop);
+            for (const side of [-1, 1]) {
+              const revSide = new THREE.Mesh(new THREE.BoxGeometry(0.05, wh + 0.08, revealDepth), revealMat);
+              revSide.position.set(r.cx + side * (r.w * 0.5 + 0.02), cy, -revealDepth * 0.5 - 0.01);
+              faceGrp.add(revSide);
+            }
           }
         }
         grp.add(faceGrp);
@@ -1675,8 +1749,8 @@ export class CityMap {
         isOuter: false
       });
       const podiumH = Math.min(4.2, h * 0.2);
-      const pwFull = w * 1.04;
-      const pdFull = d * 1.04;
+      const pwFull = w * 1.012;
+      const pdFull = d * 1.012;
       // Exact ground-floor podium collider matching the 1.04x podium skirt flush to the inch!
       this.buildingColliders.push({
         minX: parent.position.x + x - pwFull * 0.5,
@@ -1714,15 +1788,14 @@ export class CityMap {
             : facadeIdx === 2 ? this.woodMat
               : this.steelMat;
 
-      // Solid dark marble ground-floor podium with building-matched framed windows + solid reveal liners matching Floor 1 interior 1:1!
-      const podiumReveal = Math.max(1.0, (pwFull - (w - 1.6)) * 0.5 + 0.15);
+      // Slim dark marble ground-floor podium with building-matched framed windows (same sleek depth as upper windows — NOT thick!)
       const podium = makeWindowedShell(
         pwFull,
         podiumH,
         pdFull,
         this.darkMarbleMat,
         [{ y0: 1.20, y1: Math.min(3.60, podiumH - 0.38) }],
-        { skipTop: true, refW: w, refD: d, doorFace, revealDepth: podiumReveal, frameMat: bldgFrameMat, revealMat: this.darkMarbleMat }
+        { skipTop: true, refW: w, refD: d, doorFace, revealDepth: 0.26, frameMat: bldgFrameMat, revealMat: this.darkMarbleMat }
       );
       podium.position.set(x, 0, z);
       parent.add(podium);
@@ -1748,17 +1821,28 @@ export class CityMap {
       else if (doorFace === 'e') this._addExteriorDoor(parent, x + pw + 0.08, 0, z, Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
       else this._addExteriorDoor(parent, x - pw - 0.08, 0, z, -Math.PI / 2, 4.4, Math.min(3.3, podiumH - 0.35));
 
-      // Upper tower shaft with REAL matching geometric windows ONLY on furnished upper floors (ZERO empty hollow floors!)
+      // Upper tower shaft: real cut-out see-through windows on furnished floors + matching framed glass windows ALL THE WAY UP to the roof!
       const shaftH = h - podiumH;
       const upperBands = [];
-      const maxFurnFloors = Math.min(maxWinFloors, Math.floor((h - 0.15) / 8.0));
-      for (let fl = 1; fl < maxFurnFloors; fl++) {
+      const upperDecorBands = [];
+      const totalFloors = Math.floor((h - 0.15) / 8.0);
+      const maxFurnFloors = Math.min(maxWinFloors, totalFloors);
+      for (let fl = 1; fl < totalFloors; fl++) {
         const fy = 0.15 + fl * 8.0 - podiumH;
         if (fy + 1.15 >= 0.45 && fy + 3.75 <= shaftH - 0.45) {
-          upperBands.push({ y0: fy + 1.15, y1: fy + 3.75 });
+          if (fl < maxFurnFloors) upperBands.push({ y0: fy + 1.15, y1: fy + 3.75 });
+          else upperDecorBands.push({ y0: fy + 1.15, y1: fy + 3.75 });
         }
       }
-      const shaft = makeWindowedShell(w, shaftH, d, this.facadeMats[facadeIdx], upperBands, { skipTop: skipMech, refW: w, refD: d, revealDepth: 0.92, frameMat: bldgFrameMat, revealMat: this.darkMarbleMat });
+      const shaft = makeWindowedShell(w, shaftH, d, this.facadeMats[facadeIdx], upperBands, {
+        skipTop: skipMech,
+        refW: w,
+        refD: d,
+        revealDepth: 0.26,
+        frameMat: bldgFrameMat,
+        revealMat: this.darkMarbleMat,
+        upperDecorBands
+      });
       shaft.position.set(x, podiumH, z);
       parent.add(shaft);
 
@@ -1788,11 +1872,21 @@ export class CityMap {
       let topY = h + 0.5;
       if (setback && h > 24) {
         const th = 6.5;
-        const tier = new THREE.Mesh(
-          skipMech ? makeHollowBoxGeo(w * 0.72, th, d * 0.72, true, true) : new THREE.BoxGeometry(w * 0.72, th, d * 0.72),
-          this.facadeMats[facadeIdx]
+        const tier = makeWindowedShell(
+          w * 0.72,
+          th,
+          d * 0.72,
+          this.facadeMats[facadeIdx],
+          [],
+          {
+            skipTop: skipMech,
+            refW: w * 0.72,
+            refD: d * 0.72,
+            frameMat: bldgFrameMat,
+            upperDecorBands: [{ y0: 1.5, y1: 4.1 }]
+          }
         );
-        tier.position.set(x, topY + th * 0.5, z);
+        tier.position.set(x, topY, z);
         parent.add(tier);
         topY += th;
       }
@@ -2437,7 +2531,7 @@ export class CityMap {
         `${def.cols * def.rows} CARS • PUBLIC PARKING`,
         4.6, 1.45,
         def.cx - def.w * 0.5 + 0.8, 3.7, def.cz - def.d * 0.5 + 0.8,
-        0, '#0c2d68', '#ffcf38'
+        0, '#0c2d68', '#ffcf38', '#ffffff', true
       );
 
       // Lazy-built car group for this parking lot (zero startup lag!)
@@ -2555,17 +2649,21 @@ export class CityMap {
       if (Math.hypot(farX / maxR, farZ / maxR, h / maxH) > 1.0) return;
 
       const doorFace = z === -210 ? 's' : z === 210 ? 'n' : x === -210 ? 'e' : 'w';
-      const numFloors = Math.max(1, Math.min(3, Math.floor((h - 0.15) / 8.0)));
+      const totalFloors = Math.max(1, Math.floor((h - 0.15) / 8.0));
+      const furnFloors = Math.min(3, totalFloors);
       const bands = [];
-      for (let fl = 0; fl < numFloors; fl++) {
-        bands.push({ y0: 0.15 + fl * 8.0 + 1.15, y1: 0.15 + fl * 8.0 + 3.75 });
+      const upperDecorBands = [];
+      for (let fl = 0; fl < totalFloors; fl++) {
+        const band = { y0: 0.15 + fl * 8.0 + 1.15, y1: 0.15 + fl * 8.0 + 3.75 };
+        if (fl < furnFloors) bands.push(band);
+        else upperDecorBands.push(band);
       }
       const outerFrameMat =
         mIdx === 0 ? this.darkMat
           : mIdx === 1 ? this.bronzeMat
             : mIdx === 2 ? this.woodMat
               : this.steelMat;
-      const bldg = this._makeWindowedShell(w, h, d, this.facadeMats[mIdx], bands, { doorFace, frameMat: outerFrameMat, revealMat: this.darkMarbleMat });
+      const bldg = this._makeWindowedShell(w, h, d, this.facadeMats[mIdx], bands, { doorFace, frameMat: outerFrameMat, revealMat: this.darkMarbleMat, upperDecorBands });
       bldg.position.set(x, 0, z);
       this.scene.add(bldg);
 
@@ -2666,20 +2764,26 @@ export class CityMap {
       this.domeUniforms.uPlayerPos.value.set(px, py, pz);
     }
 
-    // Smoothly animate swinging exterior double entrance doors (with Christmas wreaths swinging right along with them!)
+    // Smoothly animate swinging exterior double entrance doors (updates ONLY the active swinging door's 2 instances -> 0 FPS cost!)
     const doorRate = Math.min(1, dt * 8.5);
+    let doorMoved = false;
     for (let i = 0; i < this.exteriorDoors.length; i++) {
       const ed = this.exteriorDoors[i];
-      if (!ed.leftHinge || !ed.rightHinge) continue;
+      if (ed.leafIdxL === undefined) continue;
       if (ed.closeTimer > 0) {
         ed.closeTimer -= dt;
         if (ed.closeTimer <= 0) ed.targetAngle = 0;
       }
       if (Math.abs(ed.targetAngle - ed.curAngle) > 0.002) {
         ed.curAngle += (ed.targetAngle - ed.curAngle) * doorRate;
-        ed.leftHinge.rotation.y = ed.curAngle;
-        ed.rightHinge.rotation.y = -ed.curAngle;
+        this._updateExteriorDoorInstance(ed);
+        doorMoved = true;
       }
+    }
+    if (doorMoved) {
+      this.instDoorGlass.instanceMatrix.needsUpdate = true;
+      this.instDoorHandle.instanceMatrix.needsUpdate = true;
+      if (this.instDoorWreath) this.instDoorWreath.instanceMatrix.needsUpdate = true;
     }
 
     if (this.fountainWaterTex) {

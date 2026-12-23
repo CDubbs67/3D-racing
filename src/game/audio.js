@@ -281,6 +281,36 @@ export class SoundEngine {
     });
   }
 
+  playCivilianYell() {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    // Two short expressive vocal shout bursts ("HEY! WATCH IT!")
+    const bursts = [
+      { t: 0.0, dur: 0.14, f0: 290, f1: 370, f2: 240, form: 1150 },
+      { t: 0.19, dur: 0.22, f0: 330, f1: 390, f2: 220, form: 1320 }
+    ];
+    for (const b of bursts) {
+      const osc = this.ctx.createOscillator();
+      const bp = this.ctx.createBiquadFilter();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(b.f0, now + b.t);
+      osc.frequency.linearRampToValueAtTime(b.f1, now + b.t + b.dur * 0.35);
+      osc.frequency.exponentialRampToValueAtTime(b.f2, now + b.t + b.dur);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(b.form, now + b.t);
+      bp.Q.value = 3.2;
+      g.gain.setValueAtTime(0.001, now + b.t);
+      g.gain.linearRampToValueAtTime(0.20, now + b.t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, now + b.t + b.dur);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      osc.start(now + b.t);
+      osc.stop(now + b.t + b.dur + 0.02);
+    }
+  }
+
   playDoorToggle(isVault = false) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;

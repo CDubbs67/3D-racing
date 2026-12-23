@@ -30,9 +30,10 @@ import {
   createSwatTruckUnit,
   createTankUnit,
   poseHumanoidDive,
+  poseHumanoidDustAndYell,
   poseHumanoidSeated
 } from './models.js';
-import { createRealisticSkyTexture } from './textures.js';
+import { createRealisticSkyTexture, createSpeechBubbleTexture } from './textures.js';
 
 const LANES = [-4.65, -1.55, 1.55, 4.65];
 const ROAD_HALF_WIDTH = 6.10;
@@ -1201,19 +1202,44 @@ export class HighwayGame {
     civ.mesh.rotation.set(0, pt.yaw, 0);
   }
 
-  _triggerCivilianDive(c, dirX, dirZ) {
+  _triggerCivilianDive(c, dirX, dirZ, fromPlayer = false) {
     const len = Math.hypot(dirX, dirZ) || 1;
     c.diving = true;
     c.diveTime = 0;
-    c.diveDuration = 0.86;
+    c.diveDuration = 0.82;
     c.diveStartX = c.x;
     c.diveStartZ = c.z;
     c.diveDirX = dirX / len;
     c.diveDirZ = dirZ / len;
-    c.diveDist = 2.75;
+    c.diveDist = 2.85;
     c.diveYaw = Math.atan2(-c.diveDirX, -c.diveDirZ);
-    c.diveCooldown = 1.4;
-    c.panicTimer = 2.2;
+    c.diveCooldown = 2.8;
+    c.panicTimer = 2.6;
+    c.reactTimer = 0;
+    c.reactDur = fromPlayer ? 2.3 : 1.05;
+    c.yellAtPlayer = !!fromPlayer;
+    c.yelledYet = false;
+    c.dustedYet = false;
+  }
+
+  _getYellBubbleMat(idx) {
+    if (!this._yellBubbleMats) {
+      const lines = [
+        'HEY! WATCH IT!',
+        "I'M WALKIN' HERE!",
+        'SLOW DOWN!!',
+        'ARE YOU CRAZY?!',
+        'MY SHOES!!',
+        'WATCH THE ROAD!'
+      ];
+      this._yellBubbleMats = lines.map((txt) => new THREE.SpriteMaterial({
+        map: createSpeechBubbleTexture(txt),
+        transparent: true,
+        depthWrite: false,
+        fog: false
+      }));
+    }
+    return this._yellBubbleMats[idx % this._yellBubbleMats.length];
   }
 
   _updateCivilians(dt, refX, refZ) {
@@ -1263,17 +1289,17 @@ export class HighwayGame {
       if (c.diving) {
         c.diveTime += dt;
         const t = THREE.MathUtils.clamp(c.diveTime / c.diveDuration, 0, 1);
-        // Fast sideways leap during first 55%, then slide/roll to a clean stand-up!
+        // Fast sideways athletic leap ABOVE the sidewalk (ZERO phasing through the ground!)
         const slideT = Math.min(1, t / 0.62);
         const easeOut = 1 - (1 - slideT) * (1 - slideT);
         c.x = c.diveStartX + c.diveDirX * c.diveDist * easeOut;
         c.z = c.diveStartZ + c.diveDirZ * c.diveDist * easeOut;
 
-        const hopT = Math.min(1, t / 0.52);
-        c.y = 0.14 + Math.sin(hopT * Math.PI) * 0.52;
-        const pitchX = t < 0.52
-          ? -Math.sin((t / 0.52) * Math.PI * 0.78) * 1.12
-          : -Math.sin(Math.PI * 0.78) * 1.12 * (1 - (t - 0.52) / 0.48);
+        const hopT = Math.min(1, t / 0.56);
+        const arc = Math.sin(hopT * Math.PI);
+        c.y = 0.14 + arc * 0.64;
+        // Lean forward ONLY while lifted safely in midair -> straightens upright BEFORE feet touch down!
+        const pitchX = -arc * 0.72;
 
         c.mesh.rotation.order = 'YXZ';
         c.mesh.position.set(c.x, c.y, c.z);
@@ -1283,15 +1309,80 @@ export class HighwayGame {
         }
 
         if (t >= 1) {
-          // Stand right back up where they landed and smoothly resume walking along the sidewalk!
+          // Land cleanly on feet, then dust themselves off & yell angrily at you!
           c.diving = false;
           c.y = 0.14;
-          c.mesh.rotation.set(0, c.yaw, 0);
+          c.reactTimer = c.reactDur || 2.2;
+          c.mesh.rotation.set(0, c.diveYaw, 0);
           const pt = this._sampleBlockSidewalk(c.bxIdx, c.bzIdx, c.perimS, c.dir, c.latOff);
           c.pushX = THREE.MathUtils.clamp(c.x - pt.x, -3.2, 3.2);
           c.pushZ = THREE.MathUtils.clamp(c.z - pt.z, -3.2, 3.2);
         }
         continue;
+      }
+
+      // Post-dive reaction: dust clothes off -> shake fist & yell at your car with floating speech bubble!
+      if (c.reactTimer > 0) {
+        c.reactTimer = Math.max(0, c.reactTimer - dt);
+        const dur = c.reactDur || 2.2;
+        const progress = THREE.MathUtils.clamp(1 - c.reactTimer / dur, 0, 1);
+
+        // Turn to face your car (or player) indignantly!
+        const targetX = this.onFoot ? this.foot.x : this.worldX;
+        const targetZ = this.onFoot ? this.foot.z : this.worldZ;
+        const faceYaw = Math.atan2(-(targetX - c.x), -(targetZ - c.z));
+        let dyaw = faceYaw - c.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        c.yaw += dyaw * Math.min(1, dt * 8.5);
+
+        c.y = 0.14;
+        c.mesh.rotation.order = 'XYZ';
+        c.mesh.position.set(c.x, c.y, c.z);
+        c.mesh.rotation.set(0, c.yaw, 0);
+
+        if (c.mesh.userData && c.mesh.userData.bones) {
+          poseHumanoidDustAndYell(c.mesh.userData.bones, progress, c.yellAtPlayer);
+        }
+
+        // Puff a subtle cloud of brushed-off sidewalk dust once when starting to dust clothes off!
+        if (!c.dustedYet && progress > 0.10) {
+          c.dustedYet = true;
+          if (this.fx && this.fx.spawnSparks) {
+            this.fx.spawnSparks(c.x, c.y + 0.95, c.z, 6, { speedMin: 0.6, speedMax: 1.8, upMin: 0.4, upMax: 1.4, biasZ: 0 });
+          }
+        }
+
+        // Show angry yelling speech bubble & play shout sound when shaking fist at your car!
+        if (c.yellAtPlayer && progress >= 0.46) {
+          if (!c.yelledYet) {
+            c.yelledYet = true;
+            this.sound.playCivilianYell();
+            if (!c.yellSprite) {
+              c.yellSprite = new THREE.Sprite(this._getYellBubbleMat(i));
+              c.yellSprite.position.set(0, 2.22, 0);
+              c.mesh.add(c.yellSprite);
+            } else {
+              c.yellSprite.material = this._getYellBubbleMat((i + Math.floor(this.sirenClock)) % 6);
+            }
+          }
+          if (c.yellSprite) {
+            c.yellSprite.visible = true;
+            const pop = Math.min(1, (progress - 0.46) / 0.10);
+            const bounce = pop < 1 ? (0.4 + 0.72 * Math.sin(pop * Math.PI * 0.65)) : 1.0;
+            c.yellSprite.scale.set(2.35 * bounce, 0.74 * bounce, 1);
+            c.yellSprite.position.y = 2.22 + Math.sin(progress * 26) * 0.04;
+          }
+        } else if (c.yellSprite) {
+          c.yellSprite.visible = false;
+        }
+
+        if (c.reactTimer <= 0 && c.yellSprite) {
+          c.yellSprite.visible = false;
+        }
+        continue;
+      } else if (c.yellSprite && c.yellSprite.visible) {
+        c.yellSprite.visible = false;
       }
 
       if (c.panicTimer > 0) c.panicTimer = Math.max(0, c.panicTimer - dt);
@@ -1377,7 +1468,7 @@ export class HighwayGame {
     // 3. Foot-Cop Separation & Last-Second Car Dive-Out-Of-The-Way!
     for (let i = 0; i < this.civilians.length; i++) {
       const c = this.civilians[i];
-      if (!c.mesh.visible || c.diving) continue;
+      if (!c.mesh.visible || c.diving || c.reactTimer > 0) continue;
 
       // Keep solid separation from the player on foot (even when you stand completely still in front of an NPC!)
       if (this.onFoot && !this.insidePortal && Math.abs(this.foot.y - c.y) < 1.5) {
@@ -1436,7 +1527,7 @@ export class HighwayGame {
             const bcZ = (AVENUE_COORDS[c.bzIdx] + AVENUE_COORDS[c.bzIdx + 1]) * 0.5;
             sideSign = (bcX - c.x) * rx + (bcZ - c.z) * rz >= 0 ? 1 : -1;
           }
-          this._triggerCivilianDive(c, rx * sideSign, rz * sideSign);
+          this._triggerCivilianDive(c, rx * sideSign, rz * sideSign, v.isPlayer);
           break;
         }
 

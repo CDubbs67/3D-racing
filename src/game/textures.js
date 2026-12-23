@@ -2606,3 +2606,183 @@ export function createCurtainFabricTexture(rBase, gBase, bBase) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Hyper-Realistic 512px Alpha-Cutout Christmas Wreath Texture (hundreds of layered spruce needles,
+ * sculpted crimson satin velvet bow, glossy metallic ruby/gold/silver baubles, pine cones & glowing fairy LEDs!)
+ * Renders ALL 90 swinging door wreaths in 1 SINGLE InstancedMesh draw call for locked 60 FPS!
+ */
+export function createHyperChristmasWreathTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(1225);
+  const cx = 256, cy = 242;
+
+  ctx.clearRect(0, 0, size, size);
+
+  for (let i = 0; i < 420; i++) {
+    const a = (i / 420) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+    const r0 = 112 + (rand() - 0.5) * 32;
+    const len = 46 + rand() * 36;
+    const tilt = a + (rand() - 0.5) * 1.15;
+    const x0 = cx + Math.cos(a) * r0;
+    const y0 = cy + Math.sin(a) * r0;
+    const x1 = x0 + Math.cos(tilt) * len;
+    const y1 = y0 + Math.sin(tilt) * len;
+    ctx.strokeStyle = rand() < 0.45 ? '#062612' : '#0b3d1c';
+    ctx.lineWidth = 4.2 + rand() * 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  }
+
+  for (let i = 0; i < 680; i++) {
+    const a = (i / 680) * Math.PI * 2 + (rand() - 0.5) * 0.06;
+    const r0 = 118 + (rand() - 0.5) * 38;
+    const len = 34 + rand() * 34;
+    const tilt = a + (rand() - 0.5) * 1.25;
+    const x0 = cx + Math.cos(a) * r0;
+    const y0 = cy + Math.sin(a) * r0;
+    const x1 = x0 + Math.cos(tilt) * len;
+    const y1 = y0 + Math.sin(tilt) * len;
+    const p = rand();
+    ctx.strokeStyle = p < 0.36 ? '#145829' : p < 0.72 ? '#217538' : '#35944c';
+    ctx.lineWidth = 2.6 + rand() * 1.8;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    if (rand() < 0.12) {
+      ctx.strokeStyle = 'rgba(228, 245, 255, 0.72)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x0 + (x1 - x0) * 0.68, y0 + (y1 - y0) * 0.68); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+  }
+
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2 - 0.45;
+    const px = cx + Math.cos(a) * 124;
+    const py = cy + Math.sin(a) * 124;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(a + 0.6);
+    ctx.fillStyle = '#4f3018';
+    ctx.beginPath(); ctx.ellipse(0, 0, 14, 21, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2.2;
+    for (let s = -12; s <= 12; s += 6) {
+      ctx.beginPath(); ctx.arc(0, s, 10, 0.2, Math.PI - 0.2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const baubleStyles = [
+    ['#ff5868', '#c80c24', '#5c030e'],
+    ['#fff2a6', '#e6b22e', '#6e4c06'],
+    ['#ffffff', '#c8d4e4', '#556275']
+  ];
+  for (let k = 0; k < 9; k++) {
+    const a = (k / 9) * Math.PI * 2 + 0.25;
+    if (Math.abs(Math.sin(a) - 1) < 0.16) continue;
+    const bx = cx + Math.cos(a) * 130;
+    const by = cy + Math.sin(a) * 130;
+    const st = baubleStyles[k % 3];
+    const g = ctx.createRadialGradient(bx - 6, by - 7, 2, bx, by, 19);
+    g.addColorStop(0, st[0]); g.addColorStop(0.45, st[1]); g.addColorStop(1, st[2]);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(bx, by, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.ellipse(bx - 6, by - 7, 4.5, 3, -0.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2 + 0.12;
+    const lx = cx + Math.cos(a) * (108 + (k % 2) * 38);
+    const ly = cy + Math.sin(a) * (108 + (k % 2) * 38);
+    const lg = ctx.createRadialGradient(lx, ly, 1, lx, ly, 15);
+    lg.addColorStop(0, 'rgba(255, 252, 224, 1)');
+    lg.addColorStop(0.35, 'rgba(255, 212, 108, 0.72)');
+    lg.addColorStop(1, 'rgba(255, 186, 62, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.arc(lx, ly, 15, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const bx = cx, by = cy + 132;
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.translate(bx + s * 14, by + 12);
+    ctx.rotate(s * -0.22);
+    const tg = ctx.createLinearGradient(-18, 0, 18, 0);
+    tg.addColorStop(0, '#780816'); tg.addColorStop(0.5, '#d6142c'); tg.addColorStop(1, '#780816');
+    ctx.fillStyle = tg;
+    ctx.beginPath();
+    ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.lineTo(22, 92); ctx.lineTo(0, 74); ctx.lineTo(-22, 92); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.translate(bx + s * 46, by - 4);
+    ctx.rotate(s * -0.22);
+    const lg = ctx.createRadialGradient(s * -10, -10, 6, 0, 0, 56);
+    lg.addColorStop(0, '#f2243c'); lg.addColorStop(0.6, '#b80c22'); lg.addColorStop(1, '#5c0410');
+    ctx.fillStyle = lg;
+    ctx.beginPath(); ctx.ellipse(0, 0, 52, 28, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(40, 2, 8, 0.45)';
+    ctx.beginPath(); ctx.ellipse(s * 6, 3, 24, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  const kg = ctx.createRadialGradient(bx - 4, by - 6, 3, bx, by, 24);
+  kg.addColorStop(0, '#ff3b52'); kg.addColorStop(0.55, '#c40e24'); kg.addColorStop(1, '#5c0410');
+  ctx.fillStyle = kg;
+  ctx.beginPath(); ctx.ellipse(bx, by, 20, 18, 0, 0, Math.PI * 2); ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Crisp Floating Street Speech Bubble Texture for Angry Civilians Yelling After Dodging Your Car!
+ */
+export function createSpeechBubbleTexture(text) {
+  const w = 512;
+  const h = 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+
+  // Rounded speech bubble pill + downward pointer triangle
+  const x = 18, y = 14, bw = w - 36, bh = 104, r = 28;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + bw - r, y);
+  ctx.quadraticCurveTo(x + bw, y, x + bw, y + r);
+  ctx.lineTo(x + bw, y + bh - r);
+  ctx.quadraticCurveTo(x + bw, y + bh, x + bw - r, y + bh);
+  ctx.lineTo(w * 0.5 + 20, y + bh);
+  ctx.lineTo(w * 0.5, h - 8);
+  ctx.lineTo(w * 0.5 - 20, y + bh);
+  ctx.lineTo(x + r, y + bh);
+  ctx.quadraticCurveTo(x, y + bh, x, y + bh - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = '#fffdf7';
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#181c26';
+  ctx.stroke();
+
+  ctx.fillStyle = '#d4142c';
+  ctx.font = '900 42px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, w * 0.5, y + bh * 0.52);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

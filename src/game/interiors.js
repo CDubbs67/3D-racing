@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CAR_CATALOG } from './cars.js';
 import { getWindowBayLayout } from './cityMap.js';
-import { createPlayerCar } from './models.js';
+import { createPlayerCar, mergeGroupMeshesByMaterial } from './models.js';
 import {
   createCurtainFabricTexture,
   createGlowTexture,
@@ -615,11 +615,14 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     doorKnob: new THREE.SphereGeometry(0.06, 8, 8)
   };
 
-  // --- Helper: Building Cluster Wrapper (tracks world (cx, cz) for instant 135m distance culling!) ---
+  // --- Helper: Building Cluster Wrapper (tracks world (cx, cz) + separate curtainGroup for 48m curtain culling!) ---
   const createCluster = (cx, cz) => {
     const grp = new THREE.Group();
     grp.userData.cx = cx;
     grp.userData.cz = cz;
+    const curtainGroup = new THREE.Group();
+    grp.add(curtainGroup);
+    grp.userData.curtainGroup = curtainGroup;
     root.add(grp);
     return grp;
   };
@@ -719,7 +722,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
   // Helper: Builds an inward-facing exterior room wall with 1:1 matching building-styled glass windows
   // AND interactive 3D pleated curtains on a metallic rod you can OPEN & SHUT with [E]!
-  const makeWindowWall = (wallW, wallH, sideMat, frameMat, curtainMat, roomX, roomY, roomZ, wallOffX, wallOffZ, wallRy) => {
+  const makeWindowWall = (wallW, wallH, sideMat, frameMat, curtainMat, roomX, roomY, roomZ, wallOffX, wallOffZ, wallRy, curtainParent) => {
     const wg = new THREE.Group();
     const hw = wallW * 0.5;
     const sh = new THREE.Shape();
@@ -811,13 +814,17 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       const curtY = rodY - curtH * 0.5 - 0.02;
       const halfSpan = win.w * 0.52;
 
+      const cWrap = new THREE.Group();
+      cWrap.position.set(roomX + wallOffX, roomY, roomZ + wallOffZ);
+      cWrap.rotation.y = wallRy;
+
       const leftPivot = new THREE.Group();
       leftPivot.position.set(win.cx - halfSpan, curtY, 0.10);
       const leftPanel = new THREE.Mesh(new THREE.BoxGeometry(halfSpan, curtH, 0.045), curtainMat);
       leftPanel.position.set(halfSpan * 0.5, 0, 0);
       leftPivot.add(leftPanel);
       leftPivot.scale.x = 0.22; // Starts gathered open cleanly at left side of window!
-      wg.add(leftPivot);
+      cWrap.add(leftPivot);
 
       const rightPivot = new THREE.Group();
       rightPivot.position.set(win.cx + halfSpan, curtY, 0.10);
@@ -825,7 +832,10 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       rightPanel.position.set(-halfSpan * 0.5, 0, 0);
       rightPivot.add(rightPanel);
       rightPivot.scale.x = 0.22; // Starts gathered open cleanly at right side of window!
-      wg.add(rightPivot);
+      cWrap.add(rightPivot);
+
+      if (curtainParent) curtainParent.add(cWrap);
+      else wg.add(cWrap);
 
       // Register world coordinates for [E] OPEN / SHUT CURTAINS interaction!
       const wx = roomX + wallOffX + win.cx * cosW + 0.20 * sinW;
@@ -870,18 +880,19 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
           : wallMat === mats.wallDarkLab ? mats.curtainTeal
             : mats.curtainSlate;
 
-    const northW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, -d * 0.5, 0);
+    const curtParent = parent && parent.userData ? parent.userData.curtainGroup : null;
+    const northW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, -d * 0.5, 0, curtParent);
     northW.position.set(0, 0, -d * 0.5);
     g.add(northW);
-    const southW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, d * 0.5, Math.PI);
+    const southW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, d * 0.5, Math.PI, curtParent);
     southW.rotation.y = Math.PI;
     southW.position.set(0, 0, d * 0.5);
     g.add(southW);
-    const westW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, -w * 0.5, 0, Math.PI / 2);
+    const westW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, -w * 0.5, 0, Math.PI / 2, curtParent);
     westW.rotation.y = Math.PI / 2;
     westW.position.set(-w * 0.5, 0, 0);
     g.add(westW);
-    const eastW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, w * 0.5, 0, -Math.PI / 2);
+    const eastW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, w * 0.5, 0, -Math.PI / 2, curtParent);
     eastW.rotation.y = -Math.PI / 2;
     eastW.position.set(w * 0.5, 0, 0);
     g.add(eastW);
@@ -2824,6 +2835,28 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
         });
       }
     }
+  }
+
+  // Merge ALL static interior geometry per building cluster by material (keeps doors, loot & curtains live!)
+  // Cuts ~12,000 interior draw calls down to ~10 per visible building -> LOCKED 60 FPS even on foot!
+  const dynSkip = new Set();
+  for (const d of nav.doors) {
+    if (d.hinge) dynSkip.add(d.hinge);
+  }
+  for (const p of nav.portals) {
+    if (p.exitDoorLeaves) {
+      if (p.exitDoorLeaves.leftHinge) dynSkip.add(p.exitDoorLeaves.leftHinge);
+      if (p.exitDoorLeaves.rightHinge) dynSkip.add(p.exitDoorLeaves.rightHinge);
+    }
+  }
+  for (const item of nav.loot) {
+    if (item.mesh) dynSkip.add(item.mesh);
+  }
+  for (const grp of root.children) {
+    if (grp.userData && grp.userData.curtainGroup) {
+      dynSkip.add(grp.userData.curtainGroup);
+    }
+    mergeGroupMeshesByMaterial(grp, dynSkip, false, false);
   }
 
   scene.add(root);
