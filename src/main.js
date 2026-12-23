@@ -408,7 +408,10 @@ function renderGarage(scrollActiveIntoView = false) {
   garageOwnedCount.textContent = `${st.ownedCars.length} / ${st.catalog.length} OWNED`;
 
   // Filter tabs
-  const tiers = ['All', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend'];
+  const hasChristmas = st.catalog.some((c) => c.tier === 'Christmas');
+  const tiers = hasChristmas
+    ? ['All', 'Christmas', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend']
+    : ['All', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend'];
   garageFilters.innerHTML = '';
   for (const t of tiers) {
     const btn = document.createElement('button');
@@ -418,7 +421,7 @@ function renderGarage(scrollActiveIntoView = false) {
       : t === 'Owned'
         ? st.ownedCars.length
         : st.catalog.filter((c) => c.tier === t).length;
-    btn.textContent = `${t} (${count})`;
+    btn.textContent = t === 'Christmas' ? `🎄 Christmas (${count})` : `${t} (${count})`;
     btn.addEventListener('click', () => {
       activeGarageFilter = t;
       const list = getFilteredCars(game.getGarageState());

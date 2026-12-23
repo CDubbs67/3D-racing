@@ -5,6 +5,7 @@ import {
   createGlowTexture,
   createHedgeTexture,
   createMarbleStoneTexture,
+  createWindowGlassTexture,
   createWoodGrainTexture
 } from './textures.js';
 
@@ -442,6 +443,20 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     partWarm: lit(tex.wallBank, 0xfff0d4, 0.34, { roughness: 0.78 }),
     partOffice: lit(tex.wallOffice, 0xe8f2ff, 0.34, { roughness: 0.75 }),
     partDark: lit(tex.wallDarkLab, 0x8cc8ff, 0.30, { roughness: 0.65 }),
+    partCafe: lit(tex.wallCafe, 0xffdfaa, 0.36, { roughness: 0.72 }),
+    windowGlass: new THREE.MeshStandardMaterial({
+      map: createWindowGlassTexture(),
+      color: 0xd8f0ff,
+      emissive: 0x3a648c,
+      emissiveIntensity: 0.32,
+      roughness: 0.06,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    }),
+    windowFrame: new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.34, metalness: 0.72 }),
     floorMarble: lit(tex.marbleTile, 0xfff2dc, 0.30, { roughness: 0.24, metalness: 0.14 }),
     floorOak: lit(tex.oakFloor, 0xffe4be, 0.30, { roughness: 0.62 }),
     floorCarpet: lit(tex.officeCarpet, 0xd8e8ff, 0.30, { roughness: 0.94 }),
@@ -695,7 +710,87 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     }
   };
 
-  // --- Helper: Self-Lit Architectural Room with Real Geometric Floor & Ceiling Stairwell Cutouts! ---
+  // Helper: Builds an inward-facing exterior room wall with 2 clean, realistically framed visible glass windows!
+  // Uses visible glossy glass panes + full 4-sided frames + cross mullions so windows clearly look like real glass (NOT empty holes)!
+  const makeWindowWall = (wallW, wallH, sideMat) => {
+    const wg = new THREE.Group();
+    const hw = wallW * 0.5;
+    const sh = new THREE.Shape();
+    sh.moveTo(-hw, 0);
+    sh.lineTo(hw, 0);
+    sh.lineTo(hw, wallH);
+    sh.lineTo(-hw, wallH);
+    sh.closePath();
+
+    const winBot = 1.10;
+    const winTop = Math.min(wallH - 0.85, 3.85);
+    const winH = winTop - winBot;
+    const windows = [];
+
+    // Clean, restrained count: 1 window on narrow walls, 2 well-spaced architectural windows on standard/wide walls!
+    if (wallW >= 10.0 && winH >= 1.5) {
+      const nWin = wallW >= 16.5 ? 2 : 1;
+      const winW = Math.min(4.6, (wallW - 5.2) / nWin - 1.4);
+      const spacing = nWin === 2 ? Math.min(wallW * 0.44, winW + 3.6) : 0;
+      if (winW >= 2.0) {
+        for (let i = 0; i < nWin; i++) {
+          const cx = nWin === 2 ? (i === 0 ? -spacing * 0.5 : spacing * 0.5) : 0;
+          const x0 = cx - winW * 0.5;
+          const x1 = cx + winW * 0.5;
+          const hole = new THREE.Path();
+          hole.moveTo(x0, winBot);
+          hole.lineTo(x0, winTop);
+          hole.lineTo(x1, winTop);
+          hole.lineTo(x1, winBot);
+          hole.closePath();
+          sh.holes.push(hole);
+          windows.push({ cx, w: winW });
+        }
+      }
+    }
+
+    const geo = new THREE.ShapeGeometry(sh);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, (pos.getX(i) + hw) / wallW, pos.getY(i) / wallH);
+    }
+    uv.needsUpdate = true;
+
+    const wallMesh = new THREE.Mesh(geo, sideMat);
+    wg.add(wallMesh);
+
+    const frameT = 0.11;
+    for (const win of windows) {
+      // Visible glossy reflective glass pane inside each individual window frame
+      const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(win.w, winH), mats.windowGlass);
+      glassPane.position.set(win.cx, winBot + winH * 0.5, 0.02);
+      glassPane.renderOrder = 4;
+      wg.add(glassPane);
+
+      // Complete 4-sided dark aluminum window frame (sill, header, left & right jambs) + crisp 2x2 cross muntins!
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.24, 0.14, 0.18), mats.windowFrame);
+      sill.position.set(win.cx, winBot, 0.05);
+      wg.add(sill);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.22, 0.12, 0.16), mats.windowFrame);
+      head.position.set(win.cx, winTop, 0.05);
+      wg.add(head);
+      for (const side of [-1, 1]) {
+        const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameT, winH + 0.12, 0.16), mats.windowFrame);
+        jamb.position.set(win.cx + side * (win.w * 0.5), winBot + winH * 0.5, 0.05);
+        wg.add(jamb);
+      }
+      const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.07, winH, 0.10), mats.windowFrame);
+      mullV.position.set(win.cx, winBot + winH * 0.5, 0.04);
+      wg.add(mullV);
+      const mullH = new THREE.Mesh(new THREE.BoxGeometry(win.w, 0.07, 0.10), mats.windowFrame);
+      mullH.position.set(win.cx, winBot + winH * 0.5, 0.04);
+      wg.add(mullH);
+    }
+    return wg;
+  };
+
+  // --- Helper: Self-Lit Architectural Room with Real See-Through Windows & Geometric Stairwell Cutouts! ---
   const createRoom = (parent, x, y, z, w, h, d, wallMat, floorMat, cuts = null) => {
     const g = new THREE.Group();
     g.position.set(x, y, z);
@@ -703,50 +798,47 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const cutFloor = cuts ? cuts.floor || null : null;
     const cutCeiling = cuts ? cuts.ceiling || null : null;
 
-    if (!cutFloor && !cutCeiling) {
-      const shell = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-      shell.position.y = h * 0.5;
-      g.add(shell);
+    // 4 inward-facing windowed perimeter walls (see OUT from inside AND see IN from outside!)
+    const sideMat =
+      wallMat === mats.wallOffice ? mats.partOffice
+        : wallMat === mats.wallDarkLab ? mats.partDark
+          : wallMat === mats.wallCafe ? mats.partCafe
+            : mats.partWarm;
 
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, d - 0.1), floorMat);
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = 0.05;
-      g.add(floor);
-    } else {
-      // Build 4 inward-facing side walls + real perforated floor & ceiling slabs with open stairwell holes!
-      const sideMat = wallMat === mats.wallOffice ? mats.partOffice : wallMat === mats.wallDarkLab ? mats.partDark : mats.partWarm;
-      const wNS = new THREE.PlaneGeometry(w, h);
-      const wEW = new THREE.PlaneGeometry(d, h);
+    const northW = makeWindowWall(w, h, sideMat);
+    northW.position.set(0, 0, -d * 0.5);
+    g.add(northW);
+    const southW = makeWindowWall(w, h, sideMat);
+    southW.rotation.y = Math.PI;
+    southW.position.set(0, 0, d * 0.5);
+    g.add(southW);
+    const westW = makeWindowWall(d, h, sideMat);
+    westW.rotation.y = Math.PI / 2;
+    westW.position.set(-w * 0.5, 0, 0);
+    g.add(westW);
+    const eastW = makeWindowWall(d, h, sideMat);
+    eastW.rotation.y = -Math.PI / 2;
+    eastW.position.set(w * 0.5, 0, 0);
+    g.add(eastW);
 
-      const northW = new THREE.Mesh(wNS, sideMat);
-      northW.position.set(0, h * 0.5, -d * 0.5);
-      g.add(northW);
-      const southW = new THREE.Mesh(wNS, sideMat);
-      southW.rotation.y = Math.PI;
-      southW.position.set(0, h * 0.5, d * 0.5);
-      g.add(southW);
-      const westW = new THREE.Mesh(wEW, sideMat);
-      westW.rotation.y = Math.PI / 2;
-      westW.position.set(-w * 0.5, h * 0.5, 0);
-      g.add(westW);
-      const eastW = new THREE.Mesh(wEW, sideMat);
-      eastW.rotation.y = -Math.PI / 2;
-      eastW.position.set(w * 0.5, h * 0.5, 0);
-      g.add(eastW);
+    const floorMesh = new THREE.Mesh(
+      cutFloor ? makeCutSlabGeo(w - 0.08, d - 0.08, cutFloor, false) : new THREE.PlaneGeometry(w - 0.08, d - 0.08),
+      floorMat
+    );
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = 0.05;
+    g.add(floorMesh);
 
-      const floorMesh = new THREE.Mesh(makeCutSlabGeo(w - 0.08, d - 0.08, cutFloor, false), floorMat);
-      floorMesh.rotation.x = -Math.PI / 2;
-      floorMesh.position.y = 0.05;
-      g.add(floorMesh);
+    const ceilMesh = new THREE.Mesh(
+      cutCeiling ? makeCutSlabGeo(w - 0.08, d - 0.08, cutCeiling, true) : new THREE.PlaneGeometry(w - 0.08, d - 0.08),
+      mats.whiteDesk
+    );
+    ceilMesh.rotation.x = Math.PI / 2;
+    ceilMesh.position.y = h;
+    g.add(ceilMesh);
 
-      const ceilMesh = new THREE.Mesh(makeCutSlabGeo(w - 0.08, d - 0.08, cutCeiling, true), mats.whiteDesk);
-      ceilMesh.rotation.x = Math.PI / 2;
-      ceilMesh.position.y = h;
-      g.add(ceilMesh);
-
-      if (cutFloor) {
-        addStairwellGuardrail(g, cutFloor, cuts.railMat || mats.steel, !!cutCeiling);
-      }
+    if (cutFloor) {
+      addStairwellGuardrail(g, cutFloor, cuts.railMat || mats.steel, !!cutCeiling);
     }
 
     const cols = Math.max(1, Math.floor(w / 10.5));
@@ -1918,7 +2010,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const mbHole = stairHole(-11.4, 6.5, 1.40);
 
     for (let fl = 0; fl < 4; fl++) {
-      const fy = 4.4 + fl * 8.0;
+      const fy = 0.15 + fl * 8.0;
       const isTop = fl === 3;
       const rm = createRoom(
         grp, -94, fy, -8, 28.4, 7.8, 28.4,
@@ -1959,7 +2051,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const grp = createCluster(92, -94);
     const pdHole = stairHole(-13.4, 6.4, 1.40);
 
-    const hq = createRoom(grp, 92, 4.4, -94, 32.4, 7.8, 26.4, mats.wallOffice, mats.floorTile, { ceiling: pdHole });
+    const hq = createRoom(grp, 92, 0.15, -94, 32.4, 7.8, 26.4, mats.wallOffice, mats.floorTile, { ceiling: pdHole });
     for (let i = 0; i < 3; i++) {
       addWorkDesk(hq, -5.5 + i * 5.2, 4.8, Math.PI, mats.screenDispatch, mats.woodDesk);
     }
@@ -1988,7 +2080,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
     for (let fl = 1; fl <= 2; fl++) {
       const isTop = fl === 2;
-      const rm = createRoom(grp, 92, 4.4 + fl * 8.0, -94, 32.4, 7.8, 26.4, mats.wallOffice, mats.floorCarpet, {
+      const rm = createRoom(grp, 92, 0.15 + fl * 8.0, -94, 32.4, 7.8, 26.4, mats.wallOffice, mats.floorCarpet, {
         floor: pdHole,
         ceiling: isTop ? null : pdHole,
         railMat: mats.steel
@@ -2009,7 +2101,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const grp = createCluster(116, -10);
     const thHole = stairHole(13.2, 7.5, 1.40);
 
-    const lab = createRoom(grp, 116, 4.4, -10, 32.4, 7.8, 30.4, mats.wallDarkLab, mats.floorSteel, { ceiling: thHole });
+    const lab = createRoom(grp, 116, 0.15, -10, 32.4, 7.8, 30.4, mats.wallDarkLab, mats.floorSteel, { ceiling: thHole });
     for (let i = 0; i < 8; i++) {
       const rx = -12.2 + i * 3.5;
       const rack = new THREE.Mesh(new THREE.BoxGeometry(1.65, 4.6, 1.85), mats.darkMetal);
@@ -2035,7 +2127,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
 
     for (let fl = 1; fl <= 3; fl++) {
       const isTop = fl === 3;
-      const rm = createRoom(grp, 116, 4.4 + fl * 8.0, -10, 32.4, 7.8, 30.4, mats.wallDarkLab, mats.floorCarpet, {
+      const rm = createRoom(grp, 116, 0.15 + fl * 8.0, -10, 32.4, 7.8, 30.4, mats.wallDarkLab, mats.floorCarpet, {
         floor: thHole,
         ceiling: isTop ? null : thHole,
         railMat: mats.steel
@@ -2142,11 +2234,13 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const hospHole = stairHole(-12.4, -6.5, 1.40);
 
     const ward = createRoom(grp, 20, 0.15, 116, 30.4, 7.8, 24.4, mats.wallOffice, mats.floorTile, { ceiling: hospHole });
-    const nDesk = new THREE.Mesh(new THREE.BoxGeometry(8.6, 1.25, 2.2), mats.whiteDesk);
-    nDesk.position.set(2.0, 0.65, -7.8);
+    // Front Hospital Reception Counter cleanly separated from the two Nurse Workstations behind it (ZERO chairs inside desk!)
+    const nDesk = new THREE.Mesh(new THREE.BoxGeometry(8.6, 1.25, 1.45), mats.whiteDesk);
+    nDesk.position.set(2.0, 0.65, -8.5);
     ward.add(nDesk);
-    addWorkDesk(ward, 0.1, -6.2, Math.PI, mats.screenEcg, mats.whiteDesk);
-    addWorkDesk(ward, 3.9, -6.2, Math.PI, mats.screenEcg, mats.whiteDesk);
+    addSolidProp(ward, 2.0, 0.05, -8.5, 8.6, 1.25, 1.45, 0, false);
+    addWorkDesk(ward, 0.1, -5.6, 0, mats.screenEcg, mats.whiteDesk);
+    addWorkDesk(ward, 3.9, -5.6, 0, mats.screenEcg, mats.whiteDesk);
 
     for (const [bx, bz] of [[-9.5, 3.5], [-2.5, 3.5], [4.5, 3.5], [10.8, 3.5], [-4.5, 8.8], [6.5, 8.8]]) {
       addCurvedBed(ward, bx, bz, 0, true);
@@ -2366,7 +2460,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       const rw = Math.max(13, b.w - 1.4);
       const rd = Math.max(13, b.d - 1.4);
       const rh = 7.8;
-      const baseFloorY = b.isOuter ? 0.15 : 4.35;
+      const baseFloorY = 0.15;
       const availH = Math.max(8, b.h - baseFloorY);
       const numFloors = Math.max(1, Math.min(3, Math.floor(availH / 8.0)));
       const sx = rw * 0.5 - 2.3;

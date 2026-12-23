@@ -1115,15 +1115,16 @@ export class HighwayGame {
    * Civilians loop smoothly around their block's 4 corners and NEVER cross any asphalt road or intersection!
    */
   _sampleBlockSidewalk(bxIdx, bzIdx, perimS, dir, latOff = 0) {
-    const off = 8.95;
+    // Keep natural sidewalk walking paths cleanly INWARD of streetlamp poles (8.45m) & curb barriers (7.72m)!
+    const off = 9.65;
     const minX = AVENUE_COORDS[bxIdx] + off;
     const maxX = AVENUE_COORDS[bxIdx + 1] - off;
     const minZ = AVENUE_COORDS[bzIdx] + off;
     const maxZ = AVENUE_COORDS[bzIdx + 1] - off;
-    const L = maxX - minX; // 90.1m per side
+    const L = maxX - minX;
     const perim = L * 4;
     const p = ((perimS % perim) + perim) % perim;
-    const lat = THREE.MathUtils.clamp(latOff, -0.82, 0.82);
+    const lat = THREE.MathUtils.clamp(latOff, -0.58, 0.85);
 
     if (p < L) {
       // North sidewalk of block (strictly south of North avenue)
@@ -1154,8 +1155,8 @@ export class HighwayGame {
       const bxIdx = Math.floor(Math.random() * 3);
       const bzIdx = Math.floor(Math.random() * 3);
       const dir = Math.random() < 0.5 ? 1 : -1;
-      const baseLat = dir > 0 ? 0.56 : -0.56;
-      const perimS = Math.random() * 360.4;
+      const baseLat = dir > 0 ? 0.45 : -0.35;
+      const perimS = Math.random() * 354.8;
       const pt = this._sampleBlockSidewalk(bxIdx, bzIdx, perimS, dir, baseLat);
       const dist = Math.hypot(pt.x - refX, pt.z - refZ);
       const minD = initial ? 14 : 38;
@@ -1325,7 +1326,7 @@ export class HighwayGame {
       }
 
       const spd = blockedByPlayer ? 0 : c.speed * (c.panicTimer > 0 ? 1.85 : 1.0);
-      c.perimS = (c.perimS + c.dir * spd * dt + 360.4) % 360.4;
+      c.perimS = (c.perimS + c.dir * spd * dt + 354.8) % 354.8;
       const pt = this._sampleBlockSidewalk(c.bxIdx, c.bzIdx, c.perimS, c.dir, c.latOff);
       c.x = pt.x + c.pushX;
       c.z = pt.z + c.pushZ;
@@ -1450,6 +1451,56 @@ export class HighwayGame {
       }
 
       if (c.diving) continue;
+
+      // 4. Solid World Obstacle & Building Avoidance (civilians NEVER walk through streetlamp poles, trees, benches, barriers, or buildings!)
+      const civR = 0.48;
+      const pushOutBox = (minX, maxX, minZ, maxZ) => {
+        if (c.x < minX - civR || c.x > maxX + civR || c.z < minZ - civR || c.z > maxZ + civR) return;
+        const clX = THREE.MathUtils.clamp(c.x, minX, maxX);
+        const clZ = THREE.MathUtils.clamp(c.z, minZ, maxZ);
+        const odx = c.x - clX;
+        const odz = c.z - clZ;
+        const odSq = odx * odx + odz * odz;
+        if (odSq < civR * civR) {
+          let px = 0;
+          let pz = 0;
+          if (odSq > 1e-6) {
+            const od = Math.sqrt(odSq);
+            const push = civR - od;
+            px = (odx / od) * push;
+            pz = (odz / od) * push;
+          } else {
+            const dl = Math.abs(c.x - minX);
+            const dr = Math.abs(maxX - c.x);
+            const dt2 = Math.abs(c.z - minZ);
+            const db = Math.abs(maxZ - c.z);
+            const m = Math.min(dl, dr, dt2, db);
+            if (m === dl) px = -(dl + civR);
+            else if (m === dr) px = dr + civR;
+            else if (m === dt2) pz = -(dt2 + civR);
+            else pz = db + civR;
+          }
+          c.x += px;
+          c.z += pz;
+          c.pushX = THREE.MathUtils.clamp(c.pushX + px, -2.2, 2.2);
+          c.pushZ = THREE.MathUtils.clamp(c.pushZ + pz, -2.2, 2.2);
+        }
+      };
+
+      if (this.city && this.city.worldColliders) {
+        for (let wi = 0; wi < this.city.worldColliders.length; wi++) {
+          const b = this.city.worldColliders[wi];
+          if (b.minY > 1.7) continue;
+          pushOutBox(b.minX, b.maxX, b.minZ, b.maxZ);
+        }
+      }
+      if (this.city && this.city.buildingColliders) {
+        for (let bi = 0; bi < this.city.buildingColliders.length; bi++) {
+          const b = this.city.buildingColliders[bi];
+          if (b.minY && b.minY > 1.7) continue;
+          pushOutBox(b.minX, b.maxX, b.minZ, b.maxZ);
+        }
+      }
 
       c.mesh.rotation.order = 'XYZ';
       c.mesh.position.set(c.x, c.y, c.z);
@@ -2990,10 +3041,19 @@ export class HighwayGame {
       const lx = dx * cosR - dz * sinR;
       const lz = dx * sinR + dz * cosR;
 
+      const sampleFlightTop = (yStart, yEnd, t, nSteps = 9) => {
+        // Exact visual top surface of each BoxGeometry(flightW, stepH + 0.08, stepD + 0.06) step tread!
+        // Rides flush across the leading step noses (+0.85/nSteps + 0.045) so feet NEVER sink/phase into steps!
+        const fRise = yEnd - yStart;
+        const stepOff = Math.min(1, t + 0.85 / nSteps);
+        const noseY = yStart + stepOff * fRise + 0.045;
+        return Math.min(yEnd + 0.04, noseY);
+      };
+
       if (s.type === 'single') {
         if (Math.abs(lx) <= s.flightW * 0.62 && lz >= -s.halfRun - 0.35 && lz <= s.halfRun + 0.35) {
           const t = THREE.MathUtils.clamp((s.halfRun - lz) / (2 * s.halfRun), 0, 1);
-          const cy = s.baseY + t * s.rise;
+          const cy = sampleFlightTop(s.baseY + 0.05, topY, t, 9);
           const diff = Math.abs(cy - curY);
           if (cy <= curY + 1.45 && cy >= curY - 1.8 && diff < bestDiff) {
             bestDiff = diff;
@@ -3001,23 +3061,23 @@ export class HighwayGame {
           }
         }
       } else {
-        const midY = s.baseY + (s.rise - 0.05) * 0.5;
+        const midY = s.baseY + 0.05 + (s.rise - 0.05) * 0.5;
         const maxOuter = s.offsetX + s.flightW * 0.58;
         const cands = [];
 
-        // Mid-Landing platform
+        // Mid-Landing platform (visual slab top is at midY + 0.03)
         if (Math.abs(lx) <= maxOuter && lz >= -s.halfRun - s.landD - 0.25 && lz <= -s.halfRun + 0.20) {
-          cands.push(midY);
+          cands.push(midY + 0.03);
         }
         // Flight 1 (Left half: lower floor +halfRun -> mid-landing -halfRun)
         if (lx >= -maxOuter && lx <= 0.10 && lz >= -s.halfRun - 0.20 && lz <= s.halfRun + 0.40) {
           const t = THREE.MathUtils.clamp((s.halfRun - lz) / (2 * s.halfRun), 0, 1);
-          cands.push(s.baseY + t * (midY - s.baseY));
+          cands.push(sampleFlightTop(s.baseY + 0.05, midY, t, 9));
         }
         // Flight 2 (Right half: mid-landing -halfRun -> upper floor +halfRun)
         if (lx >= -0.10 && lx <= maxOuter && lz >= -s.halfRun - 0.20 && lz <= s.halfRun + 0.40) {
           const t = THREE.MathUtils.clamp((lz + s.halfRun) / (2 * s.halfRun), 0, 1);
-          cands.push(midY + t * (topY - midY));
+          cands.push(sampleFlightTop(midY, topY, t, 9));
         }
 
         for (const cy of cands) {
@@ -3431,15 +3491,30 @@ export class HighwayGame {
       if (1.24 > baseY) baseY = 1.24;
     }
 
-    // First National Bank grand marble front steps & raised platform (x: -118..-74, z: -114..-77.5)!
-    if (x >= -118 && x <= -74 && z >= -114 && z <= -77.5) {
-      if (z >= -82.5) {
-        const stepT = THREE.MathUtils.clamp((-77.5 - z) / 5.0, 0, 1);
-        const stepY = 0.04 + stepT * 1.80;
-        if (stepY > baseY) baseY = stepY;
-      } else if (curY >= 1.48) {
-        if (1.84 > baseY) baseY = 1.84;
+    // Central Fountain Plaza 4 raised grass lawns (top y = 0.40m) & marble borders (top y = 0.35m) — zero grass phasing!
+    for (const [qx, qz] of [
+      [-34.2, -34.2],
+      [34.2, -34.2],
+      [-34.2, 34.2],
+      [34.2, 34.2]
+    ]) {
+      const adx = Math.abs(x - qx);
+      const adz = Math.abs(z - qz);
+      if (adx <= 9.95 && adz <= 9.95) {
+        if (0.40 > baseY) baseY = 0.40;
+      } else if (adx <= 10.65 && adz <= 10.65) {
+        if (0.35 > baseY) baseY = 0.35;
       }
+    }
+
+    // First National Bank: 8 real classical marble front steps (x: -106..-86, z: -78..-72.4) + raised portico platform (y = 1.84m)!
+    if (x >= -106.1 && x <= -85.9 && z >= -78.05 && z <= -72.35) {
+      const stepIdx = THREE.MathUtils.clamp(Math.floor((-72.4 - z) / 0.70), 0, 7);
+      const stepY = 0.04 + (stepIdx + 1) * 0.225;
+      if (stepY <= curY + 0.65 && stepY > baseY) baseY = stepY;
+    }
+    if (x >= -118 && x <= -74 && z >= -114 && z <= -78.0 && curY >= 1.42) {
+      if (1.84 > baseY) baseY = 1.84;
     }
 
     // Allow jumping & standing cleanly ON TOP of concrete sidewalk barriers, hedges, benches, planters & cars!
@@ -3935,6 +4010,10 @@ export class HighwayGame {
       this.playerAvatar.rotation.set(0, this.foot.yaw, 0);
       const u = this.playerAvatar.userData;
       if (u.fullMesh) u.fullMesh.visible = true;
+      if (u.fullMat) {
+        u.fullMat.colorWrite = true;
+        u.fullMat.depthWrite = true;
+      }
       if (u.fpBodyMesh) u.fpBodyMesh.visible = false;
       if (u.bodyPivot) {
         u.bodyPivot.position.y = 0;
@@ -4140,7 +4219,11 @@ export class HighwayGame {
       this.playerAvatar.position.set(f.x, f.y, f.z);
       this.playerAvatar.rotation.set(0, f.yaw, 0);
       const u = this.playerAvatar.userData;
-      if (u.fullMesh) u.fullMesh.visible = this.footThirdPerson;
+      if (u.fullMesh) u.fullMesh.visible = true; // ALWAYS visible to sun shadow map so your shadow ALWAYS has a head!
+      if (u.fullMat) {
+        u.fullMat.colorWrite = this.footThirdPerson;
+        u.fullMat.depthWrite = this.footThirdPerson;
+      }
       if (u.fpBodyMesh) u.fpBodyMesh.visible = !this.footThirdPerson;
       const walkingBack = moving && moveFwd < 0 && Math.abs(moveFwd) >= Math.abs(moveRight);
       const moveDir = walkingBack ? -1 : 1;

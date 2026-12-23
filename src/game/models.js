@@ -10,6 +10,7 @@ import {
   createGlowTexture,
   createHazardTexture,
   createHeliFuselageTexture,
+  createHyperPineBoughTexture,
   createLicensePlateTexture,
   createLowClearanceSignTexture,
   createPoliceBodyLiveryTexture,
@@ -1063,6 +1064,180 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
     w.position.set(wx, wy, wz);
     root.add(w);
     wheels.push(w);
+  }
+
+  // --- HYPER-REALISTIC TEMPORARY CHRISTMAS EVENT CAR TRIM ("Santa's Sleigh GT" — 5,000 Coins!) ---
+  if (carSpec && carSpec.id === 'santa_sleigh_gt') {
+    if (!s.pineBoughMat) {
+      s.pineBoughMat = new THREE.MeshStandardMaterial({
+        map: createHyperPineBoughTexture(),
+        alphaTest: 0.34,
+        roughness: 0.78,
+        metalness: 0.04,
+        side: THREE.DoubleSide
+      });
+    }
+    const goldSleighMat = new THREE.MeshStandardMaterial({
+      color: 0xf6c442,
+      roughness: 0.12,
+      metalness: 0.96,
+      emissive: 0x3b2600,
+      emissiveIntensity: 0.25
+    });
+    const pineCoreMat = new THREE.MeshStandardMaterial({ color: 0x0a3b1b, roughness: 0.88 });
+    const velvetRedMat = new THREE.MeshStandardMaterial({ color: 0xb80e24, roughness: 0.56, metalness: 0.08 });
+    const baubleRedMat = new THREE.MeshStandardMaterial({ color: 0xd60e28, roughness: 0.09, metalness: 0.88 });
+    const baubleSilverMat = new THREE.MeshStandardMaterial({ color: 0xeaf0fa, roughness: 0.08, metalness: 0.94 });
+    const giftGreenMat = new THREE.MeshStandardMaterial({ color: 0x0f6a30, roughness: 0.38, metalness: 0.18 });
+    const giftWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf7f9fc, roughness: 0.26, metalness: 0.12 });
+    const starGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3a8,
+      emissive: 0xffd23c,
+      emissiveIntensity: 4.0,
+      roughness: 0.16,
+      metalness: 0.85
+    });
+    const bulbColors = [0xff2442, 0x24ff66, 0xffd23c, 0x3ad8ff];
+    const bulbMats = bulbColors.map((hex) => new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 3.4,
+      roughness: 0.16
+    }));
+
+    const carBoughGeo = new THREE.PlaneGeometry(1.0, 1.0, 2, 2);
+    carBoughGeo.translate(0, 0.48, 0);
+
+    // 1. Twin curved 24K gold Santa sleigh runner rails with upturned front scroll curls & chrome struts!
+    for (const side of [-1, 1]) {
+      const rx = side * (1.03 + extraWidth);
+      const runnerCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rx, 0.54, -halfL - 0.20),
+        new THREE.Vector3(rx, 0.26, -halfL + 0.10),
+        new THREE.Vector3(rx, 0.18, -0.85),
+        new THREE.Vector3(rx, 0.18, 1.05),
+        new THREE.Vector3(rx, 0.26, halfL - 0.12),
+        new THREE.Vector3(rx, 0.44, halfL + 0.12)
+      ]);
+      const runner = new THREE.Mesh(new THREE.TubeGeometry(runnerCurve, 20, 0.036, 8, false), goldSleighMat);
+      root.add(runner);
+    }
+
+    // 2. Hyper-Realistic Front Grille Pine-Needle Christmas Wreath with Curved Satin Bow & Glossy Baubles!
+    const wreath = new THREE.Group();
+    wreath.position.set(0, 0.56, -halfL - 0.03);
+    wreath.add(new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.028, 6, 14), pineCoreMat));
+    for (let sp = 0; sp < 8; sp++) {
+      const a = (sp / 8) * Math.PI * 2;
+      const sprig = new THREE.Mesh(carBoughGeo, s.pineBoughMat);
+      sprig.position.set(Math.cos(a) * 0.13, Math.sin(a) * 0.13, -0.02 - (sp % 2) * 0.012);
+      sprig.rotation.order = 'ZYX';
+      sprig.rotation.z = a - Math.PI * 0.15;
+      sprig.rotation.x = -0.25;
+      sprig.scale.set(0.20, 0.22, 1.0);
+      wreath.add(sprig);
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.024, 7, 7),
+        k % 3 === 0 ? goldSleighMat : k % 3 === 1 ? baubleRedMat : baubleSilverMat
+      );
+      orb.position.set(Math.cos(a) * 0.165, Math.sin(a) * 0.165, -0.045);
+      wreath.add(orb);
+    }
+    const bowCenter = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), velvetRedMat);
+    bowCenter.position.set(0, -0.16, -0.05);
+    wreath.add(bowCenter);
+    for (const bs of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.015, 6, 10), velvetRedMat);
+      loop.position.set(bs * 0.056, -0.15, -0.048);
+      loop.rotation.z = bs * 0.30;
+      wreath.add(loop);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.12, 0.014), velvetRedMat);
+      tail.position.set(bs * 0.032, -0.23, -0.042);
+      tail.rotation.z = -bs * 0.25;
+      wreath.add(tail);
+    }
+    root.add(wreath);
+
+    // 3. Hyper-Realistic Rear Engine-Deck Norway Spruce Mini Christmas Tree (layered pine-needle boughs!) & Luxury Satin Presents!
+    const treeX = 0;
+    const treeY = 0.88;
+    const treeZ = 1.24;
+    const carTiers = [
+      { y: 0.12, n: 8, len: 0.34, w: 0.24, tilt: 1.12, rOrb: 0.28 },
+      { y: 0.28, n: 7, len: 0.27, w: 0.20, tilt: 1.02, rOrb: 0.22 },
+      { y: 0.44, n: 6, len: 0.20, w: 0.15, tilt: 0.86, rOrb: 0.15 },
+      { y: 0.58, n: 5, len: 0.14, w: 0.11, tilt: 0.58, rOrb: 0.09 }
+    ];
+    for (let ti = 0; ti < carTiers.length; ti++) {
+      const td = carTiers[ti];
+      for (let k = 0; k < td.n; k++) {
+        const a = (k / td.n) * Math.PI * 2 + ti * 0.45;
+        const sprig = new THREE.Mesh(carBoughGeo, s.pineBoughMat);
+        sprig.position.set(treeX, treeY + td.y, treeZ);
+        sprig.rotation.order = 'YXZ';
+        sprig.rotation.y = a;
+        sprig.rotation.x = td.tilt;
+        sprig.scale.set(td.w, td.len, 1.0);
+        root.add(sprig);
+        if (k % 2 === 0) {
+          const orb = new THREE.Mesh(
+            new THREE.SphereGeometry(0.026, 6, 6),
+            (k + ti) % 2 === 0 ? baubleRedMat : goldSleighMat
+          );
+          orb.position.set(treeX + Math.sin(a) * td.rOrb, treeY + td.y - 0.02, treeZ + Math.cos(a) * td.rOrb);
+          root.add(orb);
+        }
+      }
+    }
+    for (const r of [0, Math.PI / 4]) {
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.072, 0), starGlowMat);
+      star.position.set(treeX, treeY + 0.78, treeZ);
+      star.rotation.y = r;
+      star.scale.set(1.0, 1.25, 0.45);
+      root.add(star);
+    }
+
+    // Two luxury wrapped gift boxes with sculpted ribbon bows flanking the mini tree on the rear deck
+    for (const [gx, gz, gw, gh, gd, bMat, rMat] of [
+      [-0.44, 1.32, 0.28, 0.24, 0.26, giftGreenMat, goldSleighMat],
+      [0.44, 1.30, 0.26, 0.22, 0.28, velvetRedMat, giftWhiteMat]
+    ]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), bMat);
+      box.position.set(gx, 0.88 + gh * 0.5, gz);
+      root.add(box);
+      const rib1 = new THREE.Mesh(new THREE.BoxGeometry(gw + 0.02, gh + 0.02, 0.042), rMat);
+      rib1.position.set(gx, 0.88 + gh * 0.5, gz);
+      root.add(rib1);
+      const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.042, gh + 0.02, gd + 0.02), rMat);
+      rib2.position.set(gx, 0.88 + gh * 0.5, gz);
+      root.add(rib2);
+      for (const bs of [-1, 1]) {
+        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.012, 6, 10), rMat);
+        bow.position.set(gx + bs * 0.042, 0.88 + gh + 0.026, gz);
+        bow.rotation.z = bs * 0.42;
+        root.add(bow);
+      }
+    }
+
+    // 4. Glowing multicolor Christmas fairy light bulbs outlining the roof rails & rear wing!
+    const bulbGeo = new THREE.SphereGeometry(0.030, 6, 6);
+    for (let i = 0; i < 8; i++) {
+      const bz = -0.58 + i * 0.22;
+      for (const side of [-1, 1]) {
+        const bulb = new THREE.Mesh(bulbGeo, bulbMats[(i + (side > 0 ? 2 : 0)) % bulbMats.length]);
+        bulb.position.set(side * 0.66, 1.24 + roofDrop * 0.6, bz);
+        root.add(bulb);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const bx = -0.84 + i * 0.21;
+      const bulb = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
+      bulb.position.set(bx, 1.18, halfL - 0.14);
+      root.add(bulb);
+    }
   }
 
   // Merge all static meshes by material (keep wheels, nitroFlames, cabinGlass, steerWheel & driverMount separate!)
@@ -3963,16 +4138,25 @@ export function createPlayerCharacterUnit() {
     ])
       .then(([fullGeo, fpGeo]) => {
         const mat = getCharacterMaterial();
-        const fullRig = createRiggedSkinnedMesh(fullGeo, mat);
-        fullRig.mesh.visible = false;
+        // Dedicated cloned material for fullMesh so in First-Person we set colorWrite=false / depthWrite=false:
+        // completely invisible to your FP eyes while STILL casting a complete shadow WITH YOUR HEAD!
+        const fullMat = mat.clone();
+        fullMat.colorWrite = false;
+        fullMat.depthWrite = false;
+        const fullRig = createRiggedSkinnedMesh(fullGeo, fullMat);
+        fullRig.mesh.visible = true;
+        fullRig.mesh.castShadow = true;
+        fullRig.mesh.frustumCulled = false;
         bodyPivot.add(fullRig.mesh);
 
         const fpRig = createRiggedSkinnedMesh(fpGeo, mat);
         fpRig.mesh.position.z = 0.14; // Shifted slightly back under eyes so looking straight ahead is 100% clear!
         fpRig.mesh.visible = true;
+        fpRig.mesh.castShadow = false; // Never cast a headless shadow from the clipped FP body!
         bodyPivot.add(fpRig.mesh);
 
         root.userData.fullMesh = fullRig.mesh;
+        root.userData.fullMat = fullMat;
         root.userData.fullBones = fullRig.bones;
         root.userData.fpBodyMesh = fpRig.mesh;
         root.userData.fpBones = fpRig.bones;

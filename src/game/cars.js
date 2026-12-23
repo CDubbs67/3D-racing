@@ -4,6 +4,9 @@
  * racing stripes, carbon roofs, underglow accents, and scaling performance stats.
  */
 
+// Toggleable temporary Christmas Event (wreaths on doors, festive plaza trees, 5,000-coin Christmas Car!)
+export const CHRISTMAS_EVENT = true;
+
 const RAW_CARS = [
   // ================= TIER 1: STREET (18 cars, 0 – 80 coins) =================
   ['crimson_gt', 'Crimson GT', 'Balanced street coupe', 'Street', 0, 0xc20f28, 0xdce4f0, 0xd91c2b, 0x00d9ff, 'coupe', 'gt', 'metallic', null, false, null],
@@ -115,7 +118,10 @@ const RAW_CARS = [
   ['celestial_pearl', 'Celestial Pearl', 'Iridescent white & violet legend', 'Legend', 975, 0xf4f7ff, 0xaa55ff, 0xaa55ff, 0xcc77ff, 'prototype', 'twin', 'pearl', 0xaa55ff, true, 0x9944ff],
   ['solar_titan', 'Solar Titan', 'Sunfire chrome-orange legend', 'Legend', 975, 0xff7700, 0xffe470, 0xffe470, 0xffaa22, 'prototype', 'twin', 'chrome', 0xffe470, true, 0xff8800],
   ['obsidian_eclipse', 'Obsidian Eclipse', 'Ultimate shadow-gold hypercar', 'Legend', 1000, 0x0b0d14, 0xffd24d, 0xff2244, 0xffd24d, 'prototype', 'twin', 'chrome', 0xffd24d, true, 0xffc822],
-  ['sovereign_apex', 'Sovereign 24K', 'Pinnacle pure-gold hypercar', 'Legend', 1000, 0xf5c428, 0xffffff, 0xff1e3c, 0xfff088, 'prototype', 'twin', 'chrome', 0xffffff, true, 0xffd700]
+  ['sovereign_apex', 'Sovereign 24K', 'Pinnacle pure-gold hypercar', 'Legend', 1000, 0xf5c428, 0xffffff, 0xff1e3c, 0xfff088, 'prototype', 'twin', 'chrome', 0xffffff, true, 0xffd700],
+  ...(CHRISTMAS_EVENT
+    ? [['santa_sleigh_gt', "Santa's Sleigh GT", 'Limited Christmas Hyper-Sleigh', 'Christmas', 5000, 0xd40c24, 0xffd24d, 0x18c958, 0x7ceeff, 'hyper', 'twin', 'chrome', 0xffffff, false, 0x18ff66]]
+    : [])
 ];
 
 function hexToCss(hex) {
@@ -148,9 +154,10 @@ export const CAR_CATALOG = RAW_CARS.map((row, idx) => {
   const hndBias = bodyStyle === 'roadster' || bodyStyle === 'hyper' ? 4 : bodyStyle === 'prototype' ? 3 : 0;
   const nitBias = spoilerStyle === 'twin' ? 3 : 0;
 
-  const speedStat = Math.min(100, Math.round(54 + t * 44 + spdBias));
-  const handlingStat = Math.min(100, Math.round(54 + t * 44 + hndBias));
-  const nitroStat = Math.min(100, Math.round(54 + t * 44 + nitBias));
+  const isChristmasCar = id === 'santa_sleigh_gt';
+  const speedStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + spdBias));
+  const handlingStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + hndBias));
+  const nitroStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + nitBias));
 
   const c1 = hexToCss(paintHex);
   const c2 = stripeHex ? hexToCss(stripeHex) : hexToCss(rimHex);
@@ -172,17 +179,21 @@ export const CAR_CATALOG = RAW_CARS.map((row, idx) => {
     stripeHex,
     carbonRoof,
     underglowHex,
-    swatch: `linear-gradient(135deg, ${c1} 0%, ${c1} 68%, ${c2} 100%)`,
+    swatch: isChristmasCar
+      ? 'linear-gradient(135deg, #d40c24 0%, #d40c24 44%, #ffffff 48%, #ffffff 54%, #148a3e 58%, #ffd24d 100%)'
+      : `linear-gradient(135deg, ${c1} 0%, ${c1} 68%, ${c2} 100%)`,
     stats: {
       speed: speedStat,
       handling: handlingStat,
       nitro: nitroStat
     },
-    perf: {
-      speedMult: 1.0 + t * 0.34 + spdBias * 0.004,
-      steerMult: 1.0 + t * 0.36 + hndBias * 0.005,
-      nitroMult: 1.0 + t * 0.65 + nitBias * 0.01
-    }
+    perf: isChristmasCar
+      ? { speedMult: 1.44, steerMult: 1.44, nitroMult: 1.85 }
+      : {
+          speedMult: 1.0 + t * 0.34 + spdBias * 0.004,
+          steerMult: 1.0 + t * 0.36 + hndBias * 0.005,
+          nitroMult: 1.0 + t * 0.65 + nitBias * 0.01
+        }
   };
 });
 

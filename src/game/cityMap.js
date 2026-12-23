@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAR_CATALOG } from './cars.js';
+import { CAR_CATALOG, CHRISTMAS_EVENT } from './cars.js';
 import { buildCityInteriors } from './interiors.js';
 import { createPlayerCar, mergeGeosSimple } from './models.js';
 import {
@@ -17,14 +17,17 @@ import {
   createHospitalFacadeTexture,
   createHyperGrassPBRMaps,
   createHyperLeafFoliageTexture,
+  createHyperPineBoughTexture,
   createLandmarkSignTexture,
   createMarbleStoneTexture,
   createPalmFrondTexture,
   createPlazaStoneTexture,
+  createPodiumStorefrontTexture,
   createRoadPBRMaps,
   createSidewalkTexture,
   createStockTickerTexture,
   createWaterMistTexture,
+  createWindowGlassTexture,
   createWoodGrainTexture
 } from './textures.js';
 
@@ -237,6 +240,30 @@ export class CityMap {
     if (this.interiors) {
       this.interiors.visible = !!visible;
     }
+    // Toggle real see-through exterior building windows & storefront doors when interiors are active (On-Foot/Spectate),
+    // while keeping solid warm-lit dusk facades during high-speed driving for locked 60 FPS!
+    if (this.windowedExteriorMats) {
+      for (const m of this.windowedExteriorMats) {
+        const aMap = m.userData && m.userData.windowAlphaMap ? m.userData.windowAlphaMap : null;
+        const nextMap = visible ? aMap : null;
+        const nextTest = visible && aMap ? 0.45 : 0;
+        if (m.alphaMap !== nextMap || m.alphaTest !== nextTest) {
+          m.alphaMap = nextMap;
+          m.alphaTest = nextTest;
+          m.needsUpdate = true;
+        }
+      }
+    }
+    if (this.doorGlassMat) {
+      const wantTrans = !!visible;
+      if (this.doorGlassMat.transparent !== wantTrans) {
+        this.doorGlassMat.transparent = wantTrans;
+        this.doorGlassMat.opacity = wantTrans ? 0.56 : 1.0;
+        this.doorGlassMat.depthWrite = !wantTrans;
+        this.doorGlassMat.emissiveIntensity = wantTrans ? 0.30 : 0.85;
+        this.doorGlassMat.needsUpdate = true;
+      }
+    }
   }
 
   getInteriorNav() {
@@ -412,6 +439,73 @@ export class CityMap {
       emissiveIntensity: 0.9,
       roughness: 0.2
     });
+    this.doorGlassMat = new THREE.MeshStandardMaterial({
+      map: createWindowGlassTexture(),
+      color: 0xd8f0ff,
+      emissive: 0xffc66e,
+      emissiveIntensity: 0.85,
+      roughness: 0.08,
+      metalness: 0.32
+    });
+    // Temporary Christmas Event hyper-realistic shared PBR materials (auto-merged across all wreaths & plaza trees -> ~0 FPS cost!)
+    this.pineBoughMat = new THREE.MeshStandardMaterial({
+      map: createHyperPineBoughTexture(),
+      alphaTest: 0.34,
+      roughness: 0.78,
+      metalness: 0.04,
+      side: THREE.DoubleSide
+    });
+    this.wreathPineMat = new THREE.MeshStandardMaterial({ color: 0x0a3b1b, roughness: 0.88 });
+    this.wreathRibbonMat = new THREE.MeshStandardMaterial({
+      color: 0xb80e24,
+      emissive: 0x260208,
+      emissiveIntensity: 0.22,
+      roughness: 0.56,
+      metalness: 0.06
+    });
+    this.wreathBaubleRedMat = new THREE.MeshStandardMaterial({
+      color: 0xd60e28,
+      emissive: 0x2b0308,
+      emissiveIntensity: 0.25,
+      roughness: 0.09,
+      metalness: 0.88
+    });
+    this.wreathBaubleSilverMat = new THREE.MeshStandardMaterial({
+      color: 0xeaf0fa,
+      roughness: 0.08,
+      metalness: 0.94
+    });
+    this.wreathGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf4c442,
+      emissive: 0x5c3c00,
+      emissiveIntensity: 0.32,
+      roughness: 0.12,
+      metalness: 0.94
+    });
+    this.wreathPineConeMat = new THREE.MeshStandardMaterial({
+      color: 0x563820,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+    this.wreathLedMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+    this.wreathStarMat = new THREE.MeshStandardMaterial({
+      color: 0xfff4b0,
+      emissive: 0xffd23c,
+      emissiveIntensity: 3.4,
+      roughness: 0.16,
+      metalness: 0.85
+    });
+    // Naturally arched 3D pine-needle bough geometry for hyper-realistic wreaths & spruce trees!
+    this.pineBoughGeo = new THREE.PlaneGeometry(1.0, 1.0, 2, 3);
+    this.pineBoughGeo.translate(0, 0.48, 0);
+    const pbPos = this.pineBoughGeo.attributes.position;
+    for (let i = 0; i < pbPos.count; i++) {
+      const px = pbPos.getX(i);
+      const py = pbPos.getY(i);
+      const pt = py;
+      pbPos.setZ(i, Math.sin(pt * Math.PI * 0.85) * 0.14 - pt * pt * 0.16 - Math.abs(px) * 0.08);
+    }
+    this.pineBoughGeo.computeVertexNormals();
     this.bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe4b0 });
     this.greenLampMat = new THREE.MeshBasicMaterial({ color: 0x22ff88 });
     this.redLampMat = new THREE.MeshBasicMaterial({ color: 0xff2233 });
@@ -440,13 +534,31 @@ export class CityMap {
     });
 
     this.facadeTexs = createBuildingFacadeTextures();
-    this.facadeMats = this.facadeTexs.map((tex, idx) =>
-      new THREE.MeshStandardMaterial({
+    this.facadeMats = this.facadeTexs.map((tex, idx) => {
+      const m = new THREE.MeshStandardMaterial({
         map: tex,
         roughness: idx < 2 ? 0.18 : 0.72,
         metalness: idx < 2 ? 0.74 : 0.10
-      })
-    );
+      });
+      m.userData = { windowAlphaMap: tex.userData ? tex.userData.windowAlphaMap : null };
+      return m;
+    });
+
+    this.podiumStorefrontTex = createPodiumStorefrontTexture();
+    this.podiumStorefrontMat = new THREE.MeshStandardMaterial({
+      map: this.podiumStorefrontTex,
+      roughness: 0.28,
+      metalness: 0.26
+    });
+    this.podiumStorefrontMat.userData = { windowAlphaMap: this.podiumStorefrontTex.userData.windowAlphaMap };
+
+    this.civicStoneMat.userData = { windowAlphaMap: this.civicStoneTex.userData ? this.civicStoneTex.userData.windowAlphaMap : null };
+    this.hospitalMat.userData = { windowAlphaMap: this.hospitalTex.userData ? this.hospitalTex.userData.windowAlphaMap : null };
+
+    // ONLY toggle see-through cutouts on grounded 2-bay ground-floor storefront podiums (keeps upper skyscrapers 100% solid & grounded, zero Swiss-cheese or floating buildings!)
+    this.windowedExteriorMats = [
+      this.podiumStorefrontMat
+    ];
   }
 
   _createIntersectionTexture() {
@@ -900,12 +1012,15 @@ export class CityMap {
       plaza.add(hedge2);
       this._addWorldBox(qx, 0.04, qz + hInZ, 16.0, 1.12, 0.96, true);
 
-      // Hyper-realistic branching Oak trees with 512px alpha-cutout leaves
+      // Hyper-realistic branching Oak trees with 512px alpha-cutout leaves (skip any oak overlapping the plaza Christmas tree!)
+      const xmasRelX = qx > 0 ? -5.0 : 5.0;
+      const xmasRelZ = qz > 0 ? -5.0 : 5.0;
       for (const [tx, tz, sc] of [
         [-4.8, -4.6, 1.12],
         [4.8, 4.6, 1.02],
         [-4.6, 4.8, 0.94]
       ]) {
+        if (CHRISTMAS_EVENT && Math.hypot(tx - xmasRelX, tz - xmasRelZ) < 6.2) continue;
         const oak = this._createHyperOakTree(sc);
         oak.position.set(qx + tx, 0.36, qz + tz);
         plaza.add(oak);
@@ -920,6 +1035,110 @@ export class CityMap {
       palm.rotation.y = Math.atan2(qx, qz);
       plaza.add(palm);
       this._addWorldBox(px, 0.04, pz, 0.75, 4.5, 0.75, false);
+
+      // Temporary Christmas Event: Hyper-Realistic 7.8m Norway Spruce Christmas Tree standing in its own clear lawn corner (ZERO overlap with oaks, FULL solid collision!)
+      if (CHRISTMAS_EVENT) {
+        const cx = qx + xmasRelX;
+        const cz = qz + xmasRelZ;
+        const tree = new THREE.Group();
+        tree.position.set(cx, 0.36, cz);
+
+        // Quilted crimson velvet tree skirt + natural rough conifer bark trunk
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.95, 0.12, 16), this.wreathRibbonMat);
+        skirt.position.y = 0.06;
+        tree.add(skirt);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 5.4, 8), this.oakBarkMat);
+        trunk.position.y = 2.7;
+        tree.add(trunk);
+
+        // 5 lush radiating tiers of arched 512px alpha-cutout pine-needle boughs + gold garlands, glossy glass baubles & warm fairy LEDs!
+        const tiers = [
+          { y: 1.35, nBoughs: 12, len: 2.35, w: 1.55, tilt: 1.16, rGarland: 1.92, rOrb: 2.02 },
+          { y: 2.45, nBoughs: 11, len: 1.98, w: 1.35, tilt: 1.08, rGarland: 1.56, rOrb: 1.66 },
+          { y: 3.55, nBoughs: 10, len: 1.58, w: 1.12, tilt: 0.98, rGarland: 1.20, rOrb: 1.28 },
+          { y: 4.60, nBoughs: 8,  len: 1.18, w: 0.88, tilt: 0.86, rGarland: 0.84, rOrb: 0.90 },
+          { y: 5.55, nBoughs: 6,  len: 0.82, w: 0.64, tilt: 0.66, rGarland: 0.48, rOrb: 0.52 }
+        ];
+        const baubleMats = [this.wreathBaubleRedMat, this.wreathGoldMat, this.wreathBaubleSilverMat];
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const td = tiers[ti];
+          for (let k = 0; k < td.nBoughs; k++) {
+            const ang = (k / td.nBoughs) * Math.PI * 2 + ti * 0.42;
+            const bough = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
+            bough.position.set(0, td.y, 0);
+            bough.rotation.order = 'YXZ';
+            bough.rotation.y = ang;
+            bough.rotation.x = td.tilt + ((k % 2) * 0.10 - 0.05);
+            bough.scale.set(td.w, td.len, 1.0);
+            tree.add(bough);
+
+            // Hang glossy glass baubles & warm glowing fairy micro-LEDs along outer spruce tips
+            if (k % 2 === 0) {
+              const orb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), baubleMats[(k + ti) % 3]);
+              orb.position.set(Math.sin(ang) * td.rOrb, td.y - 0.14, Math.cos(ang) * td.rOrb);
+              tree.add(orb);
+            } else {
+              const led = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), this.wreathLedMat);
+              led.position.set(Math.sin(ang) * (td.rOrb * 0.92), td.y + 0.08, Math.cos(ang) * (td.rOrb * 0.92));
+              tree.add(led);
+            }
+          }
+          // Draped champagne-gold beaded garland ring
+          const garland = new THREE.Mesh(new THREE.TorusGeometry(td.rGarland, 0.036, 6, 20), this.wreathGoldMat);
+          garland.rotation.x = Math.PI / 2 + 0.08 * (ti % 2 === 0 ? 1 : -1);
+          garland.position.y = td.y - 0.05;
+          tree.add(garland);
+        }
+
+        // Topmost spruce crown leader + sculpted multi-pointed 3D Bethlehem Gold Star + warm starlight glow halo!
+        for (let k = 0; k < 4; k++) {
+          const topSprig = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
+          topSprig.position.set(0, 6.1, 0);
+          topSprig.rotation.y = (k / 4) * Math.PI * 2;
+          topSprig.rotation.x = 0.24;
+          topSprig.scale.set(0.55, 0.95, 1.0);
+          tree.add(topSprig);
+        }
+        for (const r of [0, Math.PI / 4]) {
+          const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), this.wreathStarMat);
+          st.position.y = 7.12;
+          st.rotation.y = r;
+          st.scale.set(1.0, 1.25, 0.45);
+          tree.add(st);
+        }
+        const starHalo = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        starHalo.scale.set(2.4, 2.4, 1);
+        starHalo.position.set(0, 7.12, 0);
+        tree.add(starHalo);
+
+        // 3 luxury satin-ribbon wrapped Christmas presents nestled around the tree skirt!
+        for (const [gx, gz, gw, gh, gd, bMat, rMat, ry] of [
+          [1.05, 0.85, 0.62, 0.46, 0.56, this.wreathRibbonMat, this.wreathGoldMat, 0.35],
+          [-1.08, 0.72, 0.56, 0.52, 0.52, this.wreathPineMat, this.wreathBaubleSilverMat, -0.45],
+          [0.12, -1.18, 0.68, 0.42, 0.58, this.wreathGoldMat, this.wreathRibbonMat, 0.18]
+        ]) {
+          const gift = new THREE.Group();
+          gift.position.set(gx, 0.10 + gh * 0.5, gz);
+          gift.rotation.y = ry;
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), bMat));
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw + 0.02, gh + 0.02, 0.08), rMat));
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, gh + 0.02, gd + 0.02), rMat));
+          for (const bs of [-1, 1]) {
+            const bowLoop = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 10), rMat);
+            bowLoop.position.set(bs * 0.08, gh * 0.5 + 0.05, 0);
+            bowLoop.rotation.z = bs * 0.4;
+            gift.add(bowLoop);
+          }
+          tree.add(gift);
+        }
+
+        plaza.add(tree);
+        // Full tiered solid collider covering gift boxes & wide lower pine boughs so you NEVER phase through the Christmas tree!
+        this._addWorldBox(cx, 0.36, cz, 3.85, 2.45, 3.85, false);
+        this._addWorldBox(cx, 2.80, cz, 2.55, 2.90, 2.55, false);
+      }
     }
 
     // --- GRAND 3-TIER MARBLE WATER FOUNTAIN AT (0, 0) ---
@@ -1113,24 +1332,96 @@ export class CityMap {
     g.position.set(x, y, z);
     g.rotation.y = ry;
 
-    // Outer recessed doorway frame
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, h + 0.35, 0.36), fMat);
-    frame.position.y = h * 0.5;
-    g.add(frame);
+    // Open perimeter doorway frame (left jamb, right jamb, top lintel -> see right through glass doors into the lobby!)
+    const jambW = 0.26;
+    for (const side of [-1, 1]) {
+      const jamb = new THREE.Mesh(new THREE.BoxGeometry(jambW, h + 0.15, 0.36), fMat);
+      jamb.position.set(side * (w * 0.5 + jambW * 0.5), (h + 0.15) * 0.5, 0);
+      g.add(jamb);
+    }
+    const header = new THREE.Mesh(new THREE.BoxGeometry(w + jambW * 2, 0.28, 0.36), fMat);
+    header.position.set(0, h + 0.14, 0);
+    g.add(header);
 
-    // Warmly lit double glass doors
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h - 0.15), this.warmWindowMat);
-    glass.position.set(0, h * 0.5, 0.20);
+    // Clear see-through double glass doors (warm-lit while driving, transparent when on foot!)
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h - 0.10), this.doorGlassMat);
+    glass.position.set(0, h * 0.5, 0.16);
     g.add(glass);
 
     // Center door seam mullion & twin vertical metallic push/pull handles
     const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.10, h - 0.1, 0.10), this.darkMat);
-    mullion.position.set(0, h * 0.5, 0.21);
+    mullion.position.set(0, h * 0.5, 0.19);
     g.add(mullion);
     for (const hx of [-0.26, 0.26]) {
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.12), this.goldMat);
-      handle.position.set(hx, h * 0.46, 0.24);
+      handle.position.set(hx, h * 0.46, 0.22);
       g.add(handle);
+    }
+
+    // Temporary Christmas Event: Hyper-Realistic Layered Pine-Needle Wreaths with Satin Velvet Bows, Pine Cones, Glass Baubles & Fairy LEDs!
+    if (CHRISTMAS_EVENT) {
+      const wxOff = Math.min(0.92, w * 0.24);
+      const wy = Math.min(h - 0.72, Math.max(1.65, h * 0.58));
+      const baubleMats = [this.wreathBaubleRedMat, this.wreathGoldMat, this.wreathBaubleSilverMat];
+      for (const side of [-1, 1]) {
+        const wr = new THREE.Group();
+        wr.position.set(side * wxOff, wy, 0.23);
+
+        // Dark woody/spruce inner wreath ring core
+        const core = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.052, 6, 14), this.wreathPineMat);
+        wr.add(core);
+
+        // 10 radially fanned arched 512px pine-needle bough sprigs creating a real feathery evergreen wreath!
+        for (let s = 0; s < 10; s++) {
+          const a = (s / 10) * Math.PI * 2;
+          const sprig = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
+          sprig.position.set(Math.cos(a) * 0.26, Math.sin(a) * 0.26, 0.02 + (s % 2) * 0.025);
+          sprig.rotation.order = 'ZYX';
+          sprig.rotation.z = a - Math.PI * 0.14;
+          sprig.rotation.x = 0.28 + (s % 2) * 0.12;
+          sprig.scale.set(0.34, 0.36, 1.0);
+          wr.add(sprig);
+        }
+
+        // Sculpted crimson satin velvet bow at bottom (plump knot + curved torus loops + angled ribbon tails)
+        const knot = new THREE.Mesh(new THREE.SphereGeometry(0.058, 7, 7), this.wreathRibbonMat);
+        knot.position.set(0, -0.31, 0.09);
+        wr.add(knot);
+        for (const bs of [-1, 1]) {
+          const loop = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.028, 7, 12), this.wreathRibbonMat);
+          loop.position.set(bs * 0.105, -0.29, 0.085);
+          loop.rotation.z = bs * 0.28;
+          loop.scale.set(1.25, 0.78, 0.65);
+          wr.add(loop);
+
+          const tail = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.24, 0.022), this.wreathRibbonMat);
+          tail.position.set(bs * 0.065, -0.45, 0.075);
+          tail.rotation.z = -bs * 0.24;
+          wr.add(tail);
+        }
+
+        // 6 Glossy Metallic Glass Baubles + 3 Natural Pine Cones + 6 Warm-White Fairy Micro-LEDs!
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + 0.32;
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 7), baubleMats[k % 3]);
+          orb.position.set(Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0.095);
+          wr.add(orb);
+
+          const la = a + Math.PI / 6;
+          const led = new THREE.Mesh(new THREE.SphereGeometry(0.022, 5, 5), this.wreathLedMat);
+          led.position.set(Math.cos(la) * 0.35, Math.sin(la) * 0.35, 0.085);
+          wr.add(led);
+        }
+        for (let c = 0; c < 3; c++) {
+          const a = (c / 3) * Math.PI * 2 + 0.55;
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.10, 7), this.wreathPineConeMat);
+          cone.position.set(Math.cos(a) * 0.29, Math.sin(a) * 0.29, 0.09);
+          cone.rotation.z = a - Math.PI * 0.5;
+          cone.rotation.x = 0.45;
+          wr.add(cone);
+        }
+        g.add(wr);
+      }
     }
 
     // Sleek projecting entrance awning canopy above the doors
@@ -1228,8 +1519,8 @@ export class CityMap {
         });
       }
       const isGlass = facadeIdx < 2;
-      // Open-top podium skirt + narrow exterior perimeter ledge (zero horizontal slab slicing ground-floor lobbies/stairs!)
-      const podium = new THREE.Mesh(makeHollowBoxGeo(pwFull, podiumH, pdFull, true, false), this.darkMarbleMat);
+      // Open-top storefront podium skirt with real see-through ground-floor lobby windows!
+      const podium = new THREE.Mesh(makeHollowBoxGeo(pwFull, podiumH, pdFull, true, false), this.podiumStorefrontMat);
       podium.position.set(x, podiumH * 0.5, z);
       parent.add(podium);
 
@@ -1308,20 +1599,42 @@ export class CityMap {
     {
       const blk = makeBlockBase(-108, -108);
 
-      // Grand stepped classical marble platform
+      // Grand raised classical marble platform (world X: -118..-74, Z: -114..-78, top y = 1.84m)
       const steps = new THREE.Mesh(new THREE.BoxGeometry(44, 1.8, 36), this.marbleMat);
       steps.position.set(12, 0.9, 12);
       blk.add(steps);
+
+      // 8 Real Sculpted Classical Marble Front Stairs descending South from portico (z=-78, y=1.84m) down to sidewalk (z=-72.4, y=0.04m)!
+      const bankStepsN = 8;
+      const bankStepH = 1.80 / bankStepsN; // 0.225m per riser
+      const bankStepD = 0.70;              // 5.6m total run (local z: 30.0 .. 35.6 -> world z: -78.0 .. -72.4)
+      for (let si = 0; si < bankStepsN; si++) {
+        const sh = (bankStepsN - si) * bankStepH;
+        const sz = 30.0 + (si + 0.5) * bankStepD;
+        const riser = new THREE.Mesh(new THREE.BoxGeometry(20.0, sh, bankStepD + 0.04), this.marbleMat);
+        riser.position.set(12, sh * 0.5, sz);
+        blk.add(riser);
+      }
+      // Flanking classical marble cheek-wall balustrades bordering the grand front staircase
+      for (const side of [-1, 1]) {
+        const bx = 12 + side * 10.6;
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.85, 5.8), this.marbleMat);
+        cheek.position.set(bx, 0.925, 32.9);
+        blk.add(cheek);
+        this._addWorldBox(blk.position.x + bx, 0.04, blk.position.z + 32.9, 1.25, 1.90, 5.8, true);
+      }
 
       // Main classical Bank Hall with carved Beaux-Arts arched window stone facade!
       const bankHall = new THREE.Mesh(new THREE.BoxGeometry(36, 17, 26), this.civicStoneMat);
       bankHall.position.set(12, 10.3, 8);
       blk.add(bankHall);
       this.buildingColliders.push({ minX: -114, maxX: -78, minZ: -113, maxZ: -87, minY: 0, maxY: 20.5 });
-      // Solid West, East & North marble platform walls (front South stairs remain open to climb cleanly up to y = 1.84!)
-      this._addWorldBox(-117.7, 0.04, -98.5, 0.7, 1.80, 31.0, true);
-      this._addWorldBox(-74.3, 0.04, -98.5, 0.7, 1.80, 31.0, true);
+      // Solid West, East, North & flanking South marble platform walls (center 20m South staircase stays open to climb cleanly!)
+      this._addWorldBox(-117.7, 0.04, -96.0, 0.7, 1.80, 36.0, true);
+      this._addWorldBox(-74.3, 0.04, -96.0, 0.7, 1.80, 36.0, true);
       this._addWorldBox(-96.0, 0.04, -113.7, 44.0, 1.80, 0.7, true);
+      this._addWorldBox(-112.2, 0.04, -78.3, 11.6, 1.80, 0.7, true);
+      this._addWorldBox(-79.8, 0.04, -78.3, 11.6, 1.80, 0.7, true);
 
       // Recessed glowing bronze grand bank double lobby doorway with handles
       this._addExteriorDoor(blk, 12, 1.8, 21.05, 0, 5.2, 5.6, this.bronzeMat);
@@ -1582,9 +1895,6 @@ export class CityMap {
       awning.position.set(-24, 4.3, 34.8);
       awning.rotation.x = 0.28;
       blk.add(awning);
-      const cafeGlow = new THREE.Mesh(new THREE.PlaneGeometry(16, 3.2), this.warmWindowMat);
-      cafeGlow.position.set(-24, 2.2, 34.08);
-      blk.add(cafeGlow);
       this._addExteriorDoor(blk, -24, 0, 34.18, 0, 3.4, 3.0, this.woodMat);
       this._addExteriorDoor(blk, -34.15, 0, 24, -Math.PI / 2, 3.4, 3.0, this.woodMat);
       this._addSign(blk, '24H COFFEE', 'METRO BISTRO', 12, 3.2, -34.3, 7.2, 24, -Math.PI / 2, '#2b1610', '#ffcf70');
@@ -2076,9 +2386,11 @@ export class CityMap {
       fog: false,
       vertexShader: `
         varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
         void main() {
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorldPos = wp.xyz;
+          vWorldNormal = normalize(mat3(modelMatrix) * normal);
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
@@ -2086,23 +2398,29 @@ export class CityMap {
         uniform vec3 uPlayerPos;
         uniform float uHeight;
         varying vec3 vWorldPos;
+        varying vec3 vWorldNormal;
 
         void main() {
           float elev = clamp(vWorldPos.y / uHeight, 0.0, 1.0);
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          vec3 N = normalize(vWorldNormal);
 
-          // Smooth glowing base transition where dome meets the ground
-          float baseGlow = pow(1.0 - elev, 6.0) * 0.32;
+          // Crisp smooth Fresnel glass rim glow so the curved blue dome is unmistakable from anywhere on the map (zero lines!)
+          float fresnel = pow(1.0 - abs(dot(N, V)), 1.55) * 0.42;
 
-          // Soft proximity glow when approaching the boundary wall
+          // Rich luminous sky-blue base transition where the dome meets the ground
+          float baseGlow = pow(1.0 - elev, 4.0) * 0.44;
+
+          // Vivid cyan-blue proximity bloom as you approach the boundary wall
           float pDist = length(vWorldPos - uPlayerPos);
-          float prox = smoothstep(42.0, 3.0, pDist) * 0.30;
+          float prox = smoothstep(48.0, 3.0, pDist) * 0.38;
 
-          vec3 baseBlue = vec3(0.08, 0.55, 1.0);
-          vec3 lightBlue = vec3(0.36, 0.80, 1.0);
-          vec3 col = mix(baseBlue, lightBlue, clamp(baseGlow + prox, 0.0, 1.0));
+          vec3 baseBlue = vec3(0.06, 0.56, 1.0);
+          vec3 glowCyan = vec3(0.38, 0.86, 1.0);
+          vec3 col = mix(baseBlue, glowCyan, clamp(fresnel * 0.8 + baseGlow * 0.9 + prox, 0.0, 1.0));
 
-          float baseAlpha = mix(0.26, 0.14, elev);
-          float alpha = clamp(baseAlpha + baseGlow + prox, 0.0, 0.68);
+          float baseAlpha = mix(0.42, 0.24, elev);
+          float alpha = clamp(baseAlpha + fresnel + baseGlow + prox, 0.0, 0.84);
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -2122,7 +2440,7 @@ export class CityMap {
 
   /**
    * Smoothly animates the Central Water Fountain jets/ripples, scrolls the Bank LED Stock Ticker,
-   * and updates the blue Map Boundary Dome proximity shimmer (< 0.1ms/frame!)
+   * and updates the blue Map Boundary Dome proximity glow (< 0.1ms/frame!)
    */
   update(dt, px = 0, py = 1.5, pz = 0) {
     this.fountainClock += dt;

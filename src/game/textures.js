@@ -1065,6 +1065,13 @@ export function createBuildingFacadeTextures() {
     const ctx = canvas.getContext('2d');
     const rand = mulberry32(seed);
 
+    const alphaCanvas = document.createElement('canvas');
+    alphaCanvas.width = w;
+    alphaCanvas.height = h;
+    const actx = alphaCanvas.getContext('2d');
+    actx.fillStyle = '#ffffff';
+    actx.fillRect(0, 0, w, h);
+
     // Metallic curtain wall mullion frame
     ctx.fillStyle = '#1b222e';
     ctx.fillRect(0, 0, w, h);
@@ -1093,11 +1100,18 @@ export function createBuildingFacadeTextures() {
           const reflect = 0.7 + (1 - r / rows) * 0.5;
           ctx.fillStyle = `rgb(${Math.floor(tintR * reflect)}, ${Math.floor(tintG * reflect)}, ${Math.floor(tintB * reflect)})`;
         }
-        ctx.fillRect(padX + c * (winW + padX), padY + r * (winH + padY), winW, winH);
+        const wx = padX + c * (winW + padX);
+        const wy = padY + r * (winH + padY);
+        ctx.fillRect(wx, wy, winW, winH);
+        // Cut transparent window opening in matching alphaMap so interiors are visible when on foot!
+        actx.fillStyle = '#000000';
+        actx.fillRect(wx + 1, wy + 1, Math.max(1, winW - 2), Math.max(1, winH - 2));
       }
     }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    const alphaTex = new THREE.CanvasTexture(alphaCanvas);
+    tex.userData = { windowAlphaMap: alphaTex };
     return tex;
   };
 
@@ -1109,6 +1123,13 @@ export function createBuildingFacadeTextures() {
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     const rand = mulberry32(seed);
+
+    const alphaCanvas = document.createElement('canvas');
+    alphaCanvas.width = w;
+    alphaCanvas.height = h;
+    const actx = alphaCanvas.getContext('2d');
+    actx.fillStyle = '#ffffff';
+    actx.fillRect(0, 0, w, h);
 
     ctx.fillStyle = wallColor;
     ctx.fillRect(0, 0, w, h);
@@ -1143,22 +1164,28 @@ export function createBuildingFacadeTextures() {
           ? `rgba(255, ${198 + Math.floor(rand() * 35)}, 125, ${0.55 + rand() * 0.35})`
           : '#222b3a';
         ctx.fillRect(x, y, winW, winH);
+        actx.fillStyle = '#000000';
+        actx.fillRect(x + 1, y + 1, Math.max(1, winW - 2), Math.max(1, winH - 2));
         // Window sill
         ctx.fillStyle = '#8b8780';
         ctx.fillRect(x - 3, y + winH, winW + 6, 3);
       }
     }
 
-    // Lit ground-floor retail storefront
+    // Lit ground-floor retail storefront (see-through when on foot!)
     ctx.fillStyle = '#1d222c';
     ctx.fillRect(0, h - 42, w, 42);
     for (let s = 0; s < 3; s++) {
       ctx.fillStyle = 'rgba(255, 224, 165, 0.72)';
       ctx.fillRect(14 + s * 82, h - 34, 64, 28);
+      actx.fillStyle = '#000000';
+      actx.fillRect(15 + s * 82, h - 33, 62, 26);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    const alphaTex = new THREE.CanvasTexture(alphaCanvas);
+    tex.userData = { windowAlphaMap: alphaTex };
     return tex;
   };
 
@@ -1466,6 +1493,58 @@ export function createWaterMistTexture() {
 /**
  * Realistic Metro General Hospital facade texture (precast white architectural concrete + lit clinical ribbon windows)
  */
+export function createPodiumStorefrontTexture() {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = w;
+  alphaCanvas.height = h;
+  const actx = alphaCanvas.getContext('2d');
+  actx.fillStyle = '#ffffff';
+  actx.fillRect(0, 0, w, h);
+
+  // Solid, grounded polished dark granite ground-floor lobby facade (heavy piers + base sill -> NEVER looks floating!)
+  ctx.fillStyle = '#2d313a';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#3c424e';
+  ctx.fillRect(0, 0, w, 40);
+  ctx.fillRect(0, h - 68, w, 68);
+
+  // Just 2 clean, well-proportioned architectural storefront windows per wall (warmly lit while driving, see-through when on foot!)
+  const bays = 2;
+  const outerMargin = 64;
+  const centerPier = 72;
+  const bayW = (w - outerMargin * 2 - centerPier) / bays;
+  for (let i = 0; i < bays; i++) {
+    const bx = outerMargin + i * (bayW + centerPier);
+    const by = 46;
+    const bh = h - 120;
+    ctx.fillStyle = '#151921';
+    ctx.fillRect(bx - 6, by - 6, bayW + 12, bh + 12);
+    ctx.fillStyle = 'rgba(255, 224, 168, 0.78)';
+    ctx.fillRect(bx, by, bayW, bh);
+    // Cut open just these 2 clean framed window bays in alphaMap (preserving crisp frame & center mullion!)
+    actx.fillStyle = '#000000';
+    actx.fillRect(bx + 3, by + 3, bayW - 6, bh - 6);
+    actx.fillStyle = '#ffffff';
+    actx.fillRect(bx + bayW * 0.5 - 3, by, 6, bh);
+    actx.fillRect(bx, by + bh * 0.5 - 2, bayW, 4);
+    ctx.fillStyle = '#1a202b';
+    ctx.fillRect(bx + bayW * 0.5 - 3, by, 6, bh);
+    ctx.fillRect(bx, by + bh * 0.5 - 2, bayW, 4);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { windowAlphaMap: new THREE.CanvasTexture(alphaCanvas) };
+  return tex;
+}
+
 export function createHospitalFacadeTexture() {
   const w = 256;
   const h = 256;
@@ -1474,6 +1553,13 @@ export function createHospitalFacadeTexture() {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
+
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = w;
+  alphaCanvas.height = h;
+  const actx = alphaCanvas.getContext('2d');
+  actx.fillStyle = '#ffffff';
+  actx.fillRect(0, 0, w, h);
 
   ctx.fillStyle = '#dde3ec';
   ctx.fillRect(0, 0, w, h);
@@ -1500,11 +1586,14 @@ export function createHospitalFacadeTexture() {
         ? (rand() > 0.35 ? 'rgba(230, 246, 255, 0.85)' : 'rgba(255, 234, 192, 0.78)')
         : 'rgba(42, 74, 108, 0.85)';
       ctx.fillRect(wx, y + 2, 23, 13);
+      actx.fillStyle = '#000000';
+      actx.fillRect(wx + 1, y + 3, 21, 11);
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { windowAlphaMap: new THREE.CanvasTexture(alphaCanvas) };
   return tex;
 }
 
@@ -1519,6 +1608,13 @@ export function createCivicStoneFacadeTexture() {
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
+
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = w;
+  alphaCanvas.height = h;
+  const actx = alphaCanvas.getContext('2d');
+  actx.fillStyle = '#ffffff';
+  actx.fillRect(0, 0, w, h);
 
   ctx.fillStyle = '#d6cfc2';
   ctx.fillRect(0, 0, w, h);
@@ -1540,7 +1636,7 @@ export function createCivicStoneFacadeTexture() {
     }
   }
 
-  // Arched Beaux-Arts windows glowing warmly at dusk
+  // Arched Beaux-Arts windows glowing warmly at dusk (and transparent when on foot!)
   for (let r = 0; r < 3; r++) {
     const wy = 24 + r * 78;
     for (let c = 0; c < 4; c++) {
@@ -1560,6 +1656,13 @@ export function createCivicStoneFacadeTexture() {
       ctx.arc(wx + 14, wy + 14, 14, Math.PI, 0);
       ctx.fill();
 
+      // Matching arched window cutout in alphaMap (preserving crisp stone mullions!)
+      actx.fillStyle = '#000000';
+      actx.fillRect(wx + 1, wy + 14, 26, 40);
+      actx.beginPath();
+      actx.arc(wx + 14, wy + 14, 13, Math.PI, 0);
+      actx.fill();
+
       ctx.strokeStyle = '#3b352e';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1568,11 +1671,21 @@ export function createCivicStoneFacadeTexture() {
       ctx.moveTo(wx, wy + 34);
       ctx.lineTo(wx + 28, wy + 34);
       ctx.stroke();
+
+      actx.strokeStyle = '#ffffff';
+      actx.lineWidth = 2;
+      actx.beginPath();
+      actx.moveTo(wx + 14, wy);
+      actx.lineTo(wx + 14, wy + 56);
+      actx.moveTo(wx, wy + 34);
+      actx.lineTo(wx + 28, wy + 34);
+      actx.stroke();
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { windowAlphaMap: new THREE.CanvasTexture(alphaCanvas) };
   return tex;
 }
 
@@ -2384,6 +2497,166 @@ export function createHeliFuselageTexture() {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Hyper-Realistic 512px Alpha-Cutout Norway Spruce / Noble Fir Pine Needle Bough Texture
+ * Hundreds of individual radiating pine needles, woody twigs & frosted winter tips for wreaths & Christmas trees!
+ */
+export function createHyperPineBoughTexture() {
+  const w = 512;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(2512);
+
+  ctx.clearRect(0, 0, w, h);
+
+  const drawTwigWithNeedles = (x0, y0, x1, y1, needleLen, density) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const px = -uy;
+    const py = ux;
+
+    // Back dark shadow pine needles
+    for (let i = 0; i < density; i++) {
+      const t = i / density;
+      const bx = x0 + dx * t;
+      const by = y0 + dy * t;
+      const taper = Math.sin(Math.min(1, t * 0.92 + 0.08) * Math.PI * 0.88);
+      for (const side of [-1, 1]) {
+        const angSpread = (0.42 + rand() * 0.44) * side;
+        const nLen = needleLen * (0.68 + rand() * 0.48) * (0.45 + taper * 0.65);
+        const nx = bx + (ux * 0.68 + px * angSpread) * nLen;
+        const ny = by + (uy * 0.68 + py * angSpread) * nLen;
+        const shade = rand();
+        ctx.strokeStyle = shade < 0.35 ? '#062612' : shade < 0.72 ? '#0d441f' : '#185e2c';
+        ctx.lineWidth = 3.2 + rand() * 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+      }
+    }
+
+    // Woody natural brown conifer twig core
+    ctx.strokeStyle = '#4a321e';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+
+    // Crisp sunlit foreground needles + subtle winter-frosted needle tips
+    for (let i = 0; i < Math.floor(density * 0.82); i++) {
+      const t = (i + rand() * 0.5) / density;
+      const bx = x0 + dx * t;
+      const by = y0 + dy * t;
+      const taper = Math.sin(Math.min(1, t * 0.92 + 0.08) * Math.PI * 0.88);
+      for (const side of [-1, 1]) {
+        const angSpread = (0.30 + rand() * 0.50) * side;
+        const nLen = needleLen * (0.55 + rand() * 0.42) * (0.45 + taper * 0.62);
+        const nx = bx + (ux * 0.74 + px * angSpread) * nLen;
+        const ny = by + (uy * 0.74 + py * angSpread) * nLen;
+        const gCol = rand();
+        ctx.strokeStyle = gCol < 0.42 ? '#1b6932' : gCol < 0.80 ? '#2a8240' : '#4a9e5c';
+        ctx.lineWidth = 2.4 + rand() * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        // Subtle winter frost glint on ~14% of outer needle tips
+        if (rand() < 0.14) {
+          ctx.strokeStyle = 'rgba(225, 242, 255, 0.72)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(bx + (nx - bx) * 0.72, by + (ny - by) * 0.72);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
+        }
+      }
+    }
+  };
+
+  drawTwigWithNeedles(256, 488, 256, 42, 74, 78);
+  drawTwigWithNeedles(256, 410, 108, 250, 56, 44);
+  drawTwigWithNeedles(256, 410, 404, 250, 56, 44);
+  drawTwigWithNeedles(256, 315, 92, 165, 52, 40);
+  drawTwigWithNeedles(256, 315, 420, 165, 52, 40);
+  drawTwigWithNeedles(256, 215, 134, 88, 44, 34);
+  drawTwigWithNeedles(256, 215, 378, 88, 44, 34);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Visible Clear Architectural Window Glass Texture (subtle sky-blue tint, crisp diagonal reflection sheen, & subtle frame bevel!)
+ * Makes building windows unmistakably look like real glass panes while staying clearly see-through both IN and OUT!
+ */
+export function createWindowGlassTexture() {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Subtle sky-blue glass tint gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  bg.addColorStop(0, 'rgba(165, 218, 255, 0.42)');
+  bg.addColorStop(0.55, 'rgba(130, 195, 245, 0.28)');
+  bg.addColorStop(1, 'rgba(195, 232, 255, 0.36)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Diagonal glossy glass sunlight reflection streaks (instantly reads as real glass!)
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(28, 0);
+  ctx.lineTo(86, 0);
+  ctx.lineTo(0, 128);
+  ctx.lineTo(0, 68);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.beginPath();
+  ctx.moveTo(114, 0);
+  ctx.lineTo(138, 0);
+  ctx.lineTo(0, 206);
+  ctx.lineTo(0, 178);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255, 248, 235, 0.20)';
+  ctx.beginPath();
+  ctx.moveTo(size, 90);
+  ctx.lineTo(size, 138);
+  ctx.lineTo(148, size);
+  ctx.lineTo(106, size);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Subtle inner metallic edge highlight & crisp border so glass panes stand out clearly!
+  ctx.strokeStyle = 'rgba(220, 242, 255, 0.62)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, size - 6, size - 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
