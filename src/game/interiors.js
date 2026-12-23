@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { CAR_CATALOG } from './cars.js';
+import { getWindowBayLayout } from './cityMap.js';
 import { createPlayerCar } from './models.js';
 import {
+  createCurtainFabricTexture,
   createGlowTexture,
   createHedgeTexture,
   createMarbleStoneTexture,
@@ -359,6 +361,7 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     rooms: [],
     stairs: [],
     doors: [],
+    curtains: [],
     loot: [],
     portals: [],
     seats: [],
@@ -448,26 +451,30 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       map: createWindowGlassTexture(),
       color: 0xd8f0ff,
       emissive: 0x3a648c,
-      emissiveIntensity: 0.32,
+      emissiveIntensity: 0.30,
       roughness: 0.06,
       metalness: 0.35,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.54,
       depthWrite: false,
-      side: THREE.DoubleSide
+      side: THREE.FrontSide
     }),
     windowFrame: new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.34, metalness: 0.72 }),
-    floorMarble: lit(tex.marbleTile, 0xfff2dc, 0.30, { roughness: 0.24, metalness: 0.14 }),
-    floorOak: lit(tex.oakFloor, 0xffe4be, 0.30, { roughness: 0.62 }),
-    floorCarpet: lit(tex.officeCarpet, 0xd8e8ff, 0.30, { roughness: 0.94 }),
-    floorHotel: lit(tex.hotelCarpet, 0xffd2b8, 0.34, { roughness: 0.92 }),
-    floorTile: lit(tex.clinicalTile, 0xe8f8ff, 0.34, { roughness: 0.30 }),
-    floorSteel: new THREE.MeshStandardMaterial({ color: 0x3b4454, emissive: 0x12161e, roughness: 0.36, metalness: 0.68 }),
+    curtainBurgundy: lit(createCurtainFabricTexture(132, 24, 38), 0x3b0810, 0.24, { roughness: 0.88, side: THREE.DoubleSide }),
+    curtainSlate: lit(createCurtainFabricTexture(54, 72, 98), 0x142032, 0.24, { roughness: 0.86, side: THREE.DoubleSide }),
+    curtainCream: lit(createCurtainFabricTexture(216, 198, 170), 0x423624, 0.26, { roughness: 0.88, side: THREE.DoubleSide }),
+    curtainTeal: lit(createCurtainFabricTexture(32, 92, 108), 0x0a2630, 0.24, { roughness: 0.86, side: THREE.DoubleSide }),
+    floorMarble: lit(tex.marbleTile, 0xfff2dc, 0.30, { roughness: 0.24, metalness: 0.14, side: THREE.DoubleSide }),
+    floorOak: lit(tex.oakFloor, 0xffe4be, 0.30, { roughness: 0.62, side: THREE.DoubleSide }),
+    floorCarpet: lit(tex.officeCarpet, 0xd8e8ff, 0.30, { roughness: 0.94, side: THREE.DoubleSide }),
+    floorHotel: lit(tex.hotelCarpet, 0xffd2b8, 0.34, { roughness: 0.92, side: THREE.DoubleSide }),
+    floorTile: lit(tex.clinicalTile, 0xe8f8ff, 0.34, { roughness: 0.30, side: THREE.DoubleSide }),
+    floorSteel: new THREE.MeshStandardMaterial({ color: 0x3b4454, emissive: 0x12161e, roughness: 0.36, metalness: 0.68, side: THREE.DoubleSide }),
     woodDesk: lit(woodGrainTex, 0xffdfb8, 0.22, { roughness: 0.56 }),
     darkWood: lit(woodGrainTex, 0x8a6042, 0.18, { color: 0x72503a, roughness: 0.48 }),
     bentwood: lit(woodGrainTex, 0xa87650, 0.20, { color: 0x855a3a, roughness: 0.50, side: THREE.DoubleSide }),
     marbleTrim: lit(marbleTex, 0xfff0dc, 0.24, { roughness: 0.26, metalness: 0.10 }),
-    whiteDesk: new THREE.MeshStandardMaterial({ color: 0xf1f5fa, emissive: 0x262c34, roughness: 0.32 }),
+    whiteDesk: new THREE.MeshStandardMaterial({ color: 0xf1f5fa, emissive: 0x262c34, roughness: 0.32, side: THREE.DoubleSide }),
     darkMetal: new THREE.MeshStandardMaterial({ color: 0x1a202b, roughness: 0.34, metalness: 0.80 }),
     steel: new THREE.MeshStandardMaterial({ color: 0xb2bcc9, emissive: 0x181c22, roughness: 0.22, metalness: 0.88 }),
     vaultSteel: new THREE.MeshStandardMaterial({ color: 0x525d6e, emissive: 0x141820, roughness: 0.28, metalness: 0.84 }),
@@ -710,9 +717,9 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     }
   };
 
-  // Helper: Builds an inward-facing exterior room wall with 2 clean, realistically framed visible glass windows!
-  // Uses visible glossy glass panes + full 4-sided frames + cross mullions so windows clearly look like real glass (NOT empty holes)!
-  const makeWindowWall = (wallW, wallH, sideMat) => {
+  // Helper: Builds an inward-facing exterior room wall with 1:1 matching building-styled glass windows
+  // AND interactive 3D pleated curtains on a metallic rod you can OPEN & SHUT with [E]!
+  const makeWindowWall = (wallW, wallH, sideMat, frameMat, curtainMat, roomX, roomY, roomZ, wallOffX, wallOffZ, wallRy) => {
     const wg = new THREE.Group();
     const hw = wallW * 0.5;
     const sh = new THREE.Shape();
@@ -722,30 +729,27 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     sh.lineTo(-hw, wallH);
     sh.closePath();
 
-    const winBot = 1.10;
-    const winTop = Math.min(wallH - 0.85, 3.85);
+    // Exact same vertical window band as cityMap.js exterior walls (y = 1.15 .. 3.75 local above floorY!)
+    const winBot = 1.15;
+    const winTop = Math.min(wallH - 0.65, 3.75);
     const winH = winTop - winBot;
     const windows = [];
 
-    // Clean, restrained count: 1 window on narrow walls, 2 well-spaced architectural windows on standard/wide walls!
-    if (wallW >= 10.0 && winH >= 1.5) {
-      const nWin = wallW >= 16.5 ? 2 : 1;
-      const winW = Math.min(4.6, (wallW - 5.2) / nWin - 1.4);
-      const spacing = nWin === 2 ? Math.min(wallW * 0.44, winW + 3.6) : 0;
-      if (winW >= 2.0) {
-        for (let i = 0; i < nWin; i++) {
-          const cx = nWin === 2 ? (i === 0 ? -spacing * 0.5 : spacing * 0.5) : 0;
-          const x0 = cx - winW * 0.5;
-          const x1 = cx + winW * 0.5;
-          const hole = new THREE.Path();
-          hole.moveTo(x0, winBot);
-          hole.lineTo(x0, winTop);
-          hole.lineTo(x1, winTop);
-          hole.lineTo(x1, winBot);
-          hole.closePath();
-          sh.holes.push(hole);
-          windows.push({ cx, w: winW });
-        }
+    // Use outer building span (wallW + 1.6) so bay centers & widths match cityMap.js exterior openings 1:1!
+    const bays = getWindowBayLayout(wallW + 1.6);
+    if (winH >= 1.4) {
+      for (const bay of bays) {
+        const x0 = bay.cx - bay.w * 0.5;
+        const x1 = bay.cx + bay.w * 0.5;
+        if (x0 < -hw + 0.45 || x1 > hw - 0.45) continue;
+        const hole = new THREE.Path();
+        hole.moveTo(x0, winBot);
+        hole.lineTo(x0, winTop);
+        hole.lineTo(x1, winTop);
+        hole.lineTo(x1, winBot);
+        hole.closePath();
+        sh.holes.push(hole);
+        windows.push({ cx: bay.cx, w: bay.w });
       }
     }
 
@@ -760,37 +764,87 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const wallMesh = new THREE.Mesh(geo, sideMat);
     wg.add(wallMesh);
 
-    const frameT = 0.11;
+    const frameT = 0.065;
+    const cosW = Math.cos(wallRy);
+    const sinW = Math.sin(wallRy);
+    const rodMat = frameMat === mats.brass ? mats.brass : mats.steel;
     for (const win of windows) {
-      // Visible glossy reflective glass pane inside each individual window frame
+      // Single inward-facing glossy glass pane (FrontSide -> visible from inside, zero double-pane thickness from outside!)
       const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(win.w, winH), mats.windowGlass);
-      glassPane.position.set(win.cx, winBot + winH * 0.5, 0.02);
+      glassPane.position.set(win.cx, winBot + winH * 0.5, 0.01);
       glassPane.renderOrder = 4;
       wg.add(glassPane);
 
-      // Complete 4-sided dark aluminum window frame (sill, header, left & right jambs) + crisp 2x2 cross muntins!
-      const sill = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.24, 0.14, 0.18), mats.windowFrame);
-      sill.position.set(win.cx, winBot, 0.05);
+      // Building-matched sleek ~2-inch interior window frame + slim 2x2 cross muntins!
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.14, 0.08, 0.05), frameMat);
+      sill.position.set(win.cx, winBot, 0.02);
       wg.add(sill);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.22, 0.12, 0.16), mats.windowFrame);
-      head.position.set(win.cx, winTop, 0.05);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(win.w + 0.14, 0.07, 0.05), frameMat);
+      head.position.set(win.cx, winTop, 0.02);
       wg.add(head);
       for (const side of [-1, 1]) {
-        const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameT, winH + 0.12, 0.16), mats.windowFrame);
-        jamb.position.set(win.cx + side * (win.w * 0.5), winBot + winH * 0.5, 0.05);
+        const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameT, winH + 0.08, 0.05), frameMat);
+        jamb.position.set(win.cx + side * (win.w * 0.5), winBot + winH * 0.5, 0.02);
         wg.add(jamb);
       }
-      const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.07, winH, 0.10), mats.windowFrame);
-      mullV.position.set(win.cx, winBot + winH * 0.5, 0.04);
+      const mullV = new THREE.Mesh(new THREE.BoxGeometry(0.045, winH, 0.03), frameMat);
+      mullV.position.set(win.cx, winBot + winH * 0.5, 0.015);
       wg.add(mullV);
-      const mullH = new THREE.Mesh(new THREE.BoxGeometry(win.w, 0.07, 0.10), mats.windowFrame);
-      mullH.position.set(win.cx, winBot + winH * 0.5, 0.04);
+      const mullH = new THREE.Mesh(new THREE.BoxGeometry(win.w, 0.045, 0.03), frameMat);
+      mullH.position.set(win.cx, winBot + winH * 0.5, 0.015);
       wg.add(mullH);
+
+      // Interactive Pleated 3D Window Curtains + Metallic Curtain Rod & Decorative Finials!
+      const rodY = winTop + 0.14;
+      const rodLen = win.w + 0.56;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, rodLen, 8), rodMat);
+      rod.rotation.z = Math.PI / 2;
+      rod.position.set(win.cx, rodY, 0.11);
+      wg.add(rod);
+      for (const side of [-1, 1]) {
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 7), rodMat);
+        finial.position.set(win.cx + side * (rodLen * 0.5), rodY, 0.11);
+        wg.add(finial);
+      }
+
+      const curtH = winH + 0.30;
+      const curtY = rodY - curtH * 0.5 - 0.02;
+      const halfSpan = win.w * 0.52;
+
+      const leftPivot = new THREE.Group();
+      leftPivot.position.set(win.cx - halfSpan, curtY, 0.10);
+      const leftPanel = new THREE.Mesh(new THREE.BoxGeometry(halfSpan, curtH, 0.045), curtainMat);
+      leftPanel.position.set(halfSpan * 0.5, 0, 0);
+      leftPivot.add(leftPanel);
+      leftPivot.scale.x = 0.22; // Starts gathered open cleanly at left side of window!
+      wg.add(leftPivot);
+
+      const rightPivot = new THREE.Group();
+      rightPivot.position.set(win.cx + halfSpan, curtY, 0.10);
+      const rightPanel = new THREE.Mesh(new THREE.BoxGeometry(halfSpan, curtH, 0.045), curtainMat);
+      rightPanel.position.set(-halfSpan * 0.5, 0, 0);
+      rightPivot.add(rightPanel);
+      rightPivot.scale.x = 0.22; // Starts gathered open cleanly at right side of window!
+      wg.add(rightPivot);
+
+      // Register world coordinates for [E] OPEN / SHUT CURTAINS interaction!
+      const wx = roomX + wallOffX + win.cx * cosW + 0.20 * sinW;
+      const wz = roomZ + wallOffZ - win.cx * sinW + 0.20 * cosW;
+      nav.curtains.push({
+        leftPivot,
+        rightPivot,
+        worldX: wx,
+        worldY: roomY + winBot + winH * 0.45,
+        worldZ: wz,
+        isClosed: false,
+        curScale: 0.22,
+        targetScale: 0.22
+      });
     }
     return wg;
   };
 
-  // --- Helper: Self-Lit Architectural Room with Real See-Through Windows & Geometric Stairwell Cutouts! ---
+  // --- Helper: Self-Lit Architectural Room with Building-Matched Windows, Interactive Curtains & Stairwell Cutouts! ---
   const createRoom = (parent, x, y, z, w, h, d, wallMat, floorMat, cuts = null) => {
     const g = new THREE.Group();
     g.position.set(x, y, z);
@@ -798,25 +852,36 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
     const cutFloor = cuts ? cuts.floor || null : null;
     const cutCeiling = cuts ? cuts.ceiling || null : null;
 
-    // 4 inward-facing windowed perimeter walls (see OUT from inside AND see IN from outside!)
+    // 4 inward-facing windowed perimeter walls matched to this building's architectural style!
     const sideMat =
       wallMat === mats.wallOffice ? mats.partOffice
         : wallMat === mats.wallDarkLab ? mats.partDark
           : wallMat === mats.wallCafe ? mats.partCafe
             : mats.partWarm;
+    const winFrameMat =
+      wallMat === mats.wallBank ? mats.brass
+        : wallMat === mats.wallCafe ? mats.darkWood
+          : wallMat === mats.wallDarkLab ? mats.windowFrame
+            : floorMat === mats.floorTile ? mats.steel
+              : mats.windowFrame;
+    const winCurtainMat =
+      wallMat === mats.wallBank ? mats.curtainBurgundy
+        : wallMat === mats.wallCafe ? mats.curtainCream
+          : wallMat === mats.wallDarkLab ? mats.curtainTeal
+            : mats.curtainSlate;
 
-    const northW = makeWindowWall(w, h, sideMat);
+    const northW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, -d * 0.5, 0);
     northW.position.set(0, 0, -d * 0.5);
     g.add(northW);
-    const southW = makeWindowWall(w, h, sideMat);
+    const southW = makeWindowWall(w, h, sideMat, winFrameMat, winCurtainMat, x, y, z, 0, d * 0.5, Math.PI);
     southW.rotation.y = Math.PI;
     southW.position.set(0, 0, d * 0.5);
     g.add(southW);
-    const westW = makeWindowWall(d, h, sideMat);
+    const westW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, -w * 0.5, 0, Math.PI / 2);
     westW.rotation.y = Math.PI / 2;
     westW.position.set(-w * 0.5, 0, 0);
     g.add(westW);
-    const eastW = makeWindowWall(d, h, sideMat);
+    const eastW = makeWindowWall(d, h, sideMat, winFrameMat, winCurtainMat, x, y, z, w * 0.5, 0, -Math.PI / 2);
     eastW.rotation.y = -Math.PI / 2;
     eastW.position.set(w * 0.5, 0, 0);
     g.add(eastW);
@@ -2627,36 +2692,39 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       thresh.position.set(0, 0.025, 0.12);
       exitDoor.add(thresh);
 
-      // Twin walnut wood & storefront glass exit door leaves with brushed steel kick-plates & brass panic push-bars!
+      // Twin animated hinged walnut & glass exit door leaves with brushed steel kick-plates & brass panic push-bars!
+      let exitLeftHinge = null;
+      let exitRightHinge = null;
       for (const side of [-1, 1]) {
-        const lx = side * 0.64;
+        const hinge = new THREE.Group();
+        hinge.position.set(side * 1.28, 0, 0.09);
+        const lx = -side * 0.62;
         const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.22, 2.62, 0.10), mats.darkWood);
-        leaf.position.set(lx, 1.33, 0.09);
-        exitDoor.add(leaf);
+        leaf.position.set(lx, 1.33, 0);
+        hinge.add(leaf);
 
         // Tall dusk-tinted storefront glass window inset in upper half of each door leaf
         const paneBack = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.22, 0.12), mats.darkMetal);
-        paneBack.position.set(lx, 1.82, 0.095);
-        exitDoor.add(paneBack);
+        paneBack.position.set(lx, 1.82, 0.005);
+        hinge.add(paneBack);
         const pane = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.26, 0.14), mats.glass);
-        pane.position.set(lx, 1.82, 0.105);
-        exitDoor.add(pane);
+        pane.position.set(lx, 1.82, 0.015);
+        hinge.add(pane);
 
         // Bottom brushed metal kick-plate
         const kick = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.32, 0.12), mats.steel);
-        kick.position.set(lx, 0.22, 0.10);
-        exitDoor.add(kick);
+        kick.position.set(lx, 0.22, 0.01);
+        hinge.add(kick);
 
         // Horizontal brass/steel panic push-bar across each exit door!
         const pushBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.08), mats.brass);
-        pushBar.position.set(lx, 1.06, 0.19);
-        exitDoor.add(pushBar);
-      }
+        pushBar.position.set(lx, 1.06, 0.10);
+        hinge.add(pushBar);
 
-      // Center vertical weather-seal seam between the two doors
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.62, 0.13), mats.darkMetal);
-      seam.position.set(0, 1.33, 0.10);
-      exitDoor.add(seam);
+        exitDoor.add(hinge);
+        if (side < 0) exitLeftHinge = hinge;
+        else exitRightHinge = hinge;
+      }
 
       // Illuminated green EXIT sign box mounted right above the door lintel (always cleanly below ceiling!)
       const signBox = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.44, 0.14), mats.darkMetal);
@@ -2671,6 +2739,13 @@ export function buildCityInteriors(scene, extraBuildings = [], exteriorDoors = [
       nav.portals.push({
         name: bName,
         cluster: bestRoom.cluster,
+        exitDoorLeaves: {
+          leftHinge: exitLeftHinge,
+          rightHinge: exitRightHinge,
+          curAngle: 0,
+          targetAngle: 0,
+          closeTimer: 0
+        },
         extX: ed.x + ed.nx * 1.6,
         extY: Math.max(0.04, ed.y),
         extZ: ed.z + ed.nz * 1.6,

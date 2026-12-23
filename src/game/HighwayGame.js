@@ -157,10 +157,11 @@ export class HighwayGame {
     this.garageOpen = false;
     this.garageLoopDist = 28;
 
-    // First-Person On-Foot Mode (exit car, enter buildings, steal gold/cash, open doors, climb stairs while cops chase you!)
+    // Full 3rd-Person On-Foot Mode (exit car, enter buildings, steal gold/cash, open doors & curtains, climb stairs while cops chase you!)
     this.onFoot = false;
-    this.footThirdPerson = false;
+    this.footThirdPerson = true;
     this.insidePortal = null;
+    this.doorTransition = null;
     this.insideRooms = [];
     this._clearBuildingCivilians();
     this._syncPlayerCarDriverVisibility();
@@ -1531,8 +1532,9 @@ export class HighwayGame {
 
   _resetOnFootState() {
     this.onFoot = false;
-    this.footThirdPerson = false;
+    this.footThirdPerson = true;
     this.insidePortal = null;
+    this.doorTransition = null;
     this.insideRooms = [];
     this._clearBuildingCivilians();
     this._syncPlayerCarDriverVisibility();
@@ -1585,8 +1587,8 @@ export class HighwayGame {
   }
 
   toggleFootView() {
-    if (!this.onFoot || this.state !== 'playing') return;
-    this.footThirdPerson = !this.footThirdPerson;
+    // Full 3rd-Person mode everywhere!
+    this.footThirdPerson = true;
   }
 
   /**
@@ -1660,6 +1662,7 @@ export class HighwayGame {
     this.flyingHeli = false;
     this.onFoot = true;
     this.insidePortal = null;
+    this.doorTransition = null;
     this.insideRooms = [];
     this.activeInteractable = null;
     this.lastPromptText = '';
@@ -1742,6 +1745,7 @@ export class HighwayGame {
     this.speed = 0;
     this.laneVX = 0;
     this.insidePortal = null;
+    this.doorTransition = null;
     this.insideRooms = [];
     this._clearBuildingCivilians();
     this._syncPlayerCarDriverVisibility();
@@ -1983,69 +1987,58 @@ export class HighwayGame {
     }
 
     if (act.type === 'enter_building') {
+      if (this.doorTransition) return;
       const p = act.portal;
       this.sound.playDoorToggle(false);
-      this.insidePortal = p;
-      // Gather all stacked floors belonging to this exact building footprint!
-      this.insideRooms = this.nav.rooms.filter(
-        (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
-      );
-      this.foot.x = p.intX;
-      this.foot.y = p.intY;
-      this.foot.peakAirY = p.intY;
-      this.foot.z = p.intZ;
-      this.foot.vy = 0;
-      this.foot.onGround = true;
-      this.foot.yaw = p.intYaw;
-      this.foot.pitch = 0;
-      this._populateBuildingCivilians(this.insideRooms);
-
-      // Cops spot you run inside and breach the building door right behind you!
-      for (let i = 0; i < this.footCops.length; i++) {
-        const fc = this.footCops[i];
-        fc.inBuilding = false;
-        fc.breachTimer = 3.2 + i * 2.4;
-        fc.stairTarget = null;
-        fc.stairPhase = 0;
+      // Swing BOTH exterior glass double doors (with wreaths!) AND interior exit doors wide open visibly as you walk in!
+      if (this.city && this.city.triggerExteriorDoor) {
+        this.city.triggerExteriorDoor(p.extDoorX, p.extDoorZ, 1.45);
       }
-
-      if (this.callbacks.onModeChange) {
-        this.callbacks.onModeChange({ onFoot: true, insideBuilding: p.name, prompt: '' });
+      if (p.exitDoorLeaves) {
+        p.exitDoorLeaves.targetAngle = 1.42;
+        p.exitDoorLeaves.closeTimer = 1.45;
       }
+      this.doorTransition = {
+        kind: 'enter',
+        portal: p,
+        timer: 0,
+        dur: 0.36,
+        startX: this.foot.x,
+        startY: this.foot.y,
+        startZ: this.foot.z,
+        endX: p.intX,
+        endY: p.intY,
+        endZ: p.intZ,
+        endYaw: p.intYaw
+      };
       return;
     }
 
     if (act.type === 'exit_building') {
+      if (this.doorTransition) return;
       const p = this.insidePortal;
       this.sound.playDoorToggle(false);
-      this.foot.x = p.extX;
-      this.foot.y = p.extY;
-      this.foot.peakAirY = p.extY;
-      this.foot.z = p.extZ;
-      this.foot.vy = 0;
-      this.foot.onGround = true;
-      this.foot.yaw = p.extYaw;
-      this.foot.pitch = 0;
-      this.insidePortal = null;
-      this.insideRooms = [];
-      this._clearBuildingCivilians();
-
-      // Cops rush back out onto the street right behind you!
-      for (let i = 0; i < this.footCops.length; i++) {
-        const fc = this.footCops[i];
-        fc.inBuilding = false;
-        fc.breachTimer = 0;
-        fc.stairTarget = null;
-        fc.stairPhase = 0;
-        fc.x = p.extX - p.extNx * (2.5 + i * 2.0) + (i === 0 ? -1.4 : 1.4);
-        fc.y = p.extY;
-        fc.z = p.extZ - p.extNz * (2.5 + i * 2.0);
-        fc.mesh.position.set(fc.x, fc.y, fc.z);
+      // Swing BOTH interior EXIT double doors AND exterior double doors wide open visibly as you walk out!
+      if (p.exitDoorLeaves) {
+        p.exitDoorLeaves.targetAngle = 1.42;
+        p.exitDoorLeaves.closeTimer = 1.45;
       }
-
-      if (this.callbacks.onModeChange) {
-        this.callbacks.onModeChange({ onFoot: true, insideBuilding: null, prompt: '' });
+      if (this.city && this.city.triggerExteriorDoor) {
+        this.city.triggerExteriorDoor(p.extDoorX, p.extDoorZ, 1.45);
       }
+      this.doorTransition = {
+        kind: 'exit',
+        portal: p,
+        timer: 0,
+        dur: 0.36,
+        startX: this.foot.x,
+        startY: this.foot.y,
+        startZ: this.foot.z,
+        endX: p.extX,
+        endY: p.extY,
+        endZ: p.extZ,
+        endYaw: p.extYaw
+      };
       return;
     }
 
@@ -2054,6 +2047,14 @@ export class HighwayGame {
       d.isOpen = !d.isOpen;
       d.targetAngle = d.isOpen ? d.openAngle : d.closedAngle;
       this.sound.playDoorToggle(d.isVault);
+      return;
+    }
+
+    if (act.type === 'curtain') {
+      const c = act.curtain;
+      c.isClosed = !c.isClosed;
+      c.targetScale = c.isClosed ? 1.02 : 0.22;
+      this.sound.playDoorToggle(false);
       return;
     }
 
@@ -3266,7 +3267,7 @@ export class HighwayGame {
       x = THREE.MathUtils.clamp(x, room.minX + radius, room.maxX - radius);
       z = THREE.MathUtils.clamp(z, room.minZ + radius, room.maxZ - radius);
 
-      // Enforce partition walls & closed doors (open doorways allow walking smoothly straight through!)
+      // Enforce partition walls, closed doors AND swung-open door panels (NEVER phase through an open door!)
       for (const pt of room.partitions) {
         // Only collide with partitions on the room's floor level
         if (y < room.floorY - 0.8 || y > room.ceilY - 0.5) continue;
@@ -3274,8 +3275,8 @@ export class HighwayGame {
         const sinR = Math.sin(pt.ry);
         const relX = x - pt.worldX;
         const relZ = z - pt.worldZ;
-        const plx = relX * cosR - relZ * sinR;
-        const plz = relX * sinR + relZ * cosR;
+        let plx = relX * cosR - relZ * sinR;
+        let plz = relX * sinR + relZ * cosR;
 
         if (Math.abs(plx) <= pt.span * 0.5 + radius * 0.4 && Math.abs(plz) < radius + 0.14) {
           const inDoorway = pt.doorW > 0 && Math.abs(plx - pt.doorOffset) < pt.doorW * 0.45;
@@ -3283,14 +3284,47 @@ export class HighwayGame {
             pt.doorRec.isOpen = true;
             pt.doorRec.targetAngle = pt.doorRec.openAngle;
           }
-          if (!inDoorway || !pt.doorRec.isOpen) {
+          if (!inDoorway || !pt.doorRec || !pt.doorRec.isOpen) {
             const pRelX = prevX - pt.worldX;
             const pRelZ = prevZ - pt.worldZ;
             const prevPlz = pRelX * sinR + pRelZ * cosR;
             const side = prevPlz >= 0 ? 1 : -1;
-            const pushedPlz = side * (radius + 0.15);
-            x = pt.worldX + plx * cosR + pushedPlz * sinR;
-            z = pt.worldZ - plx * sinR + pushedPlz * cosR;
+            plz = side * (radius + 0.15);
+            x = pt.worldX + plx * cosR + plz * sinR;
+            z = pt.worldZ - plx * sinR + plz * cosR;
+          }
+        }
+
+        // Solid collision against the live swung-open wooden/steel door leaf panel so you can NEVER phase through an open door!
+        if (pt.doorW > 0 && pt.doorRec && pt.doorRec.hinge && Math.abs(pt.doorRec.currentAngle) > 0.12) {
+          const ang = pt.doorRec.currentAngle;
+          const hx = pt.doorOffset - pt.doorW * 0.5 + 0.06;
+          const hz = 0;
+          const leafLen = Math.max(0.5, pt.doorW - 0.14);
+          const ldx = Math.cos(ang) * leafLen;
+          const ldz = -Math.sin(ang) * leafLen;
+          const proj = THREE.MathUtils.clamp(((plx - hx) * ldx + (plz - hz) * ldz) / (leafLen * leafLen), 0, 1);
+          const cx = hx + ldx * proj;
+          const cz = hz + ldz * proj;
+          const ddx = plx - cx;
+          const ddz = plz - cz;
+          const dSq = ddx * ddx + ddz * ddz;
+          const minD = radius + 0.09;
+          if (dSq < minD * minD) {
+            let nx = 0;
+            let nz = 1;
+            if (dSq > 1e-6) {
+              const d = Math.sqrt(dSq);
+              nx = ddx / d;
+              nz = ddz / d;
+            } else {
+              nx = Math.sin(ang);
+              nz = Math.cos(ang);
+            }
+            plx = cx + nx * minD;
+            plz = cz + nz * minD;
+            x = pt.worldX + plx * cosR + plz * sinR;
+            z = pt.worldZ - plx * sinR + plz * cosR;
           }
         }
       }
@@ -3555,11 +3589,92 @@ export class HighwayGame {
 
   _animateDoors(dt) {
     if (!this.nav) return;
-    const rate = Math.min(1, dt * 7.5);
+    const rate = Math.min(1, dt * 8.0);
     for (const d of this.nav.doors) {
       if (Math.abs(d.targetAngle - d.currentAngle) > 0.002) {
         d.currentAngle += (d.targetAngle - d.currentAngle) * rate;
         d.hinge.rotation.y = d.currentAngle;
+      }
+    }
+    // Smoothly slide open/shut pleated window curtains!
+    if (this.nav.curtains) {
+      for (const c of this.nav.curtains) {
+        if (Math.abs(c.targetScale - c.curScale) > 0.002) {
+          c.curScale += (c.targetScale - c.curScale) * rate;
+          c.leftPivot.scale.x = c.curScale;
+          c.rightPivot.scale.x = c.curScale;
+        }
+      }
+    }
+    // Also animate interior commercial EXIT double doors!
+    if (this.nav.portals) {
+      for (const p of this.nav.portals) {
+        const dl = p.exitDoorLeaves;
+        if (!dl || !dl.leftHinge || !dl.rightHinge) continue;
+        if (dl.closeTimer > 0) {
+          dl.closeTimer -= dt;
+          if (dl.closeTimer <= 0) dl.targetAngle = 0;
+        }
+        if (Math.abs(dl.targetAngle - dl.curAngle) > 0.002) {
+          dl.curAngle += (dl.targetAngle - dl.curAngle) * rate;
+          dl.leftHinge.rotation.y = dl.curAngle;
+          dl.rightHinge.rotation.y = -dl.curAngle;
+        }
+      }
+    }
+    // Smooth walk-through building entry/exit transition so you watch the double doors visibly swing open!
+    if (this.doorTransition) {
+      const tr = this.doorTransition;
+      tr.timer += dt;
+      const t = THREE.MathUtils.clamp(tr.timer / tr.dur, 0, 1);
+      const ease = t * t * (3 - 2 * t);
+      this.foot.x = THREE.MathUtils.lerp(tr.startX, tr.endX, ease);
+      this.foot.y = THREE.MathUtils.lerp(tr.startY, tr.endY, ease);
+      this.foot.z = THREE.MathUtils.lerp(tr.startZ, tr.endZ, ease);
+      this.foot.vy = 0;
+      this.foot.onGround = true;
+      this.foot.peakAirY = this.foot.y;
+      if (t >= 1) {
+        const p = tr.portal;
+        this.doorTransition = null;
+        this.foot.yaw = tr.endYaw;
+        this.foot.pitch = 0;
+        if (tr.kind === 'enter') {
+          this.insidePortal = p;
+          this.insideRooms = this.nav.rooms.filter(
+            (r) => Math.hypot(r.x - p.room.x, r.z - p.room.z) < 2.0
+          );
+          this._populateBuildingCivilians(this.insideRooms);
+          for (let i = 0; i < this.footCops.length; i++) {
+            const fc = this.footCops[i];
+            fc.inBuilding = false;
+            fc.breachTimer = 3.2 + i * 2.4;
+            fc.stairTarget = null;
+            fc.stairPhase = 0;
+          }
+          if (this.callbacks.onModeChange) {
+            this.callbacks.onModeChange({ onFoot: true, insideBuilding: p.name, prompt: '' });
+          }
+        } else {
+          this.insidePortal = null;
+    this.doorTransition = null;
+          this.insideRooms = [];
+          this._clearBuildingCivilians();
+          for (let i = 0; i < this.footCops.length; i++) {
+            const fc = this.footCops[i];
+            fc.inBuilding = false;
+            fc.breachTimer = 0;
+            fc.stairTarget = null;
+            fc.stairPhase = 0;
+            fc.x = p.extX - p.extNx * (2.5 + i * 2.0) + (i === 0 ? -1.4 : 1.4);
+            fc.y = p.extY;
+            fc.z = p.extZ - p.extNz * (2.5 + i * 2.0);
+            fc.mesh.position.set(fc.x, fc.y, fc.z);
+          }
+          if (this.callbacks.onModeChange) {
+            this.callbacks.onModeChange({ onFoot: true, insideBuilding: null, prompt: '' });
+          }
+        }
       }
     }
   }
@@ -3663,6 +3778,17 @@ export class HighwayGame {
             { type: 'loot', loot: item, prompt: `[E] ${item.label}` },
             item.worldX, item.worldY, item.worldZ, 3.6
           );
+        }
+
+        // 4. Open / Shut Window Curtains!
+        if (this.nav.curtains) {
+          for (const c of this.nav.curtains) {
+            if (Math.abs(c.worldY - eyeY) > 2.4) continue;
+            consider(
+              { type: 'curtain', curtain: c, prompt: c.isClosed ? '[E] OPEN CURTAINS' : '[E] SHUT CURTAINS' },
+              c.worldX, c.worldY, c.worldZ, 3.8
+            );
+          }
         }
       }
     }
@@ -4068,86 +4194,95 @@ export class HighwayGame {
     const prevFootY = f.y;
     const WINDUP_DUR = 0.15;
     if (f.landTimer > 0) f.landTimer = Math.max(0, f.landTimer - dt);
-    if (f.jumpWindup > 0) {
-      f.jumpWindup += dt;
-      if (f.jumpWindup >= WINDUP_DUR) {
-        f.jumpWindup = 0;
-        if (f.onGround) {
-          f.vy = this.activeEffects.turbo > 0 ? 8.8 : this.activeEffects.slow > 0 ? 6.0 : 7.55;
-          f.onGround = false;
-          f.landTimer = 0;
-          const uAv = this.playerAvatar && this.playerAvatar.userData;
-          f.jumpLeadSign = uAv && Math.sin(uAv.stridePhase || 0) >= 0 ? 1 : -1;
-        }
-      }
-    } else if (k.jump && f.onGround) {
-      f.jumpWindup = 0.001;
-      f.landTimer = 0;
-    }
-    f.vy -= 21.2 * dt;
-    f.y += f.vy * dt;
-
-    // Solid overhead concrete ceiling check (blocks jumping on parked garage cars to clip through the floor above!)
-    const ceilFix = this._clampOverheadCeiling(f.x, f.z, prevFootY, f.y, f.vy, !!this.insidePortal);
-    f.y = ceilFix.y;
-    f.vy = ceilFix.vy;
-
-    if (len > 0.001) {
-      moving = true;
-      vx = (vx / len) * moveSpeed;
-      vz = (vz / len) * moveSpeed;
-      const res = this._resolveFootCollisions(f.x, f.z, f.x + vx * dt, f.z + vz * dt, f.y, !!this.insidePortal, 0.34, false);
-      f.x = res.x;
-      f.z = res.z;
-    }
 
     const activeRoom = this.insidePortal
       ? this.insideRooms.reduce((best, r) => (!best || Math.abs(r.floorY - f.y) < Math.abs(best.floorY - f.y) ? r : best), null)
       : null;
-    const supportY = this._getFloorSupportY(f.x, f.z, f.y, !!this.insidePortal, activeRoom);
 
-    const wasOnGround = f.onGround;
-    if (!wasOnGround) {
-      f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
-    }
-
-    if (f.y <= supportY + 0.06 && f.vy <= 0.5) {
-      const dropDist = !wasOnGround ? (f.peakAirY - supportY) : 0;
-      const impactVy = !wasOnGround ? Math.abs(f.vy) : 0;
-      f.y = supportY;
+    if (this.doorTransition) {
+      // Smoothly walking through visibly swinging entrance/exit double doors!
+      moving = true;
       f.vy = 0;
       f.onGround = true;
-      f.peakAirY = supportY;
-
-      // Trigger realistic knee-bend landing absorption & subtle First-Person touchdown dip!
-      if (!wasOnGround && (dropDist >= 0.35 || impactVy >= 3.2)) {
-        f.landTimer = 0.24;
-        f.landPower = THREE.MathUtils.clamp(0.45 + dropDist * 0.28, 0.45, 1.0);
-      }
-
-      // Fall Damage! Drops >= 5.2m (2+ Parking Garage floors or building ledges) cost 1 heart; skyscraper falls >= 18m cost 2 hearts!
-      if (dropDist >= 5.2) {
-        if (this.activeEffects.shield > 0) {
-          this.activeEffects.shield = 0;
-          this.sound.playShieldBreak();
-          this.shakeIntensity = 0.45;
-          this.fx.spawnSparks(f.x, f.y + 0.4, f.z, 22, { speedMin: 3, speedMax: 9, upMin: 1.5, upMax: 5, biasZ: 0 });
-          this.hudAccum = 1;
-        } else {
-          const fallDmg = dropDist >= 18.0 ? 2 : 1;
-          if (this._consumeLifeOrBust({ reason: `You fell ${Math.round(dropDist)}m and didn't survive the landing!`, mode: 'fall', damage: fallDmg })) {
-            return;
+    } else {
+      if (f.jumpWindup > 0) {
+        f.jumpWindup += dt;
+        if (f.jumpWindup >= WINDUP_DUR) {
+          f.jumpWindup = 0;
+          if (f.onGround) {
+            f.vy = this.activeEffects.turbo > 0 ? 8.8 : this.activeEffects.slow > 0 ? 6.0 : 7.55;
+            f.onGround = false;
+            f.landTimer = 0;
+            const uAv = this.playerAvatar && this.playerAvatar.userData;
+            f.jumpLeadSign = uAv && Math.sin(uAv.stridePhase || 0) >= 0 ? 1 : -1;
           }
         }
+      } else if (k.jump && f.onGround) {
+        f.jumpWindup = 0.001;
+        f.landTimer = 0;
       }
-    } else if (f.onGround && Math.abs(supportY - f.y) <= 0.72) {
-      // Smoothly hug steps going both UP and DOWN stairs (without auto-climbing 0.94m sidewalk barriers!)
-      f.y += (supportY - f.y) * Math.min(1, dt * 22);
-      f.vy = 0;
-      f.peakAirY = f.y;
-    } else {
-      f.onGround = false;
-      f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
+      f.vy -= 21.2 * dt;
+      f.y += f.vy * dt;
+
+      // Solid overhead concrete ceiling check (blocks jumping on parked garage cars to clip through the floor above!)
+      const ceilFix = this._clampOverheadCeiling(f.x, f.z, prevFootY, f.y, f.vy, !!this.insidePortal);
+      f.y = ceilFix.y;
+      f.vy = ceilFix.vy;
+
+      if (len > 0.001) {
+        moving = true;
+        vx = (vx / len) * moveSpeed;
+        vz = (vz / len) * moveSpeed;
+        const res = this._resolveFootCollisions(f.x, f.z, f.x + vx * dt, f.z + vz * dt, f.y, !!this.insidePortal, 0.34, false);
+        f.x = res.x;
+        f.z = res.z;
+      }
+
+      const supportY = this._getFloorSupportY(f.x, f.z, f.y, !!this.insidePortal, activeRoom);
+
+      const wasOnGround = f.onGround;
+      if (!wasOnGround) {
+        f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
+      }
+
+      if (f.y <= supportY + 0.06 && f.vy <= 0.5) {
+        const dropDist = !wasOnGround ? (f.peakAirY - supportY) : 0;
+        const impactVy = !wasOnGround ? Math.abs(f.vy) : 0;
+        f.y = supportY;
+        f.vy = 0;
+        f.onGround = true;
+        f.peakAirY = supportY;
+
+        // Trigger realistic knee-bend landing absorption & subtle First-Person touchdown dip!
+        if (!wasOnGround && (dropDist >= 0.35 || impactVy >= 3.2)) {
+          f.landTimer = 0.24;
+          f.landPower = THREE.MathUtils.clamp(0.45 + dropDist * 0.28, 0.45, 1.0);
+        }
+
+        // Fall Damage! Drops >= 5.2m (2+ Parking Garage floors or building ledges) cost 1 heart; skyscraper falls >= 18m cost 2 hearts!
+        if (dropDist >= 5.2) {
+          if (this.activeEffects.shield > 0) {
+            this.activeEffects.shield = 0;
+            this.sound.playShieldBreak();
+            this.shakeIntensity = 0.45;
+            this.fx.spawnSparks(f.x, f.y + 0.4, f.z, 22, { speedMin: 3, speedMax: 9, upMin: 1.5, upMax: 5, biasZ: 0 });
+            this.hudAccum = 1;
+          } else {
+            const fallDmg = dropDist >= 18.0 ? 2 : 1;
+            if (this._consumeLifeOrBust({ reason: `You fell ${Math.round(dropDist)}m and didn't survive the landing!`, mode: 'fall', damage: fallDmg })) {
+              return;
+            }
+          }
+        }
+      } else if (f.onGround && Math.abs(supportY - f.y) <= 0.72) {
+        // Smoothly hug steps going both UP and DOWN stairs (without auto-climbing 0.94m sidewalk barriers!)
+        f.y += (supportY - f.y) * Math.min(1, dt * 22);
+        f.vy = 0;
+        f.peakAirY = f.y;
+      } else {
+        f.onGround = false;
+        f.peakAirY = Math.max(f.peakAirY ?? f.y, f.y);
+      }
     }
 
     // Seamless rooftop emergence when you climb all floors up to the Helipad Deck (Apex West Tower OR Grand Palm Resort!)
@@ -4157,6 +4292,7 @@ export class HighwayGame {
       const hp = this.getActiveHelipad();
       this.sound.playDoorToggle(false);
       this.insidePortal = null;
+    this.doorTransition = null;
       this.insideRooms = [];
       this._clearBuildingCivilians();
       f.x = hp.bulkheadX - 2.2;
@@ -4219,12 +4355,12 @@ export class HighwayGame {
       this.playerAvatar.position.set(f.x, f.y, f.z);
       this.playerAvatar.rotation.set(0, f.yaw, 0);
       const u = this.playerAvatar.userData;
-      if (u.fullMesh) u.fullMesh.visible = true; // ALWAYS visible to sun shadow map so your shadow ALWAYS has a head!
+      if (u.fullMesh) u.fullMesh.visible = true; // Full 3rd-Person character always visible & casting full shadow with head!
       if (u.fullMat) {
-        u.fullMat.colorWrite = this.footThirdPerson;
-        u.fullMat.depthWrite = this.footThirdPerson;
+        u.fullMat.colorWrite = true;
+        u.fullMat.depthWrite = true;
       }
-      if (u.fpBodyMesh) u.fpBodyMesh.visible = !this.footThirdPerson;
+      if (u.fpBodyMesh) u.fpBodyMesh.visible = false;
       const walkingBack = moving && moveFwd < 0 && Math.abs(moveFwd) >= Math.abs(moveRight);
       const moveDir = walkingBack ? -1 : 1;
       u.stridePhase += dt * (moving ? (k.sprint ? 13.5 : 9.4) * moveDir : 2.2);
@@ -4242,31 +4378,37 @@ export class HighwayGame {
       animateHumanoidBones(u.fpBones, u.stridePhase, spdRatio, !f.onGround, jumpAnim);
     }
 
-    // Update True First-Person Camera (or optional Over-the-Shoulder 3rd-Person when toggled with C)!
-    const eyeY = f.y + 1.66 + bobY + windupDip + landDip;
+    // Full 3rd-Person Over-the-Shoulder Camera (clamped cleanly inside rooms AND pulled forward clear of outdoor walls!)
     const cosP = Math.cos(f.pitch);
     const sinP = Math.sin(f.pitch);
     const lookX = -sinY * cosP;
     const lookY = sinP;
     const lookZ = -cosY * cosP;
 
-    this.camera.fov += (72 - this.camera.fov) * Math.min(1, dt * 8);
+    this.camera.fov += (68 - this.camera.fov) * Math.min(1, dt * 8);
     this.camera.updateProjectionMatrix();
-    if (!this.footThirdPerson) {
-      this.camera.position.set(f.x, eyeY, f.z);
-      this.camera.lookAt(f.x + lookX * 15, eyeY + lookY * 15, f.z + lookZ * 15);
-    } else {
-      let camX = f.x - fwdX * 2.7 + rightX * 0.45;
-      let camZ = f.z - fwdZ * 2.7 + rightZ * 0.45;
-      let camY = f.y + 1.85 - sinP * 1.1;
-      if (activeRoom) {
-        camX = THREE.MathUtils.clamp(camX, activeRoom.minX + 0.45, activeRoom.maxX - 0.45);
-        camZ = THREE.MathUtils.clamp(camZ, activeRoom.minZ + 0.45, activeRoom.maxZ - 0.45);
-        camY = THREE.MathUtils.clamp(camY, activeRoom.floorY + 0.6, activeRoom.ceilY - 0.35);
+    let camDist = 2.65;
+    let camX = f.x - fwdX * camDist + rightX * 0.42;
+    let camZ = f.z - fwdZ * camDist + rightZ * 0.42;
+    let camY = f.y + 1.88 - sinP * 1.15;
+    if (activeRoom) {
+      camX = THREE.MathUtils.clamp(camX, activeRoom.minX + 0.45, activeRoom.maxX - 0.45);
+      camZ = THREE.MathUtils.clamp(camZ, activeRoom.minZ + 0.45, activeRoom.maxZ - 0.45);
+      camY = THREE.MathUtils.clamp(camY, activeRoom.floorY + 0.65, activeRoom.ceilY - 0.35);
+    } else if (this.city && this.city.buildingColliders) {
+      // Keep outdoor 3rd-person camera from clipping inside any building wall behind you!
+      for (const b of this.city.buildingColliders) {
+        if (b.isCone || camY < (b.minY || 0) - 0.3 || camY > (b.maxY || 99) + 0.3) continue;
+        if (camX > b.minX - 0.35 && camX < b.maxX + 0.35 && camZ > b.minZ - 0.35 && camZ < b.maxZ + 0.35) {
+          camX = THREE.MathUtils.lerp(f.x, camX, 0.32);
+          camZ = THREE.MathUtils.lerp(f.z, camZ, 0.32);
+          break;
+        }
       }
-      this.camera.position.set(camX, camY, camZ);
-      this.camera.lookAt(f.x + lookX * 12, f.y + 1.35 + lookY * 6, f.z + lookZ * 12);
+      camY = Math.max(f.y + 0.55, camY);
     }
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.lookAt(f.x + lookX * 14, f.y + 1.42 + lookY * 8, f.z + lookZ * 14);
 
     // Update Road Power-Ups, Depower-Ups & Coins (all grabbable on foot too!)
     this._updatePickupsAndEffects(dt);

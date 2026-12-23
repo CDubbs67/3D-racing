@@ -284,7 +284,7 @@ const game = new HighwayGame(canvas, {
         ? `🏛️ INSIDE ${info.insideBuilding} • CLIMB STAIRS & LOOT!`
         : isPhoneMode
           ? '🏃 ON FOOT • SWIPE SCREEN TO LOOK AROUND'
-          : '🏃 FIRST-PERSON ON FOOT • CLICK SCREEN FOR MOUSE LOOK';
+          : '🏃 ON FOOT (3RD PERSON) • CLICK SCREEN FOR MOUSE LOOK';
       controlsHint.innerHTML =
         '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>' +
         '<span><kbd>SHIFT</kbd> Sprint</span>' +

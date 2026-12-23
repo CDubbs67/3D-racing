@@ -1056,7 +1056,8 @@ export function createFoliageTexture() {
  * Multiple distinct architectural facade textures (Glass Curtain-Wall Tower, Brick/Precast Apartment, Commercial Plaza)
  */
 export function createBuildingFacadeTextures() {
-  const makeGlassTower = (seed, tintR, tintG, tintB) => {
+  // 0. Modern Poured Architectural Cement & Brushed Steel Cladding (ZERO fake painted windows — real 3D windows only!)
+  const makeArchitecturalCement = (seed, baseR, baseG, baseB) => {
     const w = 256;
     const h = 512;
     const canvas = document.createElement('canvas');
@@ -1065,57 +1066,51 @@ export function createBuildingFacadeTextures() {
     const ctx = canvas.getContext('2d');
     const rand = mulberry32(seed);
 
-    const alphaCanvas = document.createElement('canvas');
-    alphaCanvas.width = w;
-    alphaCanvas.height = h;
-    const actx = alphaCanvas.getContext('2d');
-    actx.fillStyle = '#ffffff';
-    actx.fillRect(0, 0, w, h);
-
-    // Metallic curtain wall mullion frame
-    ctx.fillStyle = '#1b222e';
+    ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
     ctx.fillRect(0, 0, w, h);
 
-    const cols = 8;
-    const rows = 20;
-    const padX = 5;
-    const padY = 6;
-    const winW = (w - padX * (cols + 1)) / cols;
-    const winH = (h - padY * (rows + 1)) / rows;
+    // Fine poured-concrete aggregate grain & weathering
+    for (let i = 0; i < 6500; i++) {
+      const v = Math.floor((rand() - 0.5) * 24);
+      ctx.fillStyle = `rgba(${Math.max(0, baseR + v)}, ${Math.max(0, baseG + v)}, ${Math.max(0, baseB + v)}, 0.42)`;
+      ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2);
+    }
 
-    for (let r = 0; r < rows; r++) {
-      // Horizontal floor spandrel band
-      ctx.fillStyle = '#252f3f';
-      ctx.fillRect(0, r * (winH + padY), w, padY);
-      const floorBusy = rand() > 0.32;
-      for (let c = 0; c < cols; c++) {
-        const lit = floorBusy && rand() > 0.45;
-        if (lit) {
-          const warm = rand() > 0.25;
-          ctx.fillStyle = warm
-            ? `rgba(255, ${204 + Math.floor(rand() * 38)}, 142, ${0.55 + rand() * 0.4})`
-            : `rgba(186, 224, 255, ${0.45 + rand() * 0.35})`;
-        } else {
-          // Dusk sky reflection gradient inside glass pane
-          const reflect = 0.7 + (1 - r / rows) * 0.5;
-          ctx.fillStyle = `rgb(${Math.floor(tintR * reflect)}, ${Math.floor(tintG * reflect)}, ${Math.floor(tintB * reflect)})`;
-        }
-        const wx = padX + c * (winW + padX);
-        const wy = padY + r * (winH + padY);
-        ctx.fillRect(wx, wy, winW, winH);
-        // Cut transparent window opening in matching alphaMap so interiors are visible when on foot!
-        actx.fillStyle = '#000000';
-        actx.fillRect(wx + 1, wy + 1, Math.max(1, winW - 2), Math.max(1, winH - 2));
+    // Crisp precast concrete panel seam grid & horizontal architectural floor bands
+    const panelW = 64;
+    const panelH = 48;
+    for (let y = 0; y < h; y += panelH) {
+      const bandTint = (y / panelH) % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+      ctx.fillStyle = bandTint;
+      ctx.fillRect(0, y, w, panelH);
+
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.34)';
+      ctx.fillRect(0, y, w, 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.fillRect(0, y + 2, w, 1);
+
+      for (let x = 0; x < w; x += panelW) {
+        ctx.fillStyle = 'rgba(18, 22, 28, 0.24)';
+        ctx.fillRect(x, y, 2, panelH);
+        // Subtle recessed concrete tie-rod holes
+        ctx.fillStyle = 'rgba(20, 24, 30, 0.28)';
+        ctx.fillRect(x + 12, y + 12, 3, 3);
+        ctx.fillRect(x + panelW - 15, y + 12, 3, 3);
+        ctx.fillRect(x + 12, y + panelH - 15, 3, 3);
+        ctx.fillRect(x + panelW - 15, y + panelH - 15, 3, 3);
       }
     }
+
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const alphaTex = new THREE.CanvasTexture(alphaCanvas);
-    tex.userData = { windowAlphaMap: alphaTex };
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
     return tex;
   };
 
-  const makeBrickMidrise = (seed, wallColor) => {
+  // 2 & 3. Hyper-Realistic Running-Bond Brick Masonry (ZERO fake painted windows — real 3D windows only!)
+  const makeBrickWall = (seed, mortarHex, rBase, gBase, bBase) => {
     const w = 256;
     const h = 512;
     const canvas = document.createElement('canvas');
@@ -1124,76 +1119,55 @@ export function createBuildingFacadeTextures() {
     const ctx = canvas.getContext('2d');
     const rand = mulberry32(seed);
 
-    const alphaCanvas = document.createElement('canvas');
-    alphaCanvas.width = w;
-    alphaCanvas.height = h;
-    const actx = alphaCanvas.getContext('2d');
-    actx.fillStyle = '#ffffff';
-    actx.fillRect(0, 0, w, h);
-
-    ctx.fillStyle = wallColor;
+    ctx.fillStyle = mortarHex;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle stone/brick masonry variation
-    for (let i = 0; i < 4000; i++) {
-      ctx.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
-      ctx.fillRect(rand() * w, rand() * h, 6, 3);
-    }
-
-    const cols = 5;
-    const rows = 14;
-    const padX = 14;
-    const padY = 12;
-    const winW = (w - padX * (cols + 1)) / cols;
-    const winH = (h - padY * (rows + 1)) / rows;
-
+    const bw = 32;
+    const bh = 12;
+    const rows = Math.ceil(h / bh);
     for (let r = 0; r < rows; r++) {
-      // Concrete floor cornice line every 2 floors
-      if (r % 2 === 0) {
-        ctx.fillStyle = 'rgba(205, 200, 192, 0.25)';
-        ctx.fillRect(0, r * (winH + padY) - 2, w, 4);
+      const y = r * bh;
+      const offset = (r % 2) * (bw * 0.5);
+      for (let x = -bw; x < w + bw; x += bw) {
+        const d = Math.floor((rand() - 0.5) * 32);
+        const warm = Math.floor((rand() - 0.5) * 14);
+        const rr = Math.min(255, Math.max(0, rBase + d + warm));
+        const gg = Math.min(255, Math.max(0, gBase + Math.floor(d * 0.8)));
+        const bb = Math.min(255, Math.max(0, bBase + Math.floor(d * 0.7)));
+        ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
+        ctx.fillRect(x + offset + 1, y + 1, bw - 2, bh - 2);
+        // Subtle top highlight & bottom shadow bevel per brick
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.fillRect(x + offset + 1, y + 1, bw - 2, 1);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        ctx.fillRect(x + offset + 1, y + bh - 2, bw - 2, 1);
       }
-      for (let c = 0; c < cols; c++) {
-        const x = padX + c * (winW + padX);
-        const y = padY + r * (winH + padY);
-        // Window recess shadow
-        ctx.fillStyle = '#12151c';
-        ctx.fillRect(x - 2, y - 2, winW + 4, winH + 4);
-        const lit = rand() > 0.52;
-        ctx.fillStyle = lit
-          ? `rgba(255, ${198 + Math.floor(rand() * 35)}, 125, ${0.55 + rand() * 0.35})`
-          : '#222b3a';
-        ctx.fillRect(x, y, winW, winH);
-        actx.fillStyle = '#000000';
-        actx.fillRect(x + 1, y + 1, Math.max(1, winW - 2), Math.max(1, winH - 2));
-        // Window sill
-        ctx.fillStyle = '#8b8780';
-        ctx.fillRect(x - 3, y + winH, winW + 6, 3);
+      // Concrete cornice stringcourse every 12 brick courses
+      if (r > 0 && r % 16 === 0) {
+        ctx.fillStyle = 'rgba(192, 188, 180, 0.45)';
+        ctx.fillRect(0, y - 2, w, 5);
       }
     }
 
-    // Lit ground-floor retail storefront (see-through when on foot!)
-    ctx.fillStyle = '#1d222c';
-    ctx.fillRect(0, h - 42, w, 42);
-    for (let s = 0; s < 3; s++) {
-      ctx.fillStyle = 'rgba(255, 224, 165, 0.72)';
-      ctx.fillRect(14 + s * 82, h - 34, 64, 28);
-      actx.fillStyle = '#000000';
-      actx.fillRect(15 + s * 82, h - 33, 62, 26);
+    // Fine masonry dust & brick weathering
+    for (let i = 0; i < 3500; i++) {
+      ctx.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect(rand() * w, rand() * h, 4, 2);
     }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const alphaTex = new THREE.CanvasTexture(alphaCanvas);
-    tex.userData = { windowAlphaMap: alphaTex };
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
     return tex;
   };
 
   return [
-    makeGlassTower(101, 46, 68, 96),
-    makeGlassTower(202, 72, 64, 82),
-    makeBrickMidrise(303, '#5c463c'),
-    makeBrickMidrise(404, '#565961')
+    makeArchitecturalCement(101, 108, 118, 130), // 0: Sleek Slate-Grey Architectural Cement
+    makeArchitecturalCement(202, 148, 144, 136), // 1: Warm Limestone / Architectural Stone Concrete
+    makeBrickWall(303, '#a89f96', 132, 74, 58),  // 2: Warm Red-Brown Running-Bond Brick
+    makeBrickWall(404, '#8d9299', 94, 98, 106)   // 3: Urban Charcoal-Grey Brick Masonry
   ];
 }
 
@@ -1546,6 +1520,7 @@ export function createPodiumStorefrontTexture() {
 }
 
 export function createHospitalFacadeTexture() {
+  // Pure Crisp White Precast Architectural Concrete Panels (ZERO fake painted windows — real 3D windows only!)
   const w = 256;
   const h = 256;
   const rand = mulberry32(5151);
@@ -1554,18 +1529,18 @@ export function createHospitalFacadeTexture() {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  const alphaCanvas = document.createElement('canvas');
-  alphaCanvas.width = w;
-  alphaCanvas.height = h;
-  const actx = alphaCanvas.getContext('2d');
-  actx.fillStyle = '#ffffff';
-  actx.fillRect(0, 0, w, h);
-
-  ctx.fillStyle = '#dde3ec';
+  ctx.fillStyle = '#e2e7ef';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle architectural precast panel seams
-  ctx.strokeStyle = 'rgba(120, 132, 148, 0.35)';
+  // Fine white architectural precast cement texture
+  for (let i = 0; i < 4000; i++) {
+    const v = 216 + Math.floor(rand() * 24);
+    ctx.fillStyle = `rgba(${v}, ${v + 3}, ${v + 8}, 0.45)`;
+    ctx.fillRect(rand() * w, rand() * h, 3, 2);
+  }
+
+  // Clean architectural precast concrete panel joints & clinical trim reveals
+  ctx.strokeStyle = 'rgba(130, 144, 162, 0.42)';
   ctx.lineWidth = 2;
   for (let x = 0; x < w; x += 32) {
     ctx.beginPath();
@@ -1573,32 +1548,22 @@ export function createHospitalFacadeTexture() {
     ctx.lineTo(x, h);
     ctx.stroke();
   }
-
-  // Horizontal clinical ribbon windows with warm/cool lit hospital rooms
-  for (let r = 0; r < 7; r++) {
-    const y = 18 + r * 34;
-    ctx.fillStyle = '#1e3044';
-    ctx.fillRect(10, y, w - 20, 17);
-    for (let c = 0; c < 8; c++) {
-      const wx = 14 + c * 29;
-      const lit = rand() > 0.34;
-      ctx.fillStyle = lit
-        ? (rand() > 0.35 ? 'rgba(230, 246, 255, 0.85)' : 'rgba(255, 234, 192, 0.78)')
-        : 'rgba(42, 74, 108, 0.85)';
-      ctx.fillRect(wx, y + 2, 23, 13);
-      actx.fillStyle = '#000000';
-      actx.fillRect(wx + 1, y + 3, 21, 11);
-    }
+  for (let y = 0; y < h; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.userData = { windowAlphaMap: new THREE.CanvasTexture(alphaCanvas) };
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
 /**
- * Realistic Neoclassical Stone & Arched Window Facade for First National Bank & City Hall
+ * Pure Carved Neoclassical Ashlar Limestone Stone Texture for First National Bank & City Hall (ZERO fake painted windows!)
  */
 export function createCivicStoneFacadeTexture() {
   const w = 256;
@@ -1609,83 +1574,32 @@ export function createCivicStoneFacadeTexture() {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  const alphaCanvas = document.createElement('canvas');
-  alphaCanvas.width = w;
-  alphaCanvas.height = h;
-  const actx = alphaCanvas.getContext('2d');
-  actx.fillStyle = '#ffffff';
-  actx.fillRect(0, 0, w, h);
-
-  ctx.fillStyle = '#d6cfc2';
+  ctx.fillStyle = '#dbd4c6';
   ctx.fillRect(0, 0, w, h);
 
-  // Ashlar cut limestone block courses
-  ctx.strokeStyle = 'rgba(84, 76, 66, 0.25)';
-  ctx.lineWidth = 1.5;
-  for (let y = 0; y < h; y += 20) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-    const offset = (y / 20) % 2 === 0 ? 0 : 20;
-    for (let x = offset; x < w; x += 40) {
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, y + 20);
-      ctx.stroke();
+  // Carved ashlar cut limestone block courses with subtle chisel variation
+  const bh = 24;
+  const bw = 48;
+  for (let y = 0; y < h; y += bh) {
+    const offset = ((y / bh) % 2) * (bw * 0.5);
+    for (let x = -bw; x < w + bw; x += bw) {
+      const shade = Math.floor((rand() - 0.5) * 18);
+      ctx.fillStyle = `rgb(${216 + shade}, ${209 + shade}, ${194 + shade})`;
+      ctx.fillRect(x + offset + 1, y + 1, bw - 2, bh - 2);
+      ctx.strokeStyle = 'rgba(105, 96, 84, 0.32)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + offset + 1, y + 1, bw - 2, bh - 2);
     }
   }
-
-  // Arched Beaux-Arts windows glowing warmly at dusk (and transparent when on foot!)
-  for (let r = 0; r < 3; r++) {
-    const wy = 24 + r * 78;
-    for (let c = 0; c < 4; c++) {
-      const wx = 20 + c * 58;
-      // Recessed stone frame
-      ctx.fillStyle = '#5c554c';
-      ctx.fillRect(wx - 3, wy + 12, 34, 46);
-      ctx.beginPath();
-      ctx.arc(wx + 14, wy + 14, 17, Math.PI, 0);
-      ctx.fill();
-
-      // Warm lit window glass + mullions
-      const lit = rand() > 0.22;
-      ctx.fillStyle = lit ? '#ffd98c' : '#2a3648';
-      ctx.fillRect(wx, wy + 14, 28, 42);
-      ctx.beginPath();
-      ctx.arc(wx + 14, wy + 14, 14, Math.PI, 0);
-      ctx.fill();
-
-      // Matching arched window cutout in alphaMap (preserving crisp stone mullions!)
-      actx.fillStyle = '#000000';
-      actx.fillRect(wx + 1, wy + 14, 26, 40);
-      actx.beginPath();
-      actx.arc(wx + 14, wy + 14, 13, Math.PI, 0);
-      actx.fill();
-
-      ctx.strokeStyle = '#3b352e';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(wx + 14, wy);
-      ctx.lineTo(wx + 14, wy + 56);
-      ctx.moveTo(wx, wy + 34);
-      ctx.lineTo(wx + 28, wy + 34);
-      ctx.stroke();
-
-      actx.strokeStyle = '#ffffff';
-      actx.lineWidth = 2;
-      actx.beginPath();
-      actx.moveTo(wx + 14, wy);
-      actx.lineTo(wx + 14, wy + 56);
-      actx.moveTo(wx, wy + 34);
-      actx.lineTo(wx + 28, wy + 34);
-      actx.stroke();
-    }
+  for (let i = 0; i < 3200; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)';
+    ctx.fillRect(rand() * w, rand() * h, 3, 2);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.userData = { windowAlphaMap: new THREE.CanvasTexture(alphaCanvas) };
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
@@ -2655,6 +2569,38 @@ export function createWindowGlassTexture() {
   ctx.strokeStyle = 'rgba(220, 242, 255, 0.62)';
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, size - 6, size - 6);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Realistic Pleated Fabric Drape Texture for Interactive Open/Shut Window Curtains!
+ */
+export function createCurtainFabricTexture(rBase, gBase, bBase) {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+
+  for (let x = 0; x < w; x++) {
+    // Soft vertical drapery pleats (6 full pleats across panel)
+    const wave = Math.sin((x / w) * Math.PI * 12);
+    const shade = 0.72 + 0.34 * (0.5 + 0.5 * wave);
+    const rr = Math.min(255, Math.round(rBase * shade));
+    const gg = Math.min(255, Math.round(gBase * shade));
+    const bb = Math.min(255, Math.round(bBase * shade));
+    ctx.fillStyle = `rgb(${rr}, ${gg}, ${bb})`;
+    ctx.fillRect(x, 0, 1, h);
+  }
+  // Subtle woven linen/velvet horizontal texture + bottom hem stitch
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.10)';
+  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.fillRect(0, h - 14, w, 3);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
