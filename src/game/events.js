@@ -9,7 +9,7 @@
  */
 
 export const ADMIN_PASSWORD = 'admin-control-access';
-export const LIVE_EVENTS_ENDPOINT = 'https://api.restful-api.dev/objects/ff808181a2289a8e01a2a80887662dcc';
+export const LIVE_EVENTS_ENDPOINT = 'https://textdb.dev/api/data/hp3d_cdubbs67_events_v3';
 
 export const MONTHLY_EVENT_DEFS = [
   {
@@ -236,10 +236,11 @@ export function getCalendarAutoEvents(date = new Date()) {
   return auto;
 }
 
-// Month-scoped admin overrides: { overrideMonth: 'YYYY-MM' | null, overrides: { [eventId]: boolean } }
+// Month-scoped admin overrides: { overrideMonth: 'YYYY-MM' | null, overrides: { [eventId]: boolean }, updatedAt: number }
 let overrideStore = {
   overrideMonth: null,
-  overrides: {}
+  overrides: {},
+  updatedAt: 0
 };
 
 let urlForcedEvents = null;
@@ -285,25 +286,31 @@ function eventsEqual(a, b) {
   return true;
 }
 
-function loadOverridePayload(rawPayload) {
+function loadOverridePayload(rawPayload, forceApply = false) {
   if (!rawPayload || typeof rawPayload !== 'object') return false;
   const curMonth = getCurrentMonthKey();
 
   // New v3 month-scoped override format
   if ('overrideMonth' in rawPayload && rawPayload.overrides && typeof rawPayload.overrides === 'object') {
+    const incomingTs = Number(rawPayload.updatedAt) || 0;
+    const currentTs = Number(overrideStore.updatedAt) || 0;
+    // NEVER allow an older/static events.json (updatedAt = 0) to overwrite a newer published admin override!
+    if (!forceApply && currentTs > 0 && incomingTs < currentTs) {
+      return false;
+    }
     if (rawPayload.overrideMonth === curMonth) {
       overrideStore = {
         overrideMonth: curMonth,
-        overrides: sanitizeOverrides(rawPayload.overrides)
+        overrides: sanitizeOverrides(rawPayload.overrides),
+        updatedAt: incomingTs
       };
     } else {
       // Previous month's override automatically expired -> back to auto calendar!
-      overrideStore = { overrideMonth: null, overrides: {} };
+      overrideStore = { overrideMonth: null, overrides: {}, updatedAt: incomingTs };
     }
     return true;
   }
 
-  // Legacy flat boolean format fallback (ignore if no overrideMonth so auto calendar runs cleanly)
   return false;
 }
 
@@ -417,7 +424,8 @@ export function setEventActive(id, enabled) {
   }
   overrideStore = {
     overrideMonth: Object.keys(nextOv).length > 0 ? curMonth : null,
-    overrides: nextOv
+    overrides: nextOv,
+    updatedAt: overrideStore.updatedAt || 0
   };
   hasUnsavedDraft = true;
   cachedResolved = computeResolvedEvents();
@@ -442,7 +450,8 @@ export function setAllEvents(nextObj) {
   }
   overrideStore = {
     overrideMonth: Object.keys(nextOv).length > 0 ? curMonth : null,
-    overrides: nextOv
+    overrides: nextOv,
+    updatedAt: overrideStore.updatedAt || 0
   };
   hasUnsavedDraft = true;
   cachedResolved = computeResolvedEvents();
@@ -454,26 +463,42 @@ export function setAllEvents(nextObj) {
  * Clears all overrides for the current month and immediately returns to the automatic real-world calendar!
  */
 export function resetEventsToAutoCalendar() {
-  overrideStore = { overrideMonth: null, overrides: {} };
+  overrideStore = { overrideMonth: null, overrides: {}, updatedAt: overrideStore.updatedAt || 0 };
   hasUnsavedDraft = true;
   cachedResolved = computeResolvedEvents();
   emitEventsChange();
   return getActiveEvents();
 }
 
+function isLocalDevHost() {
+  try {
+    if (typeof window === 'undefined' || !window.location) return false;
+    const h = window.location.hostname;
+    return h === 'localhost' || h === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * ONE-CLICK SAVE & PUBLISH FOR EVERYONE!
- * 1) Persists locally & broadcasts instantly to all open tabs via BroadcastChannel + localStorage
- * 2) Saves directly to local /api/events (events.json) when running on Vite dev server
- * 3) Pushes to the live cloud endpoint for remote players (only called on click -> never burns rate limits!)
+ * 1) Stamps updatedAt so stale static files can NEVER overwrite your published changes!
+ * 2) Publishes directly to textdb.dev (zero preflight, CORS *, works on posted GitHub Pages & localhost!)
+ * 3) Also writes local /api/events when running on Vite dev server, and broadcasts to all open tabs!
  */
 export async function publishGlobalEvents() {
   const curMonth = getCurrentMonthKey();
   const effOv = getEffectiveOverrides();
+  const nowTs = Date.now();
   const payload = {
     overrideMonth: Object.keys(effOv).length > 0 ? curMonth : null,
     overrides: effOv,
-    updatedAt: Date.now()
+    updatedAt: nowTs
+  };
+  overrideStore = {
+    overrideMonth: payload.overrideMonth,
+    overrides: { ...payload.overrides },
+    updatedAt: nowTs
   };
 
   try {
@@ -492,75 +517,76 @@ export async function publishGlobalEvents() {
     return { ok: true, localOnly: true, events: getActiveEvents(), payload };
   }
 
-  let localSaved = false;
   let cloudSaved = false;
+  let localSaved = false;
 
-  // 1. Save straight to local Vite /api/events (updates events.json + public/events.json + dist/events.json!)
-  try {
-    const rLocal = await fetch('./api/events', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (rLocal.ok) localSaved = true;
-  } catch {
-    // Not running on Vite dev server (e.g. GitHub Pages)
-  }
-
-  // 2. Push to live cloud endpoint for players on other devices/networks
+  // 1. Push live to textdb.dev (simple text/plain POST -> zero preflight, works on GitHub Pages & every browser!)
   try {
     const rCloud = await fetch(LIVE_EVENTS_ENDPOINT, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'hp3d-events-v3',
-        data: payload
-      })
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(payload)
     });
     if (rCloud.ok) cloudSaved = true;
   } catch {
-    // Offline or temporarily rate-limited
+    // Offline fallback
+  }
+
+  // 2. Also update local events.json when running on localhost Vite dev server
+  if (isLocalDevHost()) {
+    try {
+      const rLocal = await fetch('./api/events', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (rLocal.ok) localSaved = true;
+    } catch {
+      // Ignore
+    }
   }
 
   hasUnsavedDraft = false;
   return {
-    ok: localSaved || cloudSaved || true,
-    localSaved,
+    ok: cloudSaved || localSaved,
     cloudSaved,
+    localSaved,
     events: getActiveEvents(),
     payload
   };
 }
 
 /**
- * Fetches live global month-scoped overrides for EVERY player.
- * Uses local /api/events (zero rate limit!) or ./events.json, plus live cloud endpoint on startup only
- * (so we NEVER burn external API daily rate limits!).
+ * Fetches live global month-scoped overrides for EVERY player (runs on startup & every 15 seconds!).
+ * Always prefers live cloud textdb.dev over static ./events.json, and NEVER lets an older timestamp
+ * revert a newer published admin change!
  */
-export async function syncGlobalEventsFromServer(forceApply = false, includeCloud = true) {
+export async function syncGlobalEventsFromServer(forceApply = false) {
   if (typeof fetch !== 'function') return getActiveEvents();
   if (hasUnsavedDraft && !forceApply) return getActiveEvents();
-
   if (urlForcedEvents && !forceApply) return getActiveEvents();
 
   const ts = Date.now();
-  const urls = includeCloud
-    ? [`./api/events?t=${ts}`, `${LIVE_EVENTS_ENDPOINT}?t=${ts}`, `./events.json?t=${ts}`]
-    : [`./api/events?t=${ts}`, `./events.json?t=${ts}`];
+  const urls = isLocalDevHost()
+    ? [`${LIVE_EVENTS_ENDPOINT}?t=${ts}`, `./api/events?t=${ts}`, `./events.json?t=${ts}`]
+    : [`${LIVE_EVENTS_ENDPOINT}?t=${ts}`, `./events.json?t=${ts}`];
 
   for (const url of urls) {
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) continue;
-      const raw = await res.json();
+      const text = await res.text();
+      if (!text || !text.trim()) continue;
+      const raw = JSON.parse(text);
       const payload = raw && raw.data && typeof raw.data === 'object' ? raw.data : raw;
-      if (loadOverridePayload(payload)) {
+      if (loadOverridePayload(payload, forceApply)) {
         hasUnsavedDraft = false;
         try {
           if (typeof localStorage !== 'undefined') {
             localStorage.setItem(LS_OVERRIDE_KEY, JSON.stringify({
               overrideMonth: overrideStore.overrideMonth,
-              overrides: overrideStore.overrides
+              overrides: overrideStore.overrides,
+              updatedAt: overrideStore.updatedAt
             }));
           }
         } catch {
@@ -571,6 +597,10 @@ export async function syncGlobalEventsFromServer(forceApply = false, includeClou
           cachedResolved = next;
           emitEventsChange();
         }
+        return getActiveEvents();
+      }
+      // If we got a valid response from the live cloud server (even if already up-to-date), stop here!
+      if (url.startsWith(LIVE_EVENTS_ENDPOINT)) {
         return getActiveEvents();
       }
     } catch {
@@ -587,10 +617,9 @@ export async function syncGlobalEventsFromServer(forceApply = false, includeClou
   return getActiveEvents();
 }
 
-export function startGlobalEventsPolling(intervalMs = 6000) {
+export function startGlobalEventsPolling(intervalMs = 15000) {
   if (pollTimerId !== null || typeof setInterval !== 'function') return;
   pollTimerId = setInterval(() => {
-    // Poll local /api/events & calendar rollover without burning external cloud daily quota!
-    syncGlobalEventsFromServer(false, false);
+    syncGlobalEventsFromServer(false);
   }, intervalMs);
 }

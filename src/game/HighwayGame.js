@@ -265,7 +265,7 @@ export class HighwayGame {
     this.nav = this.city.getInteriorNav();
     this._unsubEvents = onEventsChange((ev, preferredTheme) => this.applyHolidayEvents(ev, preferredTheme));
     syncGlobalEventsFromServer();
-    startGlobalEventsPolling(8000);
+    startGlobalEventsPolling(15000);
     this._initVehicles();
 
     this.clock = new THREE.Clock();

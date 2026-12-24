@@ -1,5 +1,7 @@
 {
-  "overrideMonth": null,
-  "overrides": {},
-  "updatedAt": 1798117144611
+  "overrideMonth": "2026-12",
+  "overrides": {
+    "winter": false
+  },
+  "updatedAt": 1798117771639
 }

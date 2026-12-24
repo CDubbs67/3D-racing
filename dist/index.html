@@ -13,8 +13,8 @@
       }
     }
   </script>
-  <script type="module" crossorigin src="./assets/index-CeZ1cUwU.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-ruqBQaA1.css">
+  <script type="module" crossorigin src="./assets/index-cEQ9wVPG.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BfPft0tN.css">
 </head>
 <body>
   <div id="game-container">
@@ -157,6 +157,7 @@
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
           <button id="btn-open-admin" class="secondary-btn admin-entry-btn">🛡️ ADMIN CONTROLS</button>
           <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
+          <button id="btn-reset-progress" class="secondary-btn reset-progress-btn">🗑️ RESET PROGRESS</button>
         </div>
 
         <div class="key-guide desktop-only-guide">
@@ -224,6 +225,7 @@
         </div>
         <div class="garage-header-right">
           <div class="garage-coin-pill">🪙 <span id="garage-coins">0</span></div>
+          <button id="btn-garage-reset-progress" class="secondary-btn reset-progress-btn">🗑️ RESET</button>
           <button id="btn-close-garage" class="secondary-btn">BACK</button>
         </div>
       </div>
@@ -331,13 +333,35 @@
           <div id="admin-events-list" class="admin-events-grid"></div>
         </div>
 
-        <!-- Section 3: One-Click Save & Publish For Everyone -->
+        <!-- Section 3: One-Click Save & Publish + Admin Reset -->
         <div class="admin-section admin-sync-section">
           <div class="admin-section-head">
-            <span class="admin-section-title">🌍 PUBLISH OVERRIDE FOR THIS MONTH</span>
+            <span class="admin-section-title">🌍 PUBLISH OR RESET SEASONS &amp; UPDATES</span>
             <span id="admin-sync-status" class="admin-sync-status">Overrides last all month (auto-resets next month!)</span>
           </div>
-          <button id="btn-admin-save-publish" class="primary-btn admin-publish-big-btn">🚀 SAVE &amp; PUBLISH FOR EVERYONE</button>
+          <div class="admin-publish-row">
+            <button id="btn-admin-save-publish" class="primary-btn admin-publish-big-btn">🚀 SAVE &amp; PUBLISH FOR EVERYONE</button>
+            <button id="btn-admin-reset-publish" class="secondary-btn admin-reset-big-btn">🔄 RESET SEASONS &amp; UPDATES</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Player Progress Reset Confirmation Modal -->
+    <div id="reset-progress-modal" class="overlay hidden">
+      <div class="title-card pass-card">
+        <div class="police-badge-bar">
+          <span class="bar-red"></span>
+          <span class="badge-text">RESET PROGRESS</span>
+          <span class="bar-blue"></span>
+        </div>
+        <h2 class="admin-modal-title">🗑️ RESET YOUR PROGRESS?</h2>
+        <p class="game-subtitle">
+          This sets your <strong>Coins to 0</strong>, resets your <strong>High Score to 0</strong>, and resets your <strong>Garage</strong> back to only the starter Crimson GT car.
+        </p>
+        <div class="start-actions">
+          <button id="btn-confirm-reset-progress" class="primary-btn danger-btn">YES, RESET PROGRESS</button>
+          <button id="btn-cancel-reset-progress" class="secondary-btn">CANCEL</button>
         </div>
       </div>
     </div>
