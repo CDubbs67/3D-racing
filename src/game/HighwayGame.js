@@ -14,6 +14,7 @@ import {
   worldToNearestGridIndex
 } from './cityMap.js';
 import { EffectsManager } from './effects.js';
+import { getActiveEvents, onEventsChange, startGlobalEventsPolling, syncGlobalEventsFromServer } from './events.js';
 import {
   PICKUP_TYPES,
   animateHumanoidBones,
@@ -262,6 +263,9 @@ export class HighwayGame {
 
     this.city = this.downtownMap;
     this.nav = this.city.getInteriorNav();
+    this._unsubEvents = onEventsChange((ev, preferredTheme) => this.applyHolidayEvents(ev, preferredTheme));
+    syncGlobalEventsFromServer();
+    startGlobalEventsPolling(8000);
     this._initVehicles();
 
     this.clock = new THREE.Clock();
@@ -397,12 +401,77 @@ export class HighwayGame {
     return HELIPAD_ROOF;
   }
 
+  applyHolidayEvents(ev, preferredTheme = null) {
+    if (this.city && typeof this.city.setHolidayEvents === 'function') {
+      this.city.setHolidayEvents(ev, preferredTheme);
+    }
+    if (this.callbacks && typeof this.callbacks.onEventsChange === 'function') {
+      this.callbacks.onEventsChange(ev);
+    }
+  }
+
+  setCoins(amount) {
+    const next = Math.max(0, Math.floor(Number(amount) || 0));
+    this.totalCoins = next;
+    this._saveProgress();
+    if (this.callbacks && typeof this.callbacks.onCoinsChange === 'function') {
+      this.callbacks.onCoinsChange(this.totalCoins);
+    }
+    return this.totalCoins;
+  }
+
+  addCoins(delta) {
+    return this.setCoins(this.totalCoins + (Number(delta) || 0));
+  }
+
+  /**
+   * Resets THIS player's personal progress (coins = 0, high score = 0, unlocked cars = only starter Crimson GT).
+   * Does NOT affect global seasonal/monthly events!
+   */
+  resetPlayerProgress() {
+    this.bestScore = 0;
+    this.totalCoins = 0;
+    this.runCoins = 0;
+    this.score = 0;
+    this.distance = 0;
+    this.topSpeedMph = 0;
+    this.lives = 3;
+    this.ownedCars = ['crimson_gt'];
+    this.ownedSet = new Set(['crimson_gt']);
+    this.selectedCarId = 'crimson_gt';
+    this.activeCarId = 'crimson_gt';
+    this.activeStall = null;
+
+    try {
+      localStorage.removeItem('highway_pursuit_best');
+      localStorage.removeItem('highway_pursuit_coins');
+      localStorage.removeItem('highway_pursuit_owned');
+      localStorage.removeItem('highway_pursuit_car');
+    } catch {
+      // Ignore storage errors
+    }
+    this._saveProgress();
+
+    if (this.playerCar) {
+      this._swapPlayerCarMesh('crimson_gt');
+    }
+    if (this.callbacks && typeof this.callbacks.onCoinsChange === 'function') {
+      this.callbacks.onCoinsChange(this.totalCoins);
+    }
+    return this.getGarageState();
+  }
+
   getGarageState() {
+    const activeEv = getActiveEvents();
+    const visibleCatalog = CAR_CATALOG.filter(
+      (c) => !c.holidayEvent || activeEv[c.holidayEvent] || this.ownedSet.has(c.id)
+    );
     return {
       coins: this.totalCoins,
       ownedCars: [...this.ownedCars],
       selectedCarId: this.selectedCarId,
-      catalog: CAR_CATALOG
+      catalog: visibleCatalog,
+      activeEvents: activeEv
     };
   }
 

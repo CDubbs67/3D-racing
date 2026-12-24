@@ -2786,3 +2786,191 @@ export function createSpeechBubbleTexture(text) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Seasonal 512px Alpha-Cutout Door Wreath Texture for Thanksgiving, Easter, & Halloween!
+ */
+export function createSeasonalWreathTexture(theme = 'thanksgiving') {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const rand = mulberry32(theme === 'thanksgiving' ? 1126 : theme === 'easter' ? 409 : 1031);
+  const cx = 256, cy = 242;
+  ctx.clearRect(0, 0, size, size);
+
+  const palettes = {
+    newyear: {
+      foliage: ['#161c36', '#24305c', '#d8a624', '#ffd858', '#d8e4f5'],
+      orbs: ['#ffd24d', '#ffffff', '#7cc4ff'],
+      bow: ['#c89618', '#ffd858', '#6b4c08']
+    },
+    valentines: {
+      foliage: ['#9c0e34', '#d81b52', '#ff4d84', '#ff8cb4', '#5c081e'],
+      orbs: ['#ff2e68', '#ff9ec4', '#ffffff'],
+      bow: ['#b8103c', '#ff3b78', '#5e061c']
+    },
+    stpatricks: {
+      foliage: ['#0a5c28', '#148a3e', '#22b856', '#46d874', '#08401c'],
+      orbs: ['#ffd24d', '#22ff78', '#ffffff'],
+      bow: ['#0f7a34', '#22c55e', '#063d18']
+    },
+    blossom: {
+      foliage: ['#c84888', '#f078b4', '#ffadd8', '#ffe4f2', '#4c7a48'],
+      orbs: ['#ff68aa', '#ffffff', '#ffd4e8'],
+      bow: ['#d84c90', '#ff8ec8', '#7a1e4c']
+    },
+    solstice: {
+      foliage: ['#248a38', '#44b448', '#f4b418', '#ffd844', '#ff7818'],
+      orbs: ['#ffd228', '#ff7a14', '#fff4a0'],
+      bow: ['#d8640c', '#ff9e24', '#6e2c04']
+    },
+    july4th: {
+      foliage: ['#123898', '#2258d8', '#c81c2e', '#e83446', '#eef4ff'],
+      orbs: ['#ffffff', '#ff2a42', '#3888ff'],
+      bow: ['#143898', '#2c68f0', '#0a1c52']
+    },
+    beachbash: {
+      foliage: ['#0c8c9c', '#18b8c4', '#44e0d8', '#38b864', '#f4d478'],
+      orbs: ['#ff6b52', '#ffe066', '#44fff0'],
+      bow: ['#0c98a8', '#24d8e0', '#064e58']
+    },
+    harvestfair: {
+      foliage: ['#9e1c24', '#d83838', '#e88824', '#f4c438', '#468a38'],
+      orbs: ['#e62434', '#ffd24d', '#58c848'],
+      bow: ['#a81824', '#e63946', '#560a10']
+    },
+    thanksgiving: {
+      foliage: ['#8c2310', '#c84b14', '#e6881a', '#d8a624', '#6b3614'],
+      orbs: ['#f07814', '#ffaa28', '#fff0c2'],
+      bow: ['#9e1424', '#d42c38', '#520810']
+    },
+    easter: {
+      foliage: ['#268a44', '#42ad58', '#68c870', '#8be08a', '#1e6e36'],
+      orbs: ['#ff94c8', '#7cd8ff', '#ffe868', '#c89cff'],
+      bow: ['#ff88c2', '#ffb8dc', '#b84278']
+    },
+    halloween: {
+      foliage: ['#16121e', '#261b34', '#38224c', '#1e1828', '#4a2818'],
+      orbs: ['#ff6b14', '#ffaa18', '#b24cff'],
+      bow: ['#ff6210', '#ff9428', '#6e2404']
+    }
+  };
+  const pal = palettes[theme] || palettes.thanksgiving;
+
+  // Lush circular seasonal foliage / leaf / bramble wreath ring
+  for (let i = 0; i < 420; i++) {
+    const a = (i / 420) * Math.PI * 2 + (rand() - 0.5) * 0.08;
+    const r0 = 114 + (rand() - 0.5) * 38;
+    const x0 = cx + Math.cos(a) * r0;
+    const y0 = cy + Math.sin(a) * r0;
+    ctx.save();
+    ctx.translate(x0, y0);
+    ctx.rotate(a + (rand() - 0.5) * 1.4);
+    ctx.fillStyle = pal.foliage[Math.floor(rand() * pal.foliage.length)];
+    if (theme === 'halloween') {
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = 4 + rand() * 3;
+      ctx.beginPath(); ctx.moveTo(-26, 0); ctx.quadraticCurveTo(0, -14, 28, 4); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.ellipse(0, 0, 26 + rand() * 14, 12 + rand() * 7, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Seasonal ornaments (mini pumpkins / pastel painted eggs / glowing jack-o'-lanterns!)
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2 + 0.25;
+    if (Math.abs(Math.sin(a) - 1) < 0.16) continue;
+    const ox = cx + Math.cos(a) * 128;
+    const oy = cy + Math.sin(a) * 128;
+    const col = pal.orbs[k % pal.orbs.length];
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    if (theme === 'easter') ctx.ellipse(ox, oy, 16, 22, a + 0.4, 0, Math.PI * 2);
+    else ctx.ellipse(ox, oy, 20, 17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (theme === 'halloween' && k % 2 === 0) {
+      // Glowing jack-o'-lantern eyes & grin
+      ctx.fillStyle = '#fff08a';
+      ctx.beginPath();
+      ctx.moveTo(ox - 8, oy - 4); ctx.lineTo(ox - 3, oy - 8); ctx.lineTo(ox - 2, oy - 2); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(ox + 8, oy - 4); ctx.lineTo(ox + 3, oy - 8); ctx.lineTo(ox + 2, oy - 2); ctx.fill();
+      ctx.fillRect(ox - 8, oy + 4, 16, 4);
+    } else if (theme === 'easter') {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(ox - 12, oy); ctx.lineTo(ox + 12, oy); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#4c2c12';
+      ctx.fillRect(ox - 3, oy - 21, 6, 7);
+    }
+  }
+
+  // Sculpted seasonal ribbon bow at bottom
+  const bx = cx, by = cy + 132;
+  for (const s of [-1, 1]) {
+    ctx.save();
+    ctx.translate(bx + s * 14, by + 12);
+    ctx.rotate(s * -0.22);
+    ctx.fillStyle = pal.bow[0];
+    ctx.beginPath();
+    ctx.moveTo(-16, 0); ctx.lineTo(16, 0); ctx.lineTo(22, 86); ctx.lineTo(0, 70); ctx.lineTo(-22, 86); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(bx + s * 46, by - 4);
+    ctx.rotate(s * -0.22);
+    ctx.fillStyle = pal.bow[1];
+    ctx.beginPath(); ctx.ellipse(0, 0, 50, 26, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pal.bow[2];
+    ctx.beginPath(); ctx.ellipse(s * 6, 3, 22, 9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = pal.bow[1];
+  ctx.beginPath(); ctx.ellipse(bx, by, 19, 17, 0, 0, Math.PI * 2); ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Painted Pastel Patterned Easter Egg Texture for Giant Plaza Easter Eggs & Easter Bunny GT!
+ */
+export function createEasterEggTexture(baseHex = '#82dcff', stripeHex = '#ff96cc', dotHex = '#fff088') {
+  const w = 256, h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, w, h);
+
+  // Decorative zigzag & horizontal pastel stripes
+  ctx.fillStyle = stripeHex;
+  ctx.fillRect(0, 56, w, 26);
+  ctx.fillRect(0, 174, w, 26);
+
+  ctx.strokeStyle = dotHex;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  for (let x = 0; x <= w; x += 32) {
+    ctx.lineTo(x, 128 + (x % 64 === 0 ? -18 : 18));
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  for (let x = 16; x < w; x += 32) {
+    ctx.beginPath(); ctx.arc(x, 69, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, 187, 6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

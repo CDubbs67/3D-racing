@@ -1,4 +1,15 @@
 import { AVENUE_COORDS, MAP_LANDMARKS } from './game/cityMap.js';
+import {
+  ADMIN_PASSWORD,
+  HOLIDAY_DEFS,
+  MONTHLY_EVENT_DEFS,
+  SEASONAL_EVENT_DEFS,
+  getEventAdminMeta,
+  publishGlobalEvents,
+  resetEventsToAutoCalendar,
+  setAllEvents,
+  setEventActive
+} from './game/events.js';
 import { HighwayGame } from './game/HighwayGame.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -381,6 +392,19 @@ const game = new HighwayGame(canvas, {
     gameoverScreen.classList.remove('hidden');
     document.body.classList.remove('in-gameplay', 'in-cutscene');
     resetJoystick();
+  },
+  onCoinsChange() {
+    syncCoinBadges();
+    renderAdminDashboard();
+    if (!garageScreen.classList.contains('hidden')) {
+      renderGarage(false);
+    }
+  },
+  onEventsChange() {
+    renderAdminDashboard();
+    if (!garageScreen.classList.contains('hidden')) {
+      renderGarage(false);
+    }
   }
 });
 
@@ -407,11 +431,20 @@ function renderGarage(scrollActiveIntoView = false) {
 
   garageOwnedCount.textContent = `${st.ownedCars.length} / ${st.catalog.length} OWNED`;
 
-  // Filter tabs
-  const hasChristmas = st.catalog.some((c) => c.tier === 'Christmas');
-  const tiers = hasChristmas
-    ? ['All', 'Christmas', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend']
-    : ['All', 'Owned', 'Street', 'Sport', 'Muscle', 'Super', 'Hyper', 'Legend'];
+  // Filter tabs (include any active seasonal holiday tiers dynamically!)
+  const holidayTiers = HOLIDAY_DEFS.filter((h) => st.catalog.some((c) => c.tier === h.tier));
+  const tiers = [
+    'All',
+    ...holidayTiers.map((h) => h.tier),
+    'Owned',
+    'Street',
+    'Sport',
+    'Muscle',
+    'Super',
+    'Hyper',
+    'Legend'
+  ];
+  if (!tiers.includes(activeGarageFilter)) activeGarageFilter = 'All';
   garageFilters.innerHTML = '';
   for (const t of tiers) {
     const btn = document.createElement('button');
@@ -421,7 +454,8 @@ function renderGarage(scrollActiveIntoView = false) {
       : t === 'Owned'
         ? st.ownedCars.length
         : st.catalog.filter((c) => c.tier === t).length;
-    btn.textContent = t === 'Christmas' ? `🎄 Christmas (${count})` : `${t} (${count})`;
+    const hDef = HOLIDAY_DEFS.find((h) => h.tier === t);
+    btn.textContent = hDef ? `${hDef.icon} ${t} (${count})` : `${t} (${count})`;
     btn.addEventListener('click', () => {
       activeGarageFilter = t;
       const list = getFilteredCars(game.getGarageState());
@@ -533,6 +567,290 @@ function closeGarage() {
   } else {
     startScreen.classList.remove('hidden');
   }
+}
+
+// --- Admin Controls (Password: admin-control-access) ---
+const adminPassModal = document.getElementById('admin-pass-modal');
+const adminPassInput = document.getElementById('admin-pass-input');
+const adminPassError = document.getElementById('admin-pass-error');
+const adminModal = document.getElementById('admin-modal');
+const adminCoinsDisplay = document.getElementById('admin-coins-display');
+const adminCoinAmount = document.getElementById('admin-coin-amount');
+const adminCalendarBanner = document.getElementById('admin-calendar-banner');
+const adminSeasonsList = document.getElementById('admin-seasons-list');
+const adminEventsList = document.getElementById('admin-events-list');
+const adminSyncStatus = document.getElementById('admin-sync-status');
+const resetProgressModal = document.getElementById('reset-progress-modal');
+
+let adminUnlocked = false;
+
+function isAdminModalOpen() {
+  return (
+    (adminPassModal && !adminPassModal.classList.contains('hidden')) ||
+    (adminModal && !adminModal.classList.contains('hidden')) ||
+    (resetProgressModal && !resetProgressModal.classList.contains('hidden'))
+  );
+}
+
+function setAdminStatus(msg) {
+  if (adminSyncStatus) adminSyncStatus.textContent = msg;
+}
+
+function renderAdminEventGrid(container, defs, meta) {
+  if (!container) return;
+  container.innerHTML = '';
+  for (const h of defs) {
+    const active = !!meta.activeEvents[h.id];
+    const isAuto = !!meta.autoEvents[h.id];
+    const isOverridden = h.id in meta.effectiveOverrides;
+
+    let badgeHtml = '';
+    if (isOverridden) {
+      badgeHtml = active
+        ? '<span class="admin-tag ov-on">OVERRIDE ON</span>'
+        : '<span class="admin-tag ov-off">OVERRIDE OFF</span>';
+    } else if (isAuto) {
+      badgeHtml = '<span class="admin-tag auto">AUTO</span>';
+    }
+
+    const period = h.monthLabel || h.monthsLabel || '';
+    const tile = document.createElement('div');
+    tile.className = `admin-event-tile${active ? ' active' : ''}${isOverridden ? ' overridden' : ''}`;
+    tile.title = h.desc;
+    tile.innerHTML = `
+      <div class="admin-tile-left">
+        <span class="admin-tile-icon">${h.icon}</span>
+        <div style="min-width:0">
+          <div class="admin-tile-title">${h.name}</div>
+          <div class="admin-tile-meta">
+            <span>${period}</span>
+            ${badgeHtml}
+          </div>
+        </div>
+      </div>
+      <button class="admin-tile-btn${active ? ' on' : ''}" type="button">${active ? '● ON' : 'OFF'}</button>
+    `;
+    tile.querySelector('.admin-tile-btn').addEventListener('click', () => {
+      setEventActive(h.id, !active);
+      setAdminStatus(`${h.icon} ${h.name} ${!active ? 'ON' : 'OFF'} — click SAVE & PUBLISH!`);
+    });
+    container.appendChild(tile);
+  }
+}
+
+function renderAdminDashboard() {
+  if (!adminModal) return;
+  if (adminCoinsDisplay) {
+    adminCoinsDisplay.textContent = `🪙 ${game.totalCoins.toLocaleString()}`;
+  }
+  const meta = getEventAdminMeta();
+  if (adminCalendarBanner) {
+    const autoNames = HOLIDAY_DEFS.filter((d) => meta.autoEvents[d.id]).map((d) => `${d.icon} ${d.name}`).join(' + ');
+    adminCalendarBanner.classList.toggle('override', meta.hasActiveOverrides);
+    adminCalendarBanner.textContent = meta.hasActiveOverrides
+      ? `⚡ OVERRIDE ACTIVE FOR ${meta.monthName.toUpperCase()} (stays all month until changed or next month!)`
+      : `📅 AUTO CALENDAR (${meta.monthName}): ${autoNames}`;
+  }
+  renderAdminEventGrid(adminSeasonsList, SEASONAL_EVENT_DEFS, meta);
+  renderAdminEventGrid(adminEventsList, MONTHLY_EVENT_DEFS, meta);
+}
+
+function openAdminControls() {
+  if (document.pointerLockElement === canvas && document.exitPointerLock) {
+    document.exitPointerLock();
+  }
+  if (adminUnlocked) {
+    if (adminPassModal) adminPassModal.classList.add('hidden');
+    renderAdminDashboard();
+    if (adminModal) adminModal.classList.remove('hidden');
+    return;
+  }
+  if (adminPassError) adminPassError.classList.add('hidden');
+  if (adminPassInput) adminPassInput.value = '';
+  if (adminPassModal) adminPassModal.classList.remove('hidden');
+  setTimeout(() => {
+    if (adminPassInput) adminPassInput.focus();
+  }, 40);
+}
+
+function closeAdminModals() {
+  if (adminPassModal) adminPassModal.classList.add('hidden');
+  if (adminModal) adminModal.classList.add('hidden');
+  if (resetProgressModal) resetProgressModal.classList.add('hidden');
+}
+
+function submitAdminPassword() {
+  const entered = adminPassInput ? adminPassInput.value.trim() : '';
+  if (entered === ADMIN_PASSWORD) {
+    adminUnlocked = true;
+    if (adminPassError) adminPassError.classList.add('hidden');
+    if (adminPassModal) adminPassModal.classList.add('hidden');
+    renderAdminDashboard();
+    if (adminModal) adminModal.classList.remove('hidden');
+  } else {
+    if (adminPassError) adminPassError.classList.remove('hidden');
+    if (adminPassInput) {
+      adminPassInput.select();
+      adminPassInput.focus();
+    }
+  }
+}
+
+for (const id of ['btn-hud-admin', 'btn-open-admin', 'btn-go-admin']) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('click', () => {
+      el.blur();
+      openAdminControls();
+    });
+  }
+}
+
+const btnAdminPassSubmit = document.getElementById('btn-admin-pass-submit');
+const btnAdminPassCancel = document.getElementById('btn-admin-pass-cancel');
+const btnAdminClose = document.getElementById('btn-admin-close');
+if (btnAdminPassSubmit) btnAdminPassSubmit.addEventListener('click', submitAdminPassword);
+if (btnAdminPassCancel) btnAdminPassCancel.addEventListener('click', closeAdminModals);
+if (btnAdminClose) btnAdminClose.addEventListener('click', closeAdminModals);
+if (adminPassInput) {
+  adminPassInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitAdminPassword();
+    }
+  });
+}
+
+const getAdminInputCoins = () => {
+  const raw = adminCoinAmount ? Number(adminCoinAmount.value) : 0;
+  return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+};
+
+const btnAdminCoinSet = document.getElementById('btn-admin-coin-set');
+const btnAdminCoinAdd = document.getElementById('btn-admin-coin-add');
+const btnAdminCoinSub = document.getElementById('btn-admin-coin-sub');
+if (btnAdminCoinSet) {
+  btnAdminCoinSet.addEventListener('click', () => {
+    const val = getAdminInputCoins();
+    game.setCoins(val);
+    setAdminStatus(`Coins set to 🪙 ${val.toLocaleString()}`);
+  });
+}
+if (btnAdminCoinAdd) {
+  btnAdminCoinAdd.addEventListener('click', () => {
+    const val = getAdminInputCoins();
+    game.addCoins(val);
+    setAdminStatus(`Added +🪙 ${val.toLocaleString()}`);
+  });
+}
+if (btnAdminCoinSub) {
+  btnAdminCoinSub.addEventListener('click', () => {
+    const val = getAdminInputCoins();
+    game.addCoins(-val);
+    setAdminStatus(`Removed -🪙 ${val.toLocaleString()}`);
+  });
+}
+
+document.querySelectorAll('[data-coin-delta]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const delta = Number(btn.getAttribute('data-coin-delta')) || 0;
+    game.addCoins(delta);
+    setAdminStatus(`${delta >= 0 ? '+' : ''}🪙 ${delta.toLocaleString()} applied`);
+  });
+});
+document.querySelectorAll('[data-coin-set]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const val = Number(btn.getAttribute('data-coin-set')) || 0;
+    game.setCoins(val);
+    setAdminStatus(`Coins reset to 🪙 ${val.toLocaleString()}`);
+  });
+});
+
+const btnAdminEventsAuto = document.getElementById('btn-admin-events-auto');
+const btnAdminEventsNone = document.getElementById('btn-admin-events-none');
+if (btnAdminEventsAuto) {
+  btnAdminEventsAuto.addEventListener('click', () => {
+    resetEventsToAutoCalendar();
+    setAdminStatus('Reset to Auto Calendar — click SAVE & PUBLISH!');
+  });
+}
+if (btnAdminEventsNone) {
+  btnAdminEventsNone.addEventListener('click', () => {
+    const allOff = {};
+    for (const h of HOLIDAY_DEFS) allOff[h.id] = false;
+    setAllEvents(allOff);
+    setAdminStatus('All events OFF for this month — click SAVE & PUBLISH!');
+  });
+}
+
+const btnAdminSavePublish = document.getElementById('btn-admin-save-publish');
+if (btnAdminSavePublish) {
+  btnAdminSavePublish.addEventListener('click', async () => {
+    btnAdminSavePublish.disabled = true;
+    btnAdminSavePublish.textContent = '⏳ PUBLISHING...';
+    setAdminStatus('Saving & publishing for everyone...');
+    const res = await publishGlobalEvents();
+    btnAdminSavePublish.disabled = false;
+    btnAdminSavePublish.textContent = '🚀 SAVE & PUBLISH FOR EVERYONE';
+    if (res.ok) {
+      setAdminStatus('✅ PUBLISHED LIVE FOR EVERYONE!');
+    } else {
+      setAdminStatus(`⚠️ Publish error (${res.status || res.reason || 'try again'}).`);
+    }
+  });
+}
+
+const btnAdminResetPublish = document.getElementById('btn-admin-reset-publish');
+if (btnAdminResetPublish) {
+  btnAdminResetPublish.addEventListener('click', async () => {
+    btnAdminResetPublish.disabled = true;
+    btnAdminResetPublish.textContent = '⏳ RESETTING...';
+    resetEventsToAutoCalendar();
+    const res = await publishGlobalEvents();
+    btnAdminResetPublish.disabled = false;
+    btnAdminResetPublish.textContent = '🔄 RESET SEASONS & UPDATES';
+    renderAdminDashboard();
+    if (res.ok) {
+      setAdminStatus('✅ Reset all seasons & updates back to Auto Calendar for everyone!');
+    } else {
+      setAdminStatus('✅ Reset locally to Auto Calendar!');
+    }
+  });
+}
+
+// --- Player Progress Reset Button & Confirmation Modal ---
+function openResetProgressModal() {
+  if (resetProgressModal) resetProgressModal.classList.remove('hidden');
+}
+
+for (const id of ['btn-reset-progress', 'btn-garage-reset-progress']) {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('click', () => {
+      el.blur();
+      openResetProgressModal();
+    });
+  }
+}
+
+const btnConfirmResetProgress = document.getElementById('btn-confirm-reset-progress');
+const btnCancelResetProgress = document.getElementById('btn-cancel-reset-progress');
+if (btnCancelResetProgress) {
+  btnCancelResetProgress.addEventListener('click', closeAdminModals);
+}
+if (btnConfirmResetProgress) {
+  btnConfirmResetProgress.addEventListener('click', () => {
+    game.resetPlayerProgress();
+    previewedCarId = 'crimson_gt';
+    activeGarageFilter = 'All';
+    syncCoinBadges();
+    if (!garageScreen.classList.contains('hidden')) {
+      game.previewCar('crimson_gt');
+      renderGarage(true);
+    }
+    if (hudBest) hudBest.textContent = 'BEST: 0';
+    closeAdminModals();
+  });
 }
 
 // Initialize initial saved coin count on title screen
@@ -701,6 +1019,18 @@ const heliKeyMap = {
 };
 
 window.addEventListener('keydown', (e) => {
+  if (isAdminModalOpen()) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeAdminModals();
+    }
+    return;
+  }
+  const activeTag = document.activeElement && document.activeElement.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+    return;
+  }
+
   if (devicePromptScreen && !devicePromptScreen.classList.contains('hidden')) {
     return;
   }

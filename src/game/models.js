@@ -6,6 +6,7 @@ import {
   createContactShadowTexture,
   createCrossStreetTexture,
   createDashboardClusterTexture,
+  createEasterEggTexture,
   createFoliageTexture,
   createGlowTexture,
   createHazardTexture,
@@ -1236,6 +1237,362 @@ export function createPlayerCar(carSpec = null, plateText = null, opts = {}) {
       const bx = -0.84 + i * 0.21;
       const bulb = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
       bulb.position.set(bx, 1.18, halfL - 0.14);
+      root.add(bulb);
+    }
+  }
+
+  // --- THANKSGIVING EVENT CAR TRIM ("Autumn Harvest GT" — 5,000 Coins!) ---
+  if (carSpec && carSpec.id === 'autumn_harvest_gt') {
+    const harvestGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf4a828,
+      roughness: 0.16,
+      metalness: 0.92,
+      emissive: 0x3b1c00,
+      emissiveIntensity: 0.24
+    });
+    const pumpkinMat = new THREE.MeshStandardMaterial({ color: 0xe86410, roughness: 0.44, metalness: 0.08 });
+    const creamPumpkinMat = new THREE.MeshStandardMaterial({ color: 0xf2dfc0, roughness: 0.50, metalness: 0.06 });
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x3a4d1e, roughness: 0.85 });
+    const mapleRedMat = new THREE.MeshStandardMaterial({ color: 0xc82616, roughness: 0.52 });
+    const autumnBulbs = [0xff8c1a, 0xffd23c, 0xd9381e, 0xffb347].map((hex) => new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 3.2,
+      roughness: 0.18
+    }));
+
+    // Twin sculpted bronze-gold harvest side accent rails
+    for (const side of [-1, 1]) {
+      const rx = side * (1.03 + extraWidth);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rx, 0.34, -halfL + 0.12),
+        new THREE.Vector3(rx, 0.22, -0.7),
+        new THREE.Vector3(rx, 0.22, 0.95),
+        new THREE.Vector3(rx, 0.36, halfL - 0.10)
+      ]);
+      root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.032, 8, false), harvestGoldMat));
+    }
+
+    // Rear engine-deck Harvest Pumpkins & Golden Wheat Sheaf
+    const addMiniPumpkin = (px, py, pz, r, mat) => {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), mat);
+      p.scale.set(1.12, 0.80, 1.12);
+      p.position.set(px, py + r * 0.72, pz);
+      root.add(p);
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, r * 0.65, 6), stemMat);
+      st.position.set(px, py + r * 1.55, pz);
+      st.rotation.z = 0.22;
+      root.add(st);
+    };
+    addMiniPumpkin(0, 0.88, 1.24, 0.22, pumpkinMat);
+    addMiniPumpkin(-0.34, 0.88, 1.34, 0.15, creamPumpkinMat);
+    addMiniPumpkin(0.35, 0.88, 1.32, 0.16, pumpkinMat);
+    for (let k = 0; k < 6; k++) {
+      const leaf = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), k % 2 === 0 ? mapleRedMat : harvestGoldMat);
+      leaf.scale.set(1.2, 0.25, 1.2);
+      leaf.position.set(-0.38 + k * 0.15, 0.91, 1.06 + (k % 2) * 0.12);
+      root.add(leaf);
+    }
+
+    // Warm autumn amber/gold fairy lights along roof rails & rear wing
+    const bulbGeo = new THREE.SphereGeometry(0.028, 6, 6);
+    for (let i = 0; i < 8; i++) {
+      const bz = -0.58 + i * 0.22;
+      for (const side of [-1, 1]) {
+        const bulb = new THREE.Mesh(bulbGeo, autumnBulbs[(i + (side > 0 ? 1 : 0)) % autumnBulbs.length]);
+        bulb.position.set(side * 0.66, 1.24 + roofDrop * 0.6, bz);
+        root.add(bulb);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const bulb = new THREE.Mesh(bulbGeo, autumnBulbs[i % autumnBulbs.length]);
+      bulb.position.set(-0.84 + i * 0.21, 1.18, halfL - 0.14);
+      root.add(bulb);
+    }
+  }
+
+  // --- EASTER EVENT CAR TRIM ("Easter Bunny GT" — 5,000 Coins!) ---
+  if (carSpec && carSpec.id === 'easter_bunny_gt') {
+    if (!s.easterEggCarMat) {
+      s.easterEggCarMat = new THREE.MeshStandardMaterial({
+        map: createEasterEggTexture('#5ad8ff', '#ff78b8', '#ffeb5c'),
+        roughness: 0.22,
+        metalness: 0.18
+      });
+    }
+    const bunnyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfafcff, roughness: 0.36, metalness: 0.08 });
+    const bunnyPinkMat = new THREE.MeshStandardMaterial({ color: 0xff8ec4, roughness: 0.40, metalness: 0.06 });
+    const springGrassMat = new THREE.MeshStandardMaterial({ color: 0x3ad86e, roughness: 0.80 });
+    const pastelBulbs = [0x5ad8ff, 0xff8ec4, 0x98f5a8, 0xfff07c].map((hex) => new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 3.0,
+      roughness: 0.16
+    }));
+
+    // Sculpted Roof Bunny Ears (white outer + pastel pink inner!)
+    for (const side of [-1, 1]) {
+      const earOuter = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), bunnyWhiteMat);
+      earOuter.scale.set(0.75, 3.2, 0.50);
+      earOuter.position.set(side * 0.22, 1.56 + roofDrop, -0.02);
+      earOuter.rotation.z = -side * 0.18;
+      earOuter.rotation.x = -0.20;
+      root.add(earOuter);
+
+      const earInner = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), bunnyPinkMat);
+      earInner.scale.set(0.55, 2.5, 0.35);
+      earInner.position.set(side * 0.22, 1.55 + roofDrop, -0.055);
+      earInner.rotation.z = -side * 0.18;
+      earInner.rotation.x = -0.20;
+      root.add(earInner);
+    }
+
+    // Rear Engine-Deck Painted Giant Easter Egg Basket + Mini Pastel Eggs
+    const nest = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.38, 0.10, 12), springGrassMat);
+    nest.position.set(0, 0.92, 1.26);
+    root.add(nest);
+
+    const mainEgg = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), s.easterEggCarMat);
+    mainEgg.scale.set(0.86, 1.28, 0.86);
+    mainEgg.position.set(0, 1.20, 1.24);
+    root.add(mainEgg);
+
+    for (const [ex, ez, hex] of [[-0.26, 1.34, 0xff94cc], [0.26, 1.32, 0x8ef5a8]]) {
+      const mini = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 10, 10),
+        new THREE.MeshStandardMaterial({ color: hex, roughness: 0.22, metalness: 0.18 })
+      );
+      mini.scale.set(0.85, 1.24, 0.85);
+      mini.position.set(ex, 1.06, ez);
+      root.add(mini);
+    }
+
+    // Pastel spring fairy lights along roof rails & rear wing
+    const bulbGeo = new THREE.SphereGeometry(0.028, 6, 6);
+    for (let i = 0; i < 8; i++) {
+      const bz = -0.58 + i * 0.22;
+      for (const side of [-1, 1]) {
+        const bulb = new THREE.Mesh(bulbGeo, pastelBulbs[(i + (side > 0 ? 2 : 0)) % pastelBulbs.length]);
+        bulb.position.set(side * 0.66, 1.24 + roofDrop * 0.6, bz);
+        root.add(bulb);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const bulb = new THREE.Mesh(bulbGeo, pastelBulbs[i % pastelBulbs.length]);
+      bulb.position.set(-0.84 + i * 0.21, 1.18, halfL - 0.14);
+      root.add(bulb);
+    }
+  }
+
+  // --- HALLOWEEN EVENT CAR TRIM ("Phantom Pumpkin GT" — 5,000 Coins!) ---
+  if (carSpec && carSpec.id === 'phantom_pumpkin_gt') {
+    const spookyOrangeMat = new THREE.MeshStandardMaterial({ color: 0xec5b0c, roughness: 0.42, metalness: 0.12 });
+    const glowJackMat = new THREE.MeshStandardMaterial({
+      color: 0xffd84a,
+      emissive: 0xff8800,
+      emissiveIntensity: 4.0,
+      roughness: 0.15
+    });
+    const ghostVioletMat = new THREE.MeshStandardMaterial({
+      color: 0xc05cff,
+      emissive: 0x9922ff,
+      emissiveIntensity: 3.4,
+      roughness: 0.18
+    });
+    const stemDarkMat = new THREE.MeshStandardMaterial({ color: 0x222a16, roughness: 0.90 });
+    const spookyBulbs = [0xff6b00, 0xa832ff, 0x3dff78, 0xffaa00].map((hex) => new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 3.6,
+      roughness: 0.15
+    }));
+
+    // Twin glowing spectral violet & orange side trim rails
+    for (const side of [-1, 1]) {
+      const rx = side * (1.03 + extraWidth);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rx, 0.34, -halfL + 0.10),
+        new THREE.Vector3(rx, 0.20, -0.75),
+        new THREE.Vector3(rx, 0.20, 0.95),
+        new THREE.Vector3(rx, 0.38, halfL - 0.08)
+      ]);
+      root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.032, 8, false), ghostVioletMat));
+    }
+
+    // Rear Engine-Deck Glowing Carved Jack-o'-Lantern + Spectral Side Lanterns
+    const jack = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), spookyOrangeMat);
+    jack.scale.set(1.14, 0.86, 1.10);
+    jack.position.set(0, 1.10, 1.24);
+    root.add(jack);
+    const jStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.036, 0.14, 6), stemDarkMat);
+    jStem.position.set(0, 1.35, 1.24);
+    jStem.rotation.z = 0.25;
+    root.add(jStem);
+    // Glowing carved eyes & grin on both front & rear of the Jack-o'-Lantern
+    for (const faceDir of [-1, 1]) {
+      for (const ex of [-0.09, 0.09]) {
+        const eye = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.07, 3), glowJackMat);
+        eye.position.set(ex, 1.15, 1.24 + faceDir * 0.27);
+        root.add(eye);
+      }
+      const grin = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.045, 0.03), glowJackMat);
+      grin.position.set(0, 1.03, 1.24 + faceDir * 0.27);
+      root.add(grin);
+    }
+    for (const side of [-1, 1]) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 8), ghostVioletMat);
+      orb.position.set(side * 0.40, 1.00, 1.32);
+      root.add(orb);
+    }
+
+    // Spooky orange/violet/toxic-green lights along roof rails & rear wing
+    const bulbGeo = new THREE.SphereGeometry(0.030, 6, 6);
+    for (let i = 0; i < 8; i++) {
+      const bz = -0.58 + i * 0.22;
+      for (const side of [-1, 1]) {
+        const bulb = new THREE.Mesh(bulbGeo, spookyBulbs[(i + (side > 0 ? 1 : 0)) % spookyBulbs.length]);
+        bulb.position.set(side * 0.66, 1.24 + roofDrop * 0.6, bz);
+        root.add(bulb);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const bulb = new THREE.Mesh(bulbGeo, spookyBulbs[i % spookyBulbs.length]);
+      bulb.position.set(-0.84 + i * 0.21, 1.18, halfL - 0.14);
+      root.add(bulb);
+    }
+  }
+
+  // --- CUSTOM 3D TRIMS FOR THE OTHER 8 MONTHLY + 4 SEASONAL EVENT HYPERCARS (5,000 COINS EACH!) ---
+  const themedEventTrims = {
+    midnight_gold_gt: { rail: 0xffd24d, bulbs: [0xffd24d, 0xffffff, 0x66c2ff, 0xffdf70], emblem: 'star' },
+    cupid_rose_gt: { rail: 0xff5a94, bulbs: [0xff2e68, 0xffa8cc, 0xffffff, 0xff5a94], emblem: 'heart' },
+    emerald_clover_gt: { rail: 0xffd24d, bulbs: [0x22ff78, 0xffd24d, 0xffffff, 0x10b981], emblem: 'clover' },
+    sakura_blossom_gt: { rail: 0xff94c8, bulbs: [0xff8ec8, 0xffffff, 0xffc8e2, 0xff5a9c], emblem: 'blossom' },
+    solar_flare_gt: { rail: 0xffbe2e, bulbs: [0xffd838, 0xff7a14, 0xfff49a, 0xff4d14], emblem: 'sun' },
+    liberty_star_gt: { rail: 0xffffff, bulbs: [0xff2a42, 0xffffff, 0x2e88ff, 0xff2a42], emblem: 'star' },
+    tidal_wave_gt: { rail: 0x44fff0, bulbs: [0x00e5d4, 0xffe680, 0xff6b52, 0xffffff], emblem: 'surf' },
+    crimson_apple_gt: { rail: 0xf4c442, bulbs: [0xe63946, 0xffd24d, 0x44d862, 0xff8c24], emblem: 'apple' },
+    frostbite_gt: { rail: 0xb8f4ff, bulbs: [0x7cd8ff, 0xffffff, 0x38b6ff, 0xd8f8ff], emblem: 'crystal' },
+    meadow_breeze_gt: { rail: 0x6ef29e, bulbs: [0x6ef29e, 0xffb8dc, 0xfff088, 0xffffff], emblem: 'blossom' },
+    sunburst_gt: { rail: 0xffd84d, bulbs: [0xffe048, 0xff8814, 0xffffff, 0xffc824], emblem: 'sun' },
+    amber_leaf_gt: { rail: 0xff8a24, bulbs: [0xff7a14, 0xffd24d, 0xd9381e, 0xffb347], emblem: 'leaf' }
+  };
+  const evTrim = carSpec && themedEventTrims[carSpec.id];
+  if (evTrim) {
+    const railMat = new THREE.MeshStandardMaterial({
+      color: evTrim.rail,
+      emissive: evTrim.rail,
+      emissiveIntensity: 0.45,
+      roughness: 0.14,
+      metalness: 0.92
+    });
+    const bulbMats = evTrim.bulbs.map((hex) => new THREE.MeshStandardMaterial({
+      color: hex,
+      emissive: hex,
+      emissiveIntensity: 3.4,
+      roughness: 0.16
+    }));
+
+    // Glowing sculpted side accent rails
+    for (const side of [-1, 1]) {
+      const rx = side * (1.03 + extraWidth);
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(rx, 0.34, -halfL + 0.12),
+        new THREE.Vector3(rx, 0.21, -0.75),
+        new THREE.Vector3(rx, 0.21, 0.95),
+        new THREE.Vector3(rx, 0.36, halfL - 0.10)
+      ]);
+      root.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.032, 8, false), railMat));
+    }
+
+    // Bespoke rear-deck 3D sculpture matched to the monthly/seasonal theme!
+    const emMat = bulbMats[0];
+    const emMat2 = bulbMats[1];
+    if (evTrim.emblem === 'heart') {
+      for (const s of [-1, 1]) {
+        const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), emMat);
+        lobe.position.set(s * 0.11, 1.18, 1.24);
+        root.add(lobe);
+      }
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 8), emMat);
+      tip.rotation.x = Math.PI;
+      tip.position.set(0, 1.00, 1.24);
+      root.add(tip);
+    } else if (evTrim.emblem === 'clover') {
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        const lf = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), emMat);
+        lf.scale.set(1.0, 1.0, 0.55);
+        lf.position.set(Math.cos(a) * 0.12, 1.16 + Math.sin(a) * 0.11, 1.24);
+        root.add(lf);
+      }
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 12), emMat2);
+      coin.rotation.x = Math.PI / 2;
+      coin.position.set(0, 1.15, 1.32);
+      root.add(coin);
+    } else if (evTrim.emblem === 'surf') {
+      const board = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), emMat);
+      board.scale.set(0.9, 0.18, 3.8);
+      board.position.set(0, 1.32 + roofDrop, 0.15);
+      root.add(board);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.15), emMat2);
+      stripe.position.set(0, 1.33 + roofDrop, 0.15);
+      root.add(stripe);
+    } else if (evTrim.emblem === 'crystal') {
+      for (const [cx, h, r] of [[0, 0.52, 0.12], [-0.22, 0.34, 0.09], [0.22, 0.34, 0.09]]) {
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(r, 0), emMat);
+        shard.scale.set(1.0, h / r, 0.8);
+        shard.position.set(cx, 0.96 + h * 0.35, 1.24);
+        shard.rotation.z = cx * 0.8;
+        root.add(shard);
+      }
+    } else if (evTrim.emblem === 'apple') {
+      const app = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), emMat);
+      app.scale.set(1.05, 0.96, 1.05);
+      app.position.set(0, 1.12, 1.24);
+      root.add(app);
+      const lf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.08), bulbMats[2]);
+      lf.position.set(0.08, 1.38, 1.24);
+      lf.rotation.z = 0.4;
+      root.add(lf);
+    } else if (evTrim.emblem === 'blossom') {
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        const pet = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), emMat);
+        pet.scale.set(1.2, 0.6, 1.2);
+        pet.position.set(Math.cos(a) * 0.18, 1.06, 1.24 + Math.sin(a) * 0.18);
+        root.add(pet);
+      }
+      const center = new THREE.Mesh(new THREE.SphereGeometry(0.10, 8, 8), emMat2);
+      center.position.set(0, 1.10, 1.24);
+      root.add(center);
+    } else {
+      // Glowing 3D Star / Sun / Leaf crest centerpiece on the rear deck
+      for (const r of [0, Math.PI / 4]) {
+        const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), emMat);
+        crest.position.set(0, 1.16, 1.24);
+        crest.rotation.y = r;
+        crest.scale.set(1.0, 1.25, 0.45);
+        root.add(crest);
+      }
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.032, 6, 16), emMat2);
+      halo.position.set(0, 1.16, 1.24);
+      root.add(halo);
+    }
+
+    // Glowing festive lights lining roof rails & rear wing
+    const bulbGeo = new THREE.SphereGeometry(0.028, 6, 6);
+    for (let i = 0; i < 8; i++) {
+      const bz = -0.58 + i * 0.22;
+      for (const side of [-1, 1]) {
+        const bulb = new THREE.Mesh(bulbGeo, bulbMats[(i + (side > 0 ? 1 : 0)) % bulbMats.length]);
+        bulb.position.set(side * 0.66, 1.24 + roofDrop * 0.6, bz);
+        root.add(bulb);
+      }
+    }
+    for (let i = 0; i < 9; i++) {
+      const bulb = new THREE.Mesh(bulbGeo, bulbMats[i % bulbMats.length]);
+      bulb.position.set(-0.84 + i * 0.21, 1.18, halfL - 0.14);
       root.add(bulb);
     }
   }

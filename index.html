@@ -21,8 +21,9 @@
     <!-- Siren Screen-Edge Flash Overlay -->
     <div id="siren-vignette" aria-hidden="true"></div>
 
-    <!-- Live FPS Meter -->
+    <!-- Live FPS Meter & Quick Admin Button -->
     <div id="fps-meter" class="fps-meter" aria-label="Frames Per Second">-- FPS</div>
+    <button id="btn-hud-admin" class="hud-admin-btn" title="Admin Controls">🛡️ ADMIN</button>
 
     <!-- Live Gameplay HUD -->
     <div id="hud" class="hidden">
@@ -152,7 +153,9 @@
         <div class="start-actions">
           <button id="btn-start" class="primary-btn">START CHASE</button>
           <button id="btn-open-garage" class="secondary-btn">🚗 GARAGE (<span id="title-coins">🪙 0</span>)</button>
+          <button id="btn-open-admin" class="secondary-btn admin-entry-btn">🛡️ ADMIN CONTROLS</button>
           <button id="btn-switch-device" class="secondary-btn device-switch-btn">💻 CONTROLS: COMPUTER</button>
+          <button id="btn-reset-progress" class="secondary-btn reset-progress-btn">🗑️ RESET PROGRESS</button>
         </div>
 
         <div class="key-guide desktop-only-guide">
@@ -206,6 +209,7 @@
         <div class="start-actions">
           <button id="btn-restart" class="primary-btn">TRY AGAIN (R)</button>
           <button id="btn-go-garage" class="secondary-btn">🚗 GARAGE (<span id="go-total-coins">🪙 0</span>)</button>
+          <button id="btn-go-admin" class="secondary-btn admin-entry-btn">🛡️ ADMIN CONTROLS</button>
         </div>
       </div>
     </div>
@@ -215,10 +219,11 @@
       <div class="garage-header">
         <div class="garage-title-wrap">
           <h2 class="garage-title">CAR GARAGE <span id="garage-owned-count" class="garage-owned-pill">1 / 100 UNLOCKED</span></h2>
-          <span class="garage-sub">Find all 100 cars in downtown Parking Lots &amp; bring them to the Parking Tower to unlock!</span>
+          <span class="garage-sub">Buy &amp; unlock 100 cars with coins — plus limited Seasonal Event hypercars!</span>
         </div>
         <div class="garage-header-right">
           <div class="garage-coin-pill">🪙 <span id="garage-coins">0</span></div>
+          <button id="btn-garage-reset-progress" class="secondary-btn reset-progress-btn">🗑️ RESET</button>
           <button id="btn-close-garage" class="secondary-btn">BACK</button>
         </div>
       </div>
@@ -253,6 +258,109 @@
 
         <div id="garage-filters" class="garage-filters"></div>
         <div id="garage-cards" class="garage-cards"></div>
+      </div>
+    </div>
+
+    <!-- Admin Controls Password Modal -->
+    <div id="admin-pass-modal" class="overlay hidden">
+      <div class="title-card pass-card">
+        <div class="police-badge-bar">
+          <span class="bar-red"></span>
+          <span class="badge-text">RESTRICTED ACCESS</span>
+          <span class="bar-blue"></span>
+        </div>
+        <h2 class="admin-modal-title">🛡️ ADMIN CONTROLS</h2>
+        <p class="game-subtitle">Enter the admin password to unlock Coin Controls &amp; Global Seasonal Events.</p>
+        <input id="admin-pass-input" class="pass-input" type="password" placeholder="Enter admin password..." autocomplete="off" />
+        <div id="admin-pass-error" class="pass-error hidden">Incorrect password! Try again.</div>
+        <div class="start-actions">
+          <button id="btn-admin-pass-submit" class="primary-btn">UNLOCK</button>
+          <button id="btn-admin-pass-cancel" class="secondary-btn">CANCEL</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin Controls Dashboard Modal -->
+    <div id="admin-modal" class="overlay hidden">
+      <div class="title-card admin-card">
+        <div class="admin-header">
+          <div>
+            <div class="admin-badge">🛡️ ADMIN CONTROLS</div>
+            <h2 class="admin-modal-title">LIVE GAME &amp; GLOBAL EVENT MANAGER</h2>
+          </div>
+          <button id="btn-admin-close" class="secondary-btn admin-close-btn">✕ CLOSE</button>
+        </div>
+
+        <!-- Section 1: Coins Editor -->
+        <div class="admin-section">
+          <div class="admin-section-head">
+            <span class="admin-section-title">🪙 COIN CONTROLS</span>
+            <span id="admin-coins-display" class="admin-coin-pill">🪙 0</span>
+          </div>
+          <div class="admin-coin-row">
+            <input id="admin-coin-amount" class="pass-input admin-num-input" type="number" min="0" step="100" value="5000" placeholder="Enter coin amount..." />
+            <button id="btn-admin-coin-set" class="admin-btn gold">SET</button>
+            <button id="btn-admin-coin-add" class="admin-btn green">+ ADD</button>
+            <button id="btn-admin-coin-sub" class="admin-btn red">- SUB</button>
+          </div>
+          <div class="admin-quick-coins">
+            <button class="admin-chip red" data-coin-delta="-5000">-5,000</button>
+            <button class="admin-chip red" data-coin-delta="-1000">-1,000</button>
+            <button class="admin-chip green" data-coin-delta="1000">+1,000</button>
+            <button class="admin-chip green" data-coin-delta="5000">+5,000</button>
+            <button class="admin-chip green" data-coin-delta="50000">+50,000</button>
+            <button class="admin-chip gold" data-coin-set="0">RESET 0</button>
+          </div>
+        </div>
+
+        <!-- Section 2: Automatic Calendar & Month-Scoped Admin Overrides -->
+        <div class="admin-section">
+          <div class="admin-section-head">
+            <span class="admin-section-title">📅 AUTO CALENDAR &amp; MONTHLY OVERRIDES</span>
+            <div class="admin-head-actions">
+              <button id="btn-admin-events-auto" class="admin-chip gold">🔄 AUTO CALENDAR</button>
+              <button id="btn-admin-events-none" class="admin-chip red">ALL OFF</button>
+            </div>
+          </div>
+          <div id="admin-calendar-banner" class="admin-calendar-banner">📅 Auto Calendar Active</div>
+
+          <div class="admin-sub-label">🌦️ 4 SEASONAL UPDATES (WINTER • SPRING • SUMMER • FALL)</div>
+          <div id="admin-seasons-list" class="admin-events-grid"></div>
+
+          <div class="admin-sub-label">🗓️ 12 MONTHLY UPDATES (1 FOR EVERY MONTH)</div>
+          <div id="admin-events-list" class="admin-events-grid"></div>
+        </div>
+
+        <!-- Section 3: One-Click Save & Publish + Admin Reset -->
+        <div class="admin-section admin-sync-section">
+          <div class="admin-section-head">
+            <span class="admin-section-title">🌍 PUBLISH OR RESET SEASONS &amp; UPDATES</span>
+            <span id="admin-sync-status" class="admin-sync-status">Overrides last all month (auto-resets next month!)</span>
+          </div>
+          <div class="admin-publish-row">
+            <button id="btn-admin-save-publish" class="primary-btn admin-publish-big-btn">🚀 SAVE &amp; PUBLISH FOR EVERYONE</button>
+            <button id="btn-admin-reset-publish" class="secondary-btn admin-reset-big-btn">🔄 RESET SEASONS &amp; UPDATES</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Player Progress Reset Confirmation Modal -->
+    <div id="reset-progress-modal" class="overlay hidden">
+      <div class="title-card pass-card">
+        <div class="police-badge-bar">
+          <span class="bar-red"></span>
+          <span class="badge-text">RESET PROGRESS</span>
+          <span class="bar-blue"></span>
+        </div>
+        <h2 class="admin-modal-title">🗑️ RESET YOUR PROGRESS?</h2>
+        <p class="game-subtitle">
+          This sets your <strong>Coins to 0</strong>, resets your <strong>High Score to 0</strong>, and resets your <strong>Garage</strong> back to only the starter Crimson GT car.
+        </p>
+        <div class="start-actions">
+          <button id="btn-confirm-reset-progress" class="primary-btn danger-btn">YES, RESET PROGRESS</button>
+          <button id="btn-cancel-reset-progress" class="secondary-btn">CANCEL</button>
+        </div>
       </div>
     </div>
   </div>

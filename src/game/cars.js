@@ -4,7 +4,7 @@
  * racing stripes, carbon roofs, underglow accents, and scaling performance stats.
  */
 
-// Toggleable temporary Christmas Event (wreaths on doors, festive plaza trees, 5,000-coin Christmas Car!)
+// Default initial Christmas event flag (live toggles managed via src/game/events.js & Admin Controls!)
 export const CHRISTMAS_EVENT = true;
 
 const RAW_CARS = [
@@ -119,9 +119,25 @@ const RAW_CARS = [
   ['solar_titan', 'Solar Titan', 'Sunfire chrome-orange legend', 'Legend', 975, 0xff7700, 0xffe470, 0xffe470, 0xffaa22, 'prototype', 'twin', 'chrome', 0xffe470, true, 0xff8800],
   ['obsidian_eclipse', 'Obsidian Eclipse', 'Ultimate shadow-gold hypercar', 'Legend', 1000, 0x0b0d14, 0xffd24d, 0xff2244, 0xffd24d, 'prototype', 'twin', 'chrome', 0xffd24d, true, 0xffc822],
   ['sovereign_apex', 'Sovereign 24K', 'Pinnacle pure-gold hypercar', 'Legend', 1000, 0xf5c428, 0xffffff, 0xff1e3c, 0xfff088, 'prototype', 'twin', 'chrome', 0xffffff, true, 0xffd700],
-  ...(CHRISTMAS_EVENT
-    ? [['santa_sleigh_gt', "Santa's Sleigh GT", 'Limited Christmas Hyper-Sleigh', 'Christmas', 5000, 0xd40c24, 0xffd24d, 0x18c958, 0x7ceeff, 'hyper', 'twin', 'chrome', 0xffffff, false, 0x18ff66]]
-    : [])
+
+  // ================= 12 MONTHLY HOLIDAY + 4 SEASONAL EXCLUSIVES (5,000 COINS EACH!) =================
+  ['midnight_gold_gt', 'Midnight Gold GT', 'Limited January New Year Hypercar', 'New Year', 5000, 0x101424, 0xffd24d, 0xffffff, 0xffdf70, 'hyper', 'twin', 'chrome', 0xffd24d, false, 0xffd24d],
+  ['cupid_rose_gt', 'Cupid Rose GT', "Limited February Valentine's Hypercar", "Valentine's", 5000, 0xe81c5a, 0xffc8dc, 0xff4d88, 0xff80b4, 'hyper', 'gt', 'pearl', 0xffd8e8, false, 0xff3b78],
+  ['emerald_clover_gt', 'Emerald Clover GT', "Limited March St. Patrick's Hypercar", "St. Patrick's", 5000, 0x0f9a44, 0xffd24d, 0x22ff78, 0x44ff88, 'hyper', 'twin', 'metallic', 0xffd24d, false, 0x22ee66],
+  ['easter_bunny_gt', 'Easter Bunny GT', 'Limited April Easter Pastel Hypercar', 'Easter', 5000, 0x78d8ff, 0xffb8dc, 0xffe46b, 0xffa8e8, 'hyper', 'gt', 'pearl', 0xfff8fc, false, 0x78e8ff],
+  ['sakura_blossom_gt', 'Sakura Blossom GT', 'Limited May Cherry Blossom Hypercar', 'Blossom', 5000, 0xffa8d2, 0xfff4f8, 0xff5a9c, 0xffb8dc, 'hyper', 'gt', 'pearl', 0xffffff, false, 0xff8ec8],
+  ['solar_flare_gt', 'Solar Flare GT', 'Limited June Summer Solstice Hypercar', 'Solstice', 5000, 0xff8814, 0xffe048, 0xff2828, 0xffd838, 'hyper', 'twin', 'chrome', 0xffe858, false, 0xffbe2e],
+  ['liberty_star_gt', 'Liberty Star GT', 'Limited July 4th Firework Hypercar', 'July 4th', 5000, 0x1244b8, 0xffffff, 0xe61c2e, 0x58a8ff, 'hyper', 'twin', 'chrome', 0xe61c2e, false, 0x3b82f6],
+  ['tidal_wave_gt', 'Tidal Wave GT', 'Limited August Beach Bash Hypercar', 'Beach Bash', 5000, 0x08b8c8, 0xffe068, 0xff6b4a, 0x44fff0, 'hyper', 'gt', 'pearl', 0xffe680, false, 0x00e5d4],
+  ['crimson_apple_gt', 'Crimson Apple GT', 'Limited September Autumn Fair Hypercar', 'Autumn Fair', 5000, 0xc81c28, 0xf4c442, 0x44c852, 0xff9438, 'hyper', 'twin', 'metallic', 0xf4c442, false, 0xe63946],
+  ['phantom_pumpkin_gt', 'Phantom Pumpkin GT', 'Limited October Halloween Reaper Hypercar', 'Halloween', 5000, 0x10121a, 0xff6b14, 0x9c32ff, 0xff6b14, 'hyper', 'twin', 'chrome', 0xff6b14, false, 0xff5a00],
+  ['autumn_harvest_gt', 'Autumn Harvest GT', 'Limited November Thanksgiving Hypercar', 'Thanksgiving', 5000, 0xc85414, 0xf4c442, 0x9c1814, 0xffaa38, 'hyper', 'twin', 'metallic', 0xf4c442, false, 0xff8814],
+  ['santa_sleigh_gt', "Santa's Sleigh GT", 'Limited December Christmas Hyper-Sleigh', 'Christmas', 5000, 0xd40c24, 0xffd24d, 0x18c958, 0x7ceeff, 'hyper', 'twin', 'chrome', 0xffffff, false, 0x18ff66],
+
+  ['frostbite_gt', 'Frostbite GT', 'Seasonal Winter Ice Hypercar', 'Winter', 5000, 0xa8e0ff, 0xffffff, 0x38b6ff, 0xb8f4ff, 'hyper', 'twin', 'chrome', 0xffffff, false, 0x7cd8ff],
+  ['meadow_breeze_gt', 'Meadow Breeze GT', 'Seasonal Spring Bloom Hypercar', 'Spring', 5000, 0x4cd97b, 0xfff088, 0xff78b8, 0x88ffb0, 'hyper', 'gt', 'pearl', 0xffb8dc, false, 0x6ef29e],
+  ['sunburst_gt', 'Sunburst GT', 'Seasonal Summer Heat Hypercar', 'Summer', 5000, 0xffc824, 0xffffff, 0xff4d1a, 0xfff066, 'hyper', 'twin', 'chrome', 0xff6b14, false, 0xffd84d],
+  ['amber_leaf_gt', 'Amber Leaf GT', 'Seasonal Fall Foliage Hypercar', 'Fall', 5000, 0xd45814, 0xffc438, 0xa81c14, 0xff9428, 'hyper', 'twin', 'metallic', 0xffc438, false, 0xff8a24]
 ];
 
 function hexToCss(hex) {
@@ -154,13 +170,51 @@ export const CAR_CATALOG = RAW_CARS.map((row, idx) => {
   const hndBias = bodyStyle === 'roadster' || bodyStyle === 'hyper' ? 4 : bodyStyle === 'prototype' ? 3 : 0;
   const nitBias = spoilerStyle === 'twin' ? 3 : 0;
 
-  const isChristmasCar = id === 'santa_sleigh_gt';
-  const speedStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + spdBias));
-  const handlingStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + hndBias));
-  const nitroStat = isChristmasCar ? 100 : Math.min(100, Math.round(54 + t * 44 + nitBias));
+  const holidayEventMap = {
+    midnight_gold_gt: 'newyear',
+    cupid_rose_gt: 'valentines',
+    emerald_clover_gt: 'stpatricks',
+    easter_bunny_gt: 'easter',
+    sakura_blossom_gt: 'blossom',
+    solar_flare_gt: 'solstice',
+    liberty_star_gt: 'july4th',
+    tidal_wave_gt: 'beachbash',
+    crimson_apple_gt: 'harvestfair',
+    phantom_pumpkin_gt: 'halloween',
+    autumn_harvest_gt: 'thanksgiving',
+    santa_sleigh_gt: 'christmas',
+    frostbite_gt: 'winter',
+    meadow_breeze_gt: 'spring',
+    sunburst_gt: 'summer',
+    amber_leaf_gt: 'fall'
+  };
+  const holidayEvent = holidayEventMap[id] || null;
+  const isHolidayCar = !!holidayEvent;
+  const speedStat = isHolidayCar ? 100 : Math.min(100, Math.round(54 + t * 44 + spdBias));
+  const handlingStat = isHolidayCar ? 100 : Math.min(100, Math.round(54 + t * 44 + hndBias));
+  const nitroStat = isHolidayCar ? 100 : Math.min(100, Math.round(54 + t * 44 + nitBias));
 
   const c1 = hexToCss(paintHex);
   const c2 = stripeHex ? hexToCss(stripeHex) : hexToCss(rimHex);
+  const customSwatches = {
+    santa_sleigh_gt: 'linear-gradient(135deg, #d40c24 0%, #d40c24 44%, #ffffff 48%, #ffffff 54%, #148a3e 58%, #ffd24d 100%)',
+    autumn_harvest_gt: 'linear-gradient(135deg, #b84210 0%, #e87a14 52%, #ffd24d 100%)',
+    easter_bunny_gt: 'linear-gradient(135deg, #78d8ff 0%, #ffb8dc 52%, #fff088 100%)',
+    phantom_pumpkin_gt: 'linear-gradient(135deg, #10121a 0%, #ff6b14 60%, #9c32ff 100%)',
+    midnight_gold_gt: 'linear-gradient(135deg, #0d1224 0%, #243058 48%, #ffd24d 100%)',
+    cupid_rose_gt: 'linear-gradient(135deg, #c81048 0%, #ff4d88 55%, #ffd8e8 100%)',
+    emerald_clover_gt: 'linear-gradient(135deg, #0a7832 0%, #22d866 55%, #ffd24d 100%)',
+    sakura_blossom_gt: 'linear-gradient(135deg, #ff7ab8 0%, #ffc4e2 55%, #ffffff 100%)',
+    solar_flare_gt: 'linear-gradient(135deg, #ff4d14 0%, #ffaa18 55%, #fff066 100%)',
+    liberty_star_gt: 'linear-gradient(135deg, #1244b8 0%, #ffffff 50%, #e61c2e 100%)',
+    tidal_wave_gt: 'linear-gradient(135deg, #04789a 0%, #08d8d8 55%, #ffe680 100%)',
+    crimson_apple_gt: 'linear-gradient(135deg, #9c1420 0%, #e63946 55%, #f4c442 100%)',
+    frostbite_gt: 'linear-gradient(135deg, #52b8ff 0%, #c8f0ff 55%, #ffffff 100%)',
+    meadow_breeze_gt: 'linear-gradient(135deg, #2cb866 0%, #82f0a8 55%, #ffb8dc 100%)',
+    sunburst_gt: 'linear-gradient(135deg, #ff7a14 0%, #ffd228 55%, #fff89a 100%)',
+    amber_leaf_gt: 'linear-gradient(135deg, #8c2410 0%, #e66b14 55%, #ffd24d 100%)'
+  };
+  const customSwatch = customSwatches[id] || `linear-gradient(135deg, ${c1} 0%, ${c1} 68%, ${c2} 100%)`;
 
   return {
     index: idx + 1,
@@ -168,6 +222,7 @@ export const CAR_CATALOG = RAW_CARS.map((row, idx) => {
     name,
     tagline,
     tier,
+    holidayEvent,
     price,
     paintHex,
     rimHex,
@@ -179,15 +234,13 @@ export const CAR_CATALOG = RAW_CARS.map((row, idx) => {
     stripeHex,
     carbonRoof,
     underglowHex,
-    swatch: isChristmasCar
-      ? 'linear-gradient(135deg, #d40c24 0%, #d40c24 44%, #ffffff 48%, #ffffff 54%, #148a3e 58%, #ffd24d 100%)'
-      : `linear-gradient(135deg, ${c1} 0%, ${c1} 68%, ${c2} 100%)`,
+    swatch: customSwatch,
     stats: {
       speed: speedStat,
       handling: handlingStat,
       nitro: nitroStat
     },
-    perf: isChristmasCar
+    perf: isHolidayCar
       ? { speedMult: 1.44, steerMult: 1.44, nitroMult: 1.85 }
       : {
           speedMult: 1.0 + t * 0.34 + spdBias * 0.004,

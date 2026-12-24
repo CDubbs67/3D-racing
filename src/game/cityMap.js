@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { CAR_CATALOG, CHRISTMAS_EVENT } from './cars.js';
+import { CAR_CATALOG } from './cars.js';
+import { MONTHLY_EVENT_DEFS, SEASONAL_EVENT_DEFS, getActiveEvents } from './events.js';
 import { buildCityInteriors } from './interiors.js';
-import { createPlayerCar, mergeGeosSimple } from './models.js';
+import { createPlayerCar, mergeGeosSimple, mergeGroupMeshesByMaterial } from './models.js';
 import {
   createBarkTexture,
-  createBillboardTexture,
   createBuildingFacadeTextures,
   createCafeAwningTexture,
   createCivicStoneFacadeTexture,
   createConcreteTexture,
   createContactShadowTexture,
+  createEasterEggTexture,
   createFountainWaterTexture,
   createGlowTexture,
   createHedgeTexture,
@@ -25,6 +26,7 @@ import {
   createPlazaStoneTexture,
   createPodiumStorefrontTexture,
   createRoadPBRMaps,
+  createSeasonalWreathTexture,
   createSidewalkTexture,
   createStockTickerTexture,
   createWaterMistTexture,
@@ -170,6 +172,11 @@ export class CityMap {
     this.parkingLots = [];
     this.parkingLotStalls = [];
     this.dropoffBeacon = null;
+    this.activeEvents = getActiveEvents();
+    this.holidayDecor = {};
+    this.plazaHolidayCorners = [];
+    this.holidayColliderBoxes = [];
+    this.activeSeasonId = null;
 
     // Remember pre-existing scene objects (skyDome, lights, particle systems) so we ONLY merge static city meshes!
     this._preExistingSceneChildren = new Set(this.scene.children);
@@ -183,6 +190,8 @@ export class CityMap {
     this._mergeStaticCityByMaterial();
     this._buildInstancedAnimatedDoors();
     this._buildMapBoundaryDome();
+    this._buildSeasonalParticles();
+    this.setHolidayEvents(this.activeEvents);
     // Lazy-build interiors ONLY when entering Spectate or On-Foot Mode -> 0 startup & driving lag!
     this.interiors = null;
   }
@@ -194,6 +203,7 @@ export class CityMap {
    */
   _mergeStaticCityByMaterial() {
     const lotGroups = new Set(this.parkingLots.map((l) => l.group));
+    const holidayGroups = new Set(Object.values(this.holidayDecor));
     const buckets = new Map();
     const toRemove = [];
 
@@ -209,7 +219,7 @@ export class CityMap {
     const visit = (root) => {
       root.updateMatrixWorld(true);
       root.traverse((obj) => {
-        if (lotGroups.has(obj) || isAnimatedDoorLeaf(obj)) return;
+        if (lotGroups.has(obj) || holidayGroups.has(obj) || isAnimatedDoorLeaf(obj)) return;
         if (!obj.isMesh || obj.isInstancedMesh || obj.isSkinnedMesh) return;
         if (obj.children && obj.children.length > 0) return; // Never remove a mesh that parents other visible meshes!
         const mat = obj.material;
@@ -227,7 +237,7 @@ export class CityMap {
 
     for (const child of this.scene.children) {
       if (this._preExistingSceneChildren.has(child)) continue;
-      if (lotGroups.has(child)) continue;
+      if (lotGroups.has(child) || holidayGroups.has(child)) continue;
       visit(child);
     }
 
@@ -256,6 +266,15 @@ export class CityMap {
       if (m.parent) m.parent.remove(m);
     }
 
+    // Internally merge each toggleable seasonal holiday plaza group by material (only ~5 draw calls per active holiday!)
+    for (const grp of holidayGroups) {
+      const spriteSkip = new Set();
+      grp.traverse((o) => {
+        if (o.isSprite) spriteSkip.add(o);
+      });
+      mergeGroupMeshesByMaterial(grp, spriteSkip, false, false);
+    }
+
     // Freeze static matrices on all remaining static city meshes & InstancedMeshes (keep animated swinging doors live!)
     for (const child of this.scene.children) {
       if (this._preExistingSceneChildren.has(child) || lotGroups.has(child)) continue;
@@ -266,6 +285,643 @@ export class CityMap {
       });
     }
     this._preExistingSceneChildren = null;
+  }
+
+  _getWreathTexture(id) {
+    if (!this.wreathTextures) this.wreathTextures = {};
+    if (!this.wreathTextures[id]) {
+      this.wreathTextures[id] = id === 'christmas'
+        ? createHyperChristmasWreathTexture()
+        : createSeasonalWreathTexture(id);
+    }
+    return this.wreathTextures[id];
+  }
+
+  /**
+   * Builds a single lightweight reusable 3D weather particle system (1 draw call!) for Winter snow,
+   * Spring blossom petals, Summer fireflies, and Fall swirling autumn leaves.
+   */
+  _buildSeasonalParticles() {
+    const count = 420;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 90;
+      positions[i * 3 + 1] = Math.random() * 26;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 90;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      map: createGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
+      size: 0.72,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false
+    });
+    this.seasonParticles = new THREE.Points(geo, mat);
+    this.seasonParticles.frustumCulled = false;
+    this.seasonParticles.visible = false;
+    this.seasonParticlePhases = phases;
+    this.scene.add(this.seasonParticles);
+  }
+
+  /**
+   * Lazily builds & internally merges any of the 12 Monthly Holiday Plaza Displays the first time it's activated!
+   * Only ~5 draw calls per active holiday -> keeps locked 60 FPS!
+   */
+  _ensureHolidayPlazaGroup(id) {
+    if (this.holidayDecor[id]) return this.holidayDecor[id];
+
+    const grp = new THREE.Group();
+    grp.position.set(0, 0.04, 0);
+    const corners = this.plazaHolidayCorners || [];
+
+    // Lazy shared materials per holiday
+    if (id === 'christmas') {
+      const baubleMats = [this.wreathBaubleRedMat, this.wreathGoldMat, this.wreathBaubleSilverMat];
+      const tiers = [
+        { y: 1.35, nBoughs: 12, len: 2.35, w: 1.55, tilt: 1.16, rGarland: 1.92, rOrb: 2.02 },
+        { y: 2.45, nBoughs: 11, len: 1.98, w: 1.35, tilt: 1.08, rGarland: 1.56, rOrb: 1.66 },
+        { y: 3.55, nBoughs: 10, len: 1.58, w: 1.12, tilt: 0.98, rGarland: 1.20, rOrb: 1.28 },
+        { y: 4.60, nBoughs: 8,  len: 1.18, w: 0.88, tilt: 0.86, rGarland: 0.84, rOrb: 0.90 },
+        { y: 5.55, nBoughs: 6,  len: 0.82, w: 0.64, tilt: 0.66, rGarland: 0.48, rOrb: 0.52 }
+      ];
+      for (const { cx, cz } of corners) {
+        const tree = new THREE.Group();
+        tree.position.set(cx, 0.36, cz);
+        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.95, 0.12, 16), this.wreathRibbonMat);
+        skirt.position.y = 0.06;
+        tree.add(skirt);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 5.4, 8), this.oakBarkMat);
+        trunk.position.y = 2.7;
+        tree.add(trunk);
+        for (let ti = 0; ti < tiers.length; ti++) {
+          const td = tiers[ti];
+          for (let k = 0; k < td.nBoughs; k++) {
+            const ang = (k / td.nBoughs) * Math.PI * 2 + ti * 0.42;
+            const bough = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
+            bough.position.set(0, td.y, 0);
+            bough.rotation.order = 'YXZ';
+            bough.rotation.y = ang;
+            bough.rotation.x = td.tilt + ((k % 2) * 0.10 - 0.05);
+            bough.scale.set(td.w, td.len, 1.0);
+            tree.add(bough);
+            if (k % 2 === 0) {
+              const orb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), baubleMats[(k + ti) % 3]);
+              orb.position.set(Math.sin(ang) * td.rOrb, td.y - 0.14, Math.cos(ang) * td.rOrb);
+              tree.add(orb);
+            } else {
+              const led = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), this.wreathLedMat);
+              led.position.set(Math.sin(ang) * (td.rOrb * 0.92), td.y + 0.08, Math.cos(ang) * (td.rOrb * 0.92));
+              tree.add(led);
+            }
+          }
+          const garland = new THREE.Mesh(new THREE.TorusGeometry(td.rGarland, 0.036, 6, 20), this.wreathGoldMat);
+          garland.rotation.x = Math.PI / 2 + 0.08 * (ti % 2 === 0 ? 1 : -1);
+          garland.position.y = td.y - 0.05;
+          tree.add(garland);
+        }
+        for (let k = 0; k < 4; k++) {
+          const topSprig = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
+          topSprig.position.set(0, 6.1, 0);
+          topSprig.rotation.y = (k / 4) * Math.PI * 2;
+          topSprig.rotation.x = 0.24;
+          topSprig.scale.set(0.55, 0.95, 1.0);
+          tree.add(topSprig);
+        }
+        for (const r of [0, Math.PI / 4]) {
+          const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), this.wreathStarMat);
+          st.position.y = 7.12;
+          st.rotation.y = r;
+          st.scale.set(1.0, 1.25, 0.45);
+          tree.add(st);
+        }
+        const starHalo = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
+        );
+        starHalo.scale.set(2.4, 2.4, 1);
+        starHalo.position.set(0, 7.12, 0);
+        tree.add(starHalo);
+        for (const [gx, gz, gw, gh, gd, bMat, rMat, ry] of [
+          [1.05, 0.85, 0.62, 0.46, 0.56, this.wreathRibbonMat, this.wreathGoldMat, 0.35],
+          [-1.08, 0.72, 0.56, 0.52, 0.52, this.wreathPineMat, this.wreathBaubleSilverMat, -0.45],
+          [0.12, -1.18, 0.68, 0.42, 0.58, this.wreathGoldMat, this.wreathRibbonMat, 0.18]
+        ]) {
+          const gift = new THREE.Group();
+          gift.position.set(gx, 0.10 + gh * 0.5, gz);
+          gift.rotation.y = ry;
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), bMat));
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw + 0.02, gh + 0.02, 0.08), rMat));
+          gift.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, gh + 0.02, gd + 0.02), rMat));
+          for (const bs of [-1, 1]) {
+            const bowLoop = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 10), rMat);
+            bowLoop.position.set(bs * 0.08, gh * 0.5 + 0.05, 0);
+            bowLoop.rotation.z = bs * 0.4;
+            gift.add(bowLoop);
+          }
+          tree.add(gift);
+        }
+        grp.add(tree);
+      }
+    } else if (id === 'thanksgiving') {
+      const hayMat = new THREE.MeshStandardMaterial({ color: 0xd6a648, roughness: 0.92, metalness: 0.02 });
+      const pumpkinMat = new THREE.MeshStandardMaterial({ color: 0xe66212, roughness: 0.44, metalness: 0.06 });
+      const creamPumpkinMat = new THREE.MeshStandardMaterial({ color: 0xf0ddc0, roughness: 0.52, metalness: 0.04 });
+      const stemMat = new THREE.MeshStandardMaterial({ color: 0x3a4d1e, roughness: 0.88 });
+      const autumnLeafMat = new THREE.MeshStandardMaterial({ map: this.leafCanopyMat.map, color: 0xff7b24, alphaTest: 0.36, roughness: 0.78, side: THREE.DoubleSide });
+      for (const { cx, cz, rot } of corners) {
+        const tg = new THREE.Group();
+        tg.position.set(cx, 0.36, cz);
+        tg.rotation.y = rot;
+        const maple = new THREE.Group();
+        maple.position.set(0, 0, -0.45);
+        maple.add(new THREE.Mesh(this._oakGeoCache.barkGeo, this.oakBarkMat));
+        maple.add(new THREE.Mesh(this._oakGeoCache.leafGeo, autumnLeafMat));
+        maple.scale.setScalar(0.92);
+        tg.add(maple);
+        for (const [hx, hy, hz, ry] of [[-0.95, 0.42, 0.72, 0.18], [0.95, 0.42, 0.70, -0.22], [0.0, 0.42, 1.05, 0.04], [0.0, 1.18, 0.85, 0.12]]) {
+          const bale = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.78, 0.84), hayMat);
+          bale.position.set(hx, hy, hz);
+          bale.rotation.y = ry;
+          tg.add(bale);
+        }
+        const addP = (px, py, pz, r, mat) => {
+          const p = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mat);
+          p.scale.set(1.16, 0.82, 1.16);
+          p.position.set(px, py + r * 0.74, pz);
+          tg.add(p);
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, r * 0.55, 6), stemMat);
+          st.position.set(px, py + r * 1.55, pz);
+          st.rotation.z = 0.25;
+          tg.add(st);
+        };
+        addP(0, 1.56, 0.85, 0.56, pumpkinMat);
+        addP(-1.20, 0.80, 0.72, 0.36, creamPumpkinMat);
+        addP(1.18, 0.80, 0.70, 0.38, pumpkinMat);
+        addP(-0.65, 0.0, 1.62, 0.40, pumpkinMat);
+        addP(0.68, 0.0, 1.58, 0.34, creamPumpkinMat);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.70, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.set(2.8, 2.8, 1);
+        halo.position.set(0, 2.5, 0.85);
+        tg.add(halo);
+        grp.add(tg);
+      }
+    } else if (id === 'easter') {
+      const eggMainMat = new THREE.MeshStandardMaterial({ map: createEasterEggTexture('#5ad8ff', '#ff78b8', '#ffeb5c'), roughness: 0.20, metalness: 0.18 });
+      const eggPinkMat = new THREE.MeshStandardMaterial({ map: createEasterEggTexture('#ff94cc', '#fff07c', '#7cf0a8'), roughness: 0.22, metalness: 0.16 });
+      const eggMintMat = new THREE.MeshStandardMaterial({ map: createEasterEggTexture('#82f0aa', '#66d0ff', '#ff8ec4'), roughness: 0.22, metalness: 0.16 });
+      const bunnyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xfafcff, roughness: 0.32, metalness: 0.10 });
+      const bunnyPinkMat = new THREE.MeshStandardMaterial({ color: 0xff8ec4, roughness: 0.36, metalness: 0.06 });
+      for (const { cx, cz, rot } of corners) {
+        const eg = new THREE.Group();
+        eg.position.set(cx, 0.36, cz);
+        eg.rotation.y = rot;
+        const basePed = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.98, 0.28, 16), this.marbleMat);
+        basePed.position.y = 0.14;
+        eg.add(basePed);
+        const bigEgg = new THREE.Mesh(new THREE.SphereGeometry(1.18, 16, 14), eggMainMat);
+        bigEgg.scale.set(0.86, 1.38, 0.86);
+        bigEgg.position.set(-0.32, 1.72, -0.20);
+        bigEgg.rotation.z = 0.08;
+        eg.add(bigEgg);
+        const eggL = new THREE.Mesh(new THREE.SphereGeometry(0.66, 12, 12), eggPinkMat);
+        eggL.scale.set(0.86, 1.32, 0.86);
+        eggL.position.set(-1.18, 1.04, 0.78);
+        eggL.rotation.z = 0.16;
+        eg.add(eggL);
+        const eggR = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 12), eggMintMat);
+        eggR.scale.set(0.86, 1.32, 0.86);
+        eggR.position.set(0.10, 0.92, 1.10);
+        eggR.rotation.z = -0.14;
+        eg.add(eggR);
+        const bx = 0.96, bz = 0.42;
+        const bBody = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), bunnyWhiteMat);
+        bBody.scale.set(0.95, 1.18, 0.95);
+        bBody.position.set(bx, 0.86, bz);
+        eg.add(bBody);
+        const bHead = new THREE.Mesh(new THREE.SphereGeometry(0.40, 12, 10), bunnyWhiteMat);
+        bHead.position.set(bx, 1.66, bz + 0.08);
+        eg.add(bHead);
+        const bTail = new THREE.Mesh(new THREE.SphereGeometry(0.20, 8, 8), bunnyWhiteMat);
+        bTail.position.set(bx, 0.62, bz - 0.50);
+        eg.add(bTail);
+        const bNose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), bunnyPinkMat);
+        bNose.position.set(bx, 1.66, bz + 0.47);
+        eg.add(bNose);
+        for (const es of [-1, 1]) {
+          const earOut = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), bunnyWhiteMat);
+          earOut.scale.set(0.70, 3.0, 0.48);
+          earOut.position.set(bx + es * 0.19, 2.34, bz + 0.04);
+          earOut.rotation.z = -es * 0.16;
+          eg.add(earOut);
+          const earIn = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), bunnyPinkMat);
+          earIn.scale.set(0.55, 2.4, 0.35);
+          earIn.position.set(bx + es * 0.19, 2.32, bz + 0.09);
+          earIn.rotation.z = -es * 0.16;
+          eg.add(earIn);
+        }
+        grp.add(eg);
+      }
+    } else if (id === 'halloween') {
+      const pumpkinMat = new THREE.MeshStandardMaterial({ color: 0xe66212, roughness: 0.44, metalness: 0.06 });
+      const spookyBarkMat = new THREE.MeshStandardMaterial({ color: 0x1e1824, roughness: 0.94 });
+      const jackGlowMat = new THREE.MeshStandardMaterial({ color: 0xffdc52, emissive: 0xff8800, emissiveIntensity: 3.8, roughness: 0.14 });
+      const ghostPurpleMat = new THREE.MeshStandardMaterial({ color: 0xc266ff, emissive: 0x9922ff, emissiveIntensity: 3.4, roughness: 0.16 });
+      const purpleGlowTex = createGlowTexture('rgba(190,82,255,1)', 'rgba(190,82,255,0)');
+      for (const { cx, cz, rot } of corners) {
+        const hg = new THREE.Group();
+        hg.position.set(cx, 0.36, cz);
+        hg.rotation.y = rot;
+        const deadTree = new THREE.Mesh(this._oakGeoCache.barkGeo, spookyBarkMat);
+        deadTree.position.set(0, 0, -0.50);
+        deadTree.scale.set(1.15, 1.25, 1.15);
+        hg.add(deadTree);
+        for (const [lx, ly, lz, lMat] of [[-1.05, 4.2, -0.15, ghostPurpleMat], [1.08, 4.3, -0.75, jackGlowMat], [0.05, 4.8, 0.30, ghostPurpleMat]]) {
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), lMat);
+          orb.position.set(lx, ly, lz);
+          hg.add(orb);
+        }
+        const addJack = (jx, jy, jz, r, ry = 0) => {
+          const jg = new THREE.Group();
+          jg.position.set(jx, jy + r * 0.78, jz);
+          jg.rotation.y = ry;
+          const body = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), pumpkinMat);
+          body.scale.set(1.16, 0.84, 1.12);
+          jg.add(body);
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.08, r * 0.14, r * 0.50, 6), spookyBarkMat);
+          stem.position.y = r * 0.94;
+          stem.rotation.z = 0.24;
+          jg.add(stem);
+          for (const ex of [-r * 0.36, r * 0.36]) {
+            const eye = new THREE.Mesh(new THREE.ConeGeometry(r * 0.17, r * 0.28, 3), jackGlowMat);
+            eye.position.set(ex, r * 0.18, r * 1.06);
+            jg.add(eye);
+          }
+          const grin = new THREE.Mesh(new THREE.BoxGeometry(r * 0.82, r * 0.18, r * 0.10), jackGlowMat);
+          grin.position.set(0, -r * 0.24, r * 1.06);
+          jg.add(grin);
+          hg.add(jg);
+        };
+        addJack(0, 0, 0.55, 1.08, 0);
+        addJack(-1.30, 0, 0.98, 0.56, 0.38);
+        addJack(1.28, 0, 0.95, 0.62, -0.35);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: purpleGlowTex, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.set(3.4, 3.4, 1);
+        halo.position.set(0, 2.2, 0.55);
+        hg.add(halo);
+        grp.add(hg);
+      }
+    } else if (id === 'newyear') {
+      const midnightMat = new THREE.MeshStandardMaterial({ color: 0x16203c, roughness: 0.25, metalness: 0.72 });
+      const discoMat = new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffc832, emissiveIntensity: 1.4, roughness: 0.08, metalness: 0.96 });
+      const silverMat = new THREE.MeshStandardMaterial({ color: 0xeef4ff, roughness: 0.10, metalness: 0.96 });
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.85, 0.65, 16), midnightMat);
+        ped.position.y = 0.32;
+        g.add(ped);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 5.2, 10), this.wreathGoldMat);
+        pole.position.y = 3.1;
+        g.add(pole);
+        const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(1.05, 1), discoMat);
+        ball.position.y = 5.8;
+        g.add(ball);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.48, 0.07, 8, 24), silverMat);
+        ring.position.y = 5.8;
+        ring.rotation.x = 0.55;
+        g.add(ring);
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const burst = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), k % 2 === 0 ? this.wreathStarMat : silverMat);
+          burst.position.set(Math.cos(a) * 1.45, 2.6 + (k % 3) * 0.9, Math.sin(a) * 1.45);
+          g.add(burst);
+        }
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.80, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.set(3.8, 3.8, 1);
+        halo.position.set(0, 5.8, 0);
+        g.add(halo);
+        grp.add(g);
+      }
+    } else if (id === 'valentines') {
+      const heartMat = new THREE.MeshStandardMaterial({ color: 0xe8144e, emissive: 0x8a082c, emissiveIntensity: 0.85, roughness: 0.20, metalness: 0.25 });
+      const rosePinkMat = new THREE.MeshStandardMaterial({ color: 0xff88b8, roughness: 0.35, metalness: 0.12 });
+      const pinkGlowTex = createGlowTexture('rgba(255,75,140,1)', 'rgba(255,75,140,0)');
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.9, 0.45, 16), this.marbleMat);
+        ped.position.y = 0.22;
+        g.add(ped);
+        // Giant sculpted 3D crimson heart monument!
+        for (const s of [-1, 1]) {
+          const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), heartMat);
+          lobe.position.set(s * 0.68, 3.15, 0);
+          g.add(lobe);
+        }
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(1.42, 2.25, 12), heartMat);
+        tip.rotation.x = Math.PI;
+        tip.position.set(0, 1.85, 0);
+        g.add(tip);
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(1.95, 0.14, 8, 24, Math.PI), rosePinkMat);
+        arch.position.set(0, 0.45, -0.35);
+        g.add(arch);
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: pinkGlowTex, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.set(3.6, 3.6, 1);
+        halo.position.set(0, 2.9, 0.2);
+        g.add(halo);
+        grp.add(g);
+      }
+    } else if (id === 'stpatricks') {
+      const potMat = new THREE.MeshStandardMaterial({ color: 0x161a20, roughness: 0.55, metalness: 0.70 });
+      const shamrockMat = new THREE.MeshStandardMaterial({ color: 0x18c852, emissive: 0x0a5a24, emissiveIntensity: 0.65, roughness: 0.32 });
+      const rainbowHex = [0xff2a38, 0xff8c1a, 0xffdf2b, 0x22d866, 0x2a88ff, 0x9b4dff];
+      const rainbowMats = rainbowHex.map((hex) => new THREE.MeshStandardMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.55, roughness: 0.25 }));
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        // 6-band glowing rainbow arch
+        rainbowMats.forEach((rm, idx) => {
+          const band = new THREE.Mesh(new THREE.TorusGeometry(2.35 - idx * 0.16, 0.085, 6, 22, Math.PI), rm);
+          band.position.set(0, 0.5, -0.3);
+          g.add(band);
+        });
+        // Cast-iron pot overflowing with 24K gold coins!
+        const pot = new THREE.Mesh(new THREE.SphereGeometry(0.92, 12, 10), potMat);
+        pot.scale.set(1.0, 0.78, 1.0);
+        pot.position.set(0, 0.72, 0.45);
+        g.add(pot);
+        const goldHeap = new THREE.Mesh(new THREE.SphereGeometry(0.76, 10, 8), this.wreathGoldMat);
+        goldHeap.scale.set(1.0, 0.48, 1.0);
+        goldHeap.position.set(0, 1.32, 0.45);
+        g.add(goldHeap);
+        // Giant glowing shamrock emblem behind pot
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * Math.PI * 2 + Math.PI / 6;
+          const lf = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), shamrockMat);
+          lf.scale.set(1.0, 1.0, 0.45);
+          lf.position.set(Math.cos(a) * 0.44, 3.6 + Math.sin(a) * 0.42, -0.3);
+          g.add(lf);
+        }
+        grp.add(g);
+      }
+    } else if (id === 'blossom') {
+      const sakuraLeafMat = new THREE.MeshStandardMaterial({ map: this.leafCanopyMat.map, color: 0xffa0d0, alphaTest: 0.36, roughness: 0.72, side: THREE.DoubleSide });
+      const pinkMat = new THREE.MeshStandardMaterial({ color: 0xff8ec8, roughness: 0.36 });
+      const lanternMat = new THREE.MeshStandardMaterial({ color: 0xffe4f0, emissive: 0xff78b8, emissiveIntensity: 2.2, roughness: 0.25 });
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const sakura = new THREE.Group();
+        sakura.add(new THREE.Mesh(this._oakGeoCache.barkGeo, this.oakBarkMat));
+        sakura.add(new THREE.Mesh(this._oakGeoCache.leafGeo, sakuraLeafMat));
+        sakura.scale.setScalar(1.05);
+        g.add(sakura);
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.12, 8, 22, Math.PI), pinkMat);
+        arch.position.set(0, 0.3, 0.85);
+        g.add(arch);
+        for (const sx of [-1.2, 1.2]) {
+          const lan = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), lanternMat);
+          lan.position.set(sx, 2.1, 0.85);
+          g.add(lan);
+        }
+        grp.add(g);
+      }
+    } else if (id === 'solstice') {
+      const sunMat = new THREE.MeshStandardMaterial({ color: 0xffe048, emissive: 0xff9810, emissiveIntensity: 2.2, roughness: 0.16 });
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xe6c88a, roughness: 0.82 });
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.7, 1.4, 12), sandMat);
+        ped.position.y = 0.7;
+        g.add(ped);
+        const sun = new THREE.Mesh(new THREE.SphereGeometry(1.05, 14, 12), sunMat);
+        sun.position.y = 3.6;
+        g.add(sun);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const ray = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.95, 6), sunMat);
+          ray.position.set(Math.cos(a) * 1.45, 3.6 + Math.sin(a) * 1.45, 0);
+          ray.rotation.z = a - Math.PI / 2;
+          g.add(ray);
+        }
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false }));
+        halo.scale.set(4.2, 4.2, 1);
+        halo.position.set(0, 3.6, 0);
+        g.add(halo);
+        grp.add(g);
+      }
+    } else if (id === 'july4th') {
+      const blueMat = new THREE.MeshStandardMaterial({ color: 0x1848c8, emissive: 0x0c2478, emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.45 });
+      const redMat = new THREE.MeshStandardMaterial({ color: 0xe61c2e, emissive: 0x8a0a16, emissiveIntensity: 0.65, roughness: 0.25, metalness: 0.35 });
+      const whiteGlowMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xc8e4ff, emissiveIntensity: 2.2, roughness: 0.16 });
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const b1 = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.85, 0.7, 14), blueMat);
+        b1.position.y = 0.35;
+        g.add(b1);
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 3.2, 12), redMat);
+        col.position.y = 2.2;
+        g.add(col);
+        for (const r of [0, Math.PI / 4]) {
+          const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), whiteGlowMat);
+          star.position.y = 4.6;
+          star.rotation.y = r;
+          star.scale.set(1.0, 1.25, 0.45);
+          g.add(star);
+        }
+        for (const [rx, rz, m] of [[-1.15, 0.7, redMat], [1.15, 0.7, blueMat]]) {
+          const rocket = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.6, 8), m);
+          rocket.position.set(rx, 1.5, rz);
+          g.add(rocket);
+          const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 8), whiteGlowMat);
+          cone.position.set(rx, 2.55, rz);
+          g.add(cone);
+        }
+        grp.add(g);
+      }
+    } else if (id === 'beachbash') {
+      const sandMat = new THREE.MeshStandardMaterial({ color: 0xe8cc88, roughness: 0.90 });
+      const aquaMat = new THREE.MeshStandardMaterial({ color: 0x08d4d8, roughness: 0.28 });
+      const coralMat = new THREE.MeshStandardMaterial({ color: 0xff6248, roughness: 0.32 });
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        // Multi-tower giant beach sandcastle!
+        const keep = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 2.2), sandMat);
+        keep.position.y = 0.8;
+        g.add(keep);
+        for (const [tx, tz, th, fMat] of [[-1.0, -1.0, 2.4, aquaMat], [1.0, -1.0, 2.4, coralMat], [-1.0, 1.0, 2.1, coralMat], [1.0, 1.0, 2.1, aquaMat], [0, 0, 3.2, this.wreathGoldMat]]) {
+          const tw = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, th, 10), sandMat);
+          tw.position.set(tx, th * 0.5, tz);
+          g.add(tw);
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.75, 10), fMat);
+          roof.position.set(tx, th + 0.36, tz);
+          g.add(roof);
+        }
+        // Colorful striped beach umbrella beside the sandcastle
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.0, 6), this.woodMat);
+        pole.position.set(1.45, 1.5, 0.85);
+        pole.rotation.z = -0.18;
+        g.add(pole);
+        const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.55, 10), aquaMat);
+        canopy.position.set(1.70, 2.95, 0.85);
+        canopy.rotation.z = -0.18;
+        g.add(canopy);
+        grp.add(g);
+      }
+    } else if (id === 'harvestfair') {
+      const appleMat = new THREE.MeshStandardMaterial({ color: 0xd81828, roughness: 0.18, metalness: 0.16 });
+      const leafGreenMat = new THREE.MeshStandardMaterial({ color: 0x38b848, roughness: 0.55 });
+      const balCols = [0xff3b52, 0xffd24d, 0x38a8ff, 0x44e078];
+      const balMats = balCols.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.22, metalness: 0.12 }));
+      for (const { cx, cz, rot } of corners) {
+        const g = new THREE.Group();
+        g.position.set(cx, 0.36, cz);
+        g.rotation.y = rot;
+        const booth = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.75, 0.9, 14), this.woodMat);
+        booth.position.y = 0.45;
+        g.add(booth);
+        const giantApple = new THREE.Mesh(new THREE.SphereGeometry(1.15, 14, 12), appleMat);
+        giantApple.scale.set(1.06, 0.94, 1.06);
+        giantApple.position.y = 1.95;
+        g.add(giantApple);
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.12, 0.42), leafGreenMat);
+        leaf.position.set(0.35, 3.15, 0);
+        leaf.rotation.z = 0.38;
+        g.add(leaf);
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + 0.4;
+          const bx = Math.cos(a) * 1.45;
+          const bz = Math.sin(a) * 1.45;
+          const string = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 3.2, 4), this.steelMat);
+          string.position.set(bx, 2.5, bz);
+          g.add(string);
+          const bal = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 10), balMats[k]);
+          bal.scale.set(0.92, 1.15, 0.92);
+          bal.position.set(bx, 4.35 + (k % 2) * 0.4, bz);
+          g.add(bal);
+        }
+        grp.add(g);
+      }
+    }
+
+    // Internally merge static meshes by material so each active monthly holiday is only ~4-6 draw calls!
+    const spriteSkip = new Set();
+    grp.traverse((o) => {
+      if (o.isSprite) spriteSkip.add(o);
+    });
+    mergeGroupMeshesByMaterial(grp, spriteSkip, false, false);
+    grp.traverse((o) => {
+      if (o.isSprite) return;
+      o.matrixAutoUpdate = false;
+      o.updateMatrix();
+    });
+
+    this.scene.add(grp);
+    this.holidayDecor[id] = grp;
+    return grp;
+  }
+
+  /**
+   * Instantly activates or deactivates ANY of the 12 Monthly Holidays & 4 Seasons
+   * (door wreaths, plaza displays, solid colliders, seasonal snow/petals/fireflies/leaves & park foliage!)
+   * live with ZERO reload and locked 60 FPS!
+   */
+  setHolidayEvents(ev, preferredTheme = null) {
+    this.activeEvents = { ...(ev || {}) };
+
+    const monthlyIds = MONTHLY_EVENT_DEFS.map((d) => d.id);
+    const seasonalIds = SEASONAL_EVENT_DEFS.map((d) => d.id);
+
+    let anyMonthly = false;
+    for (const id of monthlyIds) {
+      const on = !!this.activeEvents[id];
+      if (on) {
+        anyMonthly = true;
+        const grp = this._ensureHolidayPlazaGroup(id);
+        grp.visible = true;
+      } else if (this.holidayDecor[id]) {
+        this.holidayDecor[id].visible = false;
+      }
+    }
+
+    // Update all 90 swinging entrance door wreaths live (1 InstancedMesh draw call!)
+    if (this.instDoorWreath && this.wreathCardMat) {
+      this.instDoorWreath.visible = anyMonthly;
+      if (anyMonthly) {
+        let theme = preferredTheme && monthlyIds.includes(preferredTheme) && this.activeEvents[preferredTheme] ? preferredTheme : null;
+        if (!theme) {
+          for (const id of monthlyIds) {
+            if (this.activeEvents[id]) {
+              theme = id;
+              break;
+            }
+          }
+        }
+        if (theme) {
+          const tex = this._getWreathTexture(theme);
+          if (tex && this.wreathCardMat.map !== tex) {
+            this.wreathCardMat.map = tex;
+            this.wreathCardMat.needsUpdate = true;
+          }
+        }
+      }
+    }
+
+    // Toggle the 4 plaza holiday corner colliders so you NEVER phase through active displays & NEVER hit invisible air when off!
+    if (this.holidayColliderBoxes && this.holidayColliderBoxes.length > 0) {
+      const set = new Set(this.holidayColliderBoxes);
+      this.worldColliders = this.worldColliders.filter((b) => !set.has(b));
+      if (anyMonthly) {
+        for (const box of this.holidayColliderBoxes) {
+          this.worldColliders.push(box);
+        }
+      }
+    }
+
+    // Apply active Season (Winter / Spring / Summer / Fall) park atmosphere & lightweight weather particles!
+    let activeSeason = preferredTheme && seasonalIds.includes(preferredTheme) && this.activeEvents[preferredTheme] ? preferredTheme : null;
+    if (!activeSeason) {
+      for (const sid of seasonalIds) {
+        if (this.activeEvents[sid]) {
+          activeSeason = sid;
+          break;
+        }
+      }
+    }
+    this.activeSeasonId = activeSeason;
+
+    const seasonStyles = {
+      winter: { grass: 0xdceeff, hedge: 0xa2c4d4, leaves: 0xc2d8e8, partColor: 0xffffff, partSize: 0.72, partOpacity: 0.88 },
+      spring: { grass: 0x9ef08c, hedge: 0x8ae088, leaves: 0xffd6e8, partColor: 0xffb4d8, partSize: 0.68, partOpacity: 0.84 },
+      summer: { grass: 0xb0f078, hedge: 0x9ae072, leaves: 0xffffff, partColor: 0xffe468, partSize: 0.56, partOpacity: 0.78 },
+      fall:   { grass: 0xd8b86a, hedge: 0xc07e46, leaves: 0xff8432, partColor: 0xff7824, partSize: 0.78, partOpacity: 0.88 }
+    };
+    const st = activeSeason ? seasonStyles[activeSeason] : null;
+    if (this.grassMat) this.grassMat.color.setHex(st ? st.grass : 0xffffff);
+    if (this.hedgeMat) this.hedgeMat.color.setHex(st ? st.hedge : 0xffffff);
+    if (this.leafCanopyMat) this.leafCanopyMat.color.setHex(st ? st.leaves : 0xffffff);
+    if (this.seasonParticles) {
+      this.seasonParticles.visible = !!st;
+      if (st) {
+        this.seasonParticles.material.color.setHex(st.partColor);
+        this.seasonParticles.material.size = st.partSize;
+        this.seasonParticles.material.opacity = st.partOpacity;
+      }
+    }
   }
 
   setInteriorsVisible(visible) {
@@ -533,8 +1189,9 @@ export class CityMap {
       roughness: 0.16,
       metalness: 0.40
     });
+    this.wreathTextures = {};
     this.wreathCardMat = new THREE.MeshStandardMaterial({
-      map: createHyperChristmasWreathTexture(),
+      map: this._getWreathTexture('christmas'),
       alphaTest: 0.32,
       roughness: 0.56,
       metalness: 0.14,
@@ -1115,7 +1772,7 @@ export class CityMap {
       plaza.add(hedge2);
       this._addWorldBox(qx, 0.04, qz + hInZ, 16.0, 1.12, 0.96, true);
 
-      // Hyper-realistic branching Oak trees with 512px alpha-cutout leaves (skip any oak overlapping the plaza Christmas tree!)
+      // Hyper-realistic branching Oak trees (always leave the inner seasonal display corner clear so toggling any holiday never overlaps oaks!)
       const xmasRelX = qx > 0 ? -5.0 : 5.0;
       const xmasRelZ = qz > 0 ? -5.0 : 5.0;
       for (const [tx, tz, sc] of [
@@ -1123,7 +1780,7 @@ export class CityMap {
         [4.8, 4.6, 1.02],
         [-4.6, 4.8, 0.94]
       ]) {
-        if (CHRISTMAS_EVENT && Math.hypot(tx - xmasRelX, tz - xmasRelZ) < 6.2) continue;
+        if (Math.hypot(tx - xmasRelX, tz - xmasRelZ) < 6.2) continue;
         const oak = this._createHyperOakTree(sc);
         oak.position.set(qx + tx, 0.36, qz + tz);
         plaza.add(oak);
@@ -1139,109 +1796,14 @@ export class CityMap {
       plaza.add(palm);
       this._addWorldBox(px, 0.04, pz, 0.75, 4.5, 0.75, false);
 
-      // Temporary Christmas Event: Hyper-Realistic 7.8m Norway Spruce Christmas Tree standing in its own clear lawn corner (ZERO overlap with oaks, FULL solid collision!)
-      if (CHRISTMAS_EVENT) {
-        const cx = qx + xmasRelX;
-        const cz = qz + xmasRelZ;
-        const tree = new THREE.Group();
-        tree.position.set(cx, 0.36, cz);
-
-        // Quilted crimson velvet tree skirt + natural rough conifer bark trunk
-        const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.95, 0.12, 16), this.wreathRibbonMat);
-        skirt.position.y = 0.06;
-        tree.add(skirt);
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.36, 5.4, 8), this.oakBarkMat);
-        trunk.position.y = 2.7;
-        tree.add(trunk);
-
-        // 5 lush radiating tiers of arched 512px alpha-cutout pine-needle boughs + gold garlands, glossy glass baubles & warm fairy LEDs!
-        const tiers = [
-          { y: 1.35, nBoughs: 12, len: 2.35, w: 1.55, tilt: 1.16, rGarland: 1.92, rOrb: 2.02 },
-          { y: 2.45, nBoughs: 11, len: 1.98, w: 1.35, tilt: 1.08, rGarland: 1.56, rOrb: 1.66 },
-          { y: 3.55, nBoughs: 10, len: 1.58, w: 1.12, tilt: 0.98, rGarland: 1.20, rOrb: 1.28 },
-          { y: 4.60, nBoughs: 8,  len: 1.18, w: 0.88, tilt: 0.86, rGarland: 0.84, rOrb: 0.90 },
-          { y: 5.55, nBoughs: 6,  len: 0.82, w: 0.64, tilt: 0.66, rGarland: 0.48, rOrb: 0.52 }
-        ];
-        const baubleMats = [this.wreathBaubleRedMat, this.wreathGoldMat, this.wreathBaubleSilverMat];
-        for (let ti = 0; ti < tiers.length; ti++) {
-          const td = tiers[ti];
-          for (let k = 0; k < td.nBoughs; k++) {
-            const ang = (k / td.nBoughs) * Math.PI * 2 + ti * 0.42;
-            const bough = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
-            bough.position.set(0, td.y, 0);
-            bough.rotation.order = 'YXZ';
-            bough.rotation.y = ang;
-            bough.rotation.x = td.tilt + ((k % 2) * 0.10 - 0.05);
-            bough.scale.set(td.w, td.len, 1.0);
-            tree.add(bough);
-
-            // Hang glossy glass baubles & warm glowing fairy micro-LEDs along outer spruce tips
-            if (k % 2 === 0) {
-              const orb = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), baubleMats[(k + ti) % 3]);
-              orb.position.set(Math.sin(ang) * td.rOrb, td.y - 0.14, Math.cos(ang) * td.rOrb);
-              tree.add(orb);
-            } else {
-              const led = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), this.wreathLedMat);
-              led.position.set(Math.sin(ang) * (td.rOrb * 0.92), td.y + 0.08, Math.cos(ang) * (td.rOrb * 0.92));
-              tree.add(led);
-            }
-          }
-          // Draped champagne-gold beaded garland ring
-          const garland = new THREE.Mesh(new THREE.TorusGeometry(td.rGarland, 0.036, 6, 20), this.wreathGoldMat);
-          garland.rotation.x = Math.PI / 2 + 0.08 * (ti % 2 === 0 ? 1 : -1);
-          garland.position.y = td.y - 0.05;
-          tree.add(garland);
-        }
-
-        // Topmost spruce crown leader + sculpted multi-pointed 3D Bethlehem Gold Star + warm starlight glow halo!
-        for (let k = 0; k < 4; k++) {
-          const topSprig = new THREE.Mesh(this.pineBoughGeo, this.pineBoughMat);
-          topSprig.position.set(0, 6.1, 0);
-          topSprig.rotation.y = (k / 4) * Math.PI * 2;
-          topSprig.rotation.x = 0.24;
-          topSprig.scale.set(0.55, 0.95, 1.0);
-          tree.add(topSprig);
-        }
-        for (const r of [0, Math.PI / 4]) {
-          const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), this.wreathStarMat);
-          st.position.y = 7.12;
-          st.rotation.y = r;
-          st.scale.set(1.0, 1.25, 0.45);
-          tree.add(st);
-        }
-        const starHalo = new THREE.Sprite(
-          new THREE.SpriteMaterial({ map: this.amberGlowTex, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false })
-        );
-        starHalo.scale.set(2.4, 2.4, 1);
-        starHalo.position.set(0, 7.12, 0);
-        tree.add(starHalo);
-
-        // 3 luxury satin-ribbon wrapped Christmas presents nestled around the tree skirt!
-        for (const [gx, gz, gw, gh, gd, bMat, rMat, ry] of [
-          [1.05, 0.85, 0.62, 0.46, 0.56, this.wreathRibbonMat, this.wreathGoldMat, 0.35],
-          [-1.08, 0.72, 0.56, 0.52, 0.52, this.wreathPineMat, this.wreathBaubleSilverMat, -0.45],
-          [0.12, -1.18, 0.68, 0.42, 0.58, this.wreathGoldMat, this.wreathRibbonMat, 0.18]
-        ]) {
-          const gift = new THREE.Group();
-          gift.position.set(gx, 0.10 + gh * 0.5, gz);
-          gift.rotation.y = ry;
-          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw, gh, gd), bMat));
-          gift.add(new THREE.Mesh(new THREE.BoxGeometry(gw + 0.02, gh + 0.02, 0.08), rMat));
-          gift.add(new THREE.Mesh(new THREE.BoxGeometry(0.08, gh + 0.02, gd + 0.02), rMat));
-          for (const bs of [-1, 1]) {
-            const bowLoop = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.025, 6, 10), rMat);
-            bowLoop.position.set(bs * 0.08, gh * 0.5 + 0.05, 0);
-            bowLoop.rotation.z = bs * 0.4;
-            gift.add(bowLoop);
-          }
-          tree.add(gift);
-        }
-
-        plaza.add(tree);
-        // Full tiered solid collider covering gift boxes & wide lower pine boughs so you NEVER phase through the Christmas tree!
-        this._addWorldBox(cx, 0.36, cz, 3.85, 2.45, 3.85, false);
-        this._addWorldBox(cx, 2.80, cz, 2.55, 2.90, 2.55, false);
-      }
+      // Register clear plaza lawn corner & tiered solid collider for lazy 12-Month Holiday Displays!
+      const cx = qx + xmasRelX;
+      const cz = qz + xmasRelZ;
+      this.plazaHolidayCorners.push({ cx, cz, rot: Math.atan2(-cx, -cz) });
+      this.holidayColliderBoxes.push(
+        { minX: cx - 1.92, maxX: cx + 1.92, minY: 0.36, maxY: 2.81, minZ: cz - 1.92, maxZ: cz + 1.92, jumpable: false },
+        { minX: cx - 1.28, maxX: cx + 1.28, minY: 2.80, maxY: 5.70, minZ: cz - 1.28, maxZ: cz + 1.28, jumpable: false }
+      );
     }
 
     // --- GRAND 3-TIER MARBLE WATER FOUNTAIN AT (0, 0) ---
@@ -1485,16 +2047,14 @@ export class CityMap {
 
     this.instDoorGlass = new THREE.InstancedMesh(glassGeo, this.doorGlassMat, count);
     this.instDoorHandle = new THREE.InstancedMesh(handleGeo, this.goldMat, count);
-    this.instDoorWreath = CHRISTMAS_EVENT ? new THREE.InstancedMesh(wreathGeo, this.wreathCardMat, count) : null;
+    this.instDoorWreath = new THREE.InstancedMesh(wreathGeo, this.wreathCardMat, count);
 
     this.instDoorGlass.frustumCulled = false;
     this.instDoorHandle.frustumCulled = false;
+    this.instDoorWreath.frustumCulled = false;
     this.scene.add(this.instDoorGlass);
     this.scene.add(this.instDoorHandle);
-    if (this.instDoorWreath) {
-      this.instDoorWreath.frustumCulled = false;
-      this.scene.add(this.instDoorWreath);
-    }
+    this.scene.add(this.instDoorWreath);
 
     this._doorM4 = new THREE.Matrix4();
     this._doorHingeM4 = new THREE.Matrix4();
@@ -2376,16 +2936,6 @@ export class CityMap {
       addOfficeBuilding(blk, 22, -10, 26, 30, 32, 2, true);
       addOfficeBuilding(blk, 14, 26, 34, 24, 22, 0, false);
       addOfficeBuilding(blk, -22, 24, 24, 20, 24, 3, false);
-
-      // Straight-facing Metro Billboard on the work loft roof
-      const bbTex = createBillboardTexture(0);
-      const bb = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 7),
-        new THREE.MeshStandardMaterial({ map: bbTex, emissiveMap: bbTex, emissive: 0xffffff, emissiveIntensity: 0.45 })
-      );
-      bb.position.set(22, 36, -26.2);
-      bb.rotation.y = Math.PI;
-      blk.add(bb);
     }
   }
 
@@ -2762,6 +3312,33 @@ export class CityMap {
     if (this.domeUniforms) {
       this.domeUniforms.uTime.value = this.fountainClock;
       this.domeUniforms.uPlayerPos.value.set(px, py, pz);
+    }
+
+    // Animate lightweight seasonal weather particles (Winter snow, Spring petals, Summer fireflies, Fall leaves — 1 draw call!)
+    if (this.seasonParticles && this.seasonParticles.visible) {
+      const posAttr = this.seasonParticles.geometry.attributes.position;
+      const arr = posAttr.array;
+      const ph = this.seasonParticlePhases;
+      const sid = this.activeSeasonId;
+      const vy = sid === 'summer' ? 1.15 : sid === 'winter' ? -4.2 : sid === 'spring' ? -2.4 : -3.4;
+      const sway = sid === 'fall' ? 3.2 : sid === 'spring' ? 2.4 : 1.4;
+      const clk = this.fountainClock;
+      for (let i = 0; i < ph.length; i++) {
+        const i3 = i * 3;
+        arr[i3] += Math.sin(clk * 1.4 + ph[i]) * sway * dt;
+        arr[i3 + 1] += vy * dt;
+        arr[i3 + 2] += Math.cos(clk * 1.2 + ph[i] * 1.3) * sway * dt;
+        if (arr[i3 + 1] < 0.2) arr[i3 + 1] = 26.0;
+        else if (arr[i3 + 1] > 26.5) arr[i3 + 1] = 0.4;
+        // Keep particle volume centered softly around the player's current world position
+        const dx = arr[i3] - px;
+        if (dx > 45) arr[i3] -= 90;
+        else if (dx < -45) arr[i3] += 90;
+        const dz = arr[i3 + 2] - pz;
+        if (dz > 45) arr[i3 + 2] -= 90;
+        else if (dz < -45) arr[i3 + 2] += 90;
+      }
+      posAttr.needsUpdate = true;
     }
 
     // Smoothly animate swinging exterior double entrance doors (updates ONLY the active swinging door's 2 instances -> 0 FPS cost!)
